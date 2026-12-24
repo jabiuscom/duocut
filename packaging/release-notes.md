@@ -1,9 +1,11 @@
 ## 달라진 점
 
-- 조각이 많은 긴 영상에서 뒤로 갈수록 화면이 한 장씩 어긋나던 것을 고쳤습니다(맥).
-- 대본에서 지운 단어가 자막 목록과 타임라인에 남아 보이던 것을 고쳤습니다.
-- 그림·글 레이어가 나타나고 사라지는 시간을 정할 수 있습니다.
-- 앱이 만드는 음악과 효과음이 스테레오가 됐습니다.
+- 돌려 찍은 영상을 어디에 넣어도 바로 서서 나옵니다(맥).
+- 영상이 소리보다 짧거나 이어 붙인 자리에서 검은 화면이 비치지 않습니다(맥).
+- 끊긴 파일이 있어도 내보내기가 끝없이 멈춰 있지 않습니다.
+- 소리를 읽지 못하면 무음으로 넘기지 않고 알려 줍니다.
+- 점이 정사각형이 아닌 캠코더 영상도 제 모양으로 나옵니다(윈도우).
+- 미리보기를 새로 만드는 동안 옮긴 재생 위치를 잃지 않습니다.
 
 ## 내려받기
 
@@ -23,7 +25,7 @@
 
 <details><summary>English</summary>
 
-**What changed:** long videos with many cuts no longer drift by a frame (macOS); words deleted in the transcript no longer show in the caption list; you can set how long layers fade; built-in music and effects are now stereo.
+**What changed:** rotated videos now stand upright wherever they are used (macOS); no black flashes at joins or when the picture is shorter than the sound (macOS); a broken file no longer hangs the export; unreadable sound is reported instead of exported as silence; camcorder videos with non-square pixels keep their shape (Windows); the playhead keeps its place while the preview is rebuilt.
 
 Free, no sign-up, no watermark. The app is in Korean only for now. It is not signed yet, so your computer shows a warning the first time.
 

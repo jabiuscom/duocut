@@ -40,7 +40,7 @@ pub trait Sink {
 /// 폴더를 뺀 파일 이름.
 pub fn name(path: &str) -> String { Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default() }
 fn ext(path: &str, list: &[&str]) -> bool { Path::new(path).extension().is_some_and(|e| list.contains(&e.to_string_lossy().to_lowercase().as_str())) }
-pub fn is_video(path: &str) -> bool { ext(path, &["mov", "mp4", "m4v", "webm"]) }
+pub fn is_video(path: &str) -> bool { ext(path, &["mov", "mp4", "m4v", "mkv", "webm"]) }
 /// 이 코드(soft/image.rs)로 열 수 있는 그림의 확장자. 여기에 더하려면 Cargo.toml의 image에서 그 형식을 켜야 한다.
 pub const PICTURES: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp"];
 pub fn is_image(path: &str) -> bool { ext(path, PICTURES) }
@@ -64,7 +64,7 @@ mod tests {
 
     #[test]
     fn 파일_종류를_가린다() {
-        assert!(is_video("/a/b.MP4") && is_video("c.mov") && !is_video("c.png") && !is_video("mp4"));
+        assert!(is_video("/a/b.MP4") && is_video("c.mov") && is_video("a.mkv") && !is_video("c.png") && !is_video("mp4"));
         assert!(is_image("x.JPG") && !is_image("x.heic"));
         // 빈 화면: 예전 버전의 폴더, 지금 폴더, 윈도우의 경로, 풀어 쓴 한글.
         for p in ["/Users/x/Library/Application Support/DuoCut/blank/빈 화면 14213D.mp4", "/Users/x/Library/Application Support/DuoCutRust/blank/빈 화면 14213D.mp4",

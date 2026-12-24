@@ -19,6 +19,11 @@ pub fn hex(s: &str) -> Option<Rgba> {
 pub fn shrink(w: usize, h: usize, want: (usize, usize)) -> usize {
     ((w as f64 / want.0.max(1) as f64).min(h as f64 / want.1.max(1) as f64).floor() as usize).max(1)
 }
+/// 점이 정사각형이 아닌 영상(캠코더의 HDV·DV)을 보이는 모양대로 펼친 너비. ratio는 점 하나의 가로:세로로, 위 32비트가 가로다. 적혀 있지 않거나 말이 안 되는 값이면 그대로 둔다.
+pub fn square(w: usize, ratio: u64) -> usize {
+    let k = (ratio >> 32) as f64 / (ratio & 0xFFFF_FFFF) as f64;
+    if (0.25..=4.0).contains(&k) { (w as f64 * k).round() as usize } else { w }
+}
 /// 0~1 색과 알파 → 미리 곱한 값.
 pub fn rgba(r: f64, g: f64, b: f64, a: f64) -> Rgba {
     let q = |x: f64| (x * a * 255.0).round().clamp(0.0, 255.0) as u8;
@@ -541,6 +546,15 @@ mod tests {
         assert_eq!(shrink(3840, 2160, (1000, 540)), 3);
         assert_eq!(shrink(1280, 720, (1920, 1080)), 1);
         assert_eq!(shrink(100, 100, (0, 0)), 100);
+    }
+
+    #[test]
+    fn 점이_정사각형이_아니면_펼친다() {
+        let at = |w: usize, x: u64, y: u64| square(w, x << 32 | y);
+        // HDV, DV(16:9 PAL), DV(4:3 NTSC). 720은 정한 대로 계산하면 1024와 640이 된다.
+        assert_eq!((at(1440, 4, 3), at(720, 64, 45), at(720, 8, 9)), (1920, 1024, 640));
+        // 정사각형이거나, 적혀 있지 않거나, 말이 안 되는 값이면 그대로다.
+        for (x, y) in [(1, 1), (0, 0), (0, 1), (1, 0), (100, 1), (1, 100)] { assert_eq!(at(1440, x, y), 1440, "{x}:{y}"); }
     }
 
     #[test]

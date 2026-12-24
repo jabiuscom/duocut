@@ -10,8 +10,10 @@ const HEIGHT: f64 = 720.0;
 
 #[derive(Default)]
 struct State {
-    /// 새로 열 것(편집 내용, 타임라인 시간)
-    job: Option<(Option<Project>, f64)>,
+    /// 새로 열 편집(None이면 비운다)
+    job: Option<Option<Project>>,
+    /// 열고 나서 갈 자리: (결과 영상의 시간인지, 시간). 맡긴 때부터 다 열 때까지만 있고, 그 사이에 옮기면 옮긴 자리로 바뀐다
+    want: Option<(bool, f64)>,
     plan: Option<Arc<Plan>>,
     /// 계획이 바뀔 때마다 오른다
     edition: u64,
@@ -43,6 +45,12 @@ impl State {
         self.pos = out.clamp(0.0, self.length());
         if self.playing { self.since = Some(Instant::now()); }
         self.again = true;
+    }
+    /// 타임라인 시간으로 옮긴다. whole이면 결과 영상의 시간이고, 그때 음수는 끝에서부터 센다.
+    fn to(&mut self, whole: bool, time: f64) {
+        if self.want.is_some() { self.want = Some((whole, time)); }
+        let Some(p) = self.plan.clone() else { return };
+        self.go(if !whole { p.output(time) } else if time < 0.0 { p.length + time } else { time });
     }
     fn clear(&mut self, error: String) {
         (self.plan, self.playing, self.since, self.pos, self.jpeg, self.ready, self.error) = (None, false, None, 0.0, None, false, error);
@@ -79,22 +87,23 @@ fn work(inner: Arc<Inner>) {
     loop {
         let mut s = inner.lock();
         if s.stop { return; }
-        if let Some((p, time)) = s.job.take() {
+        if let Some(p) = s.job.take() {
             drop(s);
-            // 파일을 여는 일은 오래 걸릴 수 있어 잠금 밖에서 한다.
-            let made = p.as_ref().map(|p| Plan::new(p, &*inner.media, Some(HEIGHT)));
+            // 파일을 여는 일은 오래 걸릴 수 있어 잠금 밖에서 한다. 아직 아무것도 넣지 않은 편집은 열 것이 없을 뿐 잘못이 아니다.
+            let made = p.as_ref().filter(|p| !p.track().is_empty()).map(|p| Plan::new(p, &*inner.media, Some(HEIGHT)));
             let mut s = inner.lock();
             if s.job.is_some() { continue; }   // 그 사이에 더 새 편집이 왔다
+            let want = s.want.take();
             match made {
                 None => s.clear(String::new()),
                 Some(Err(e)) => s.clear(e),
                 Some(Ok(plan)) => {
                     painter.keep(&plan);
-                    let out = plan.output(time);
                     s.plan = Some(Arc::new(plan));
                     s.edition += 1;
                     s.error.clear();
-                    s.go(out);
+                    let (whole, time) = want.unwrap_or_default();
+                    s.to(whole, time);
                 }
             }
             continue;
@@ -135,10 +144,10 @@ fn work(inner: Arc<Inner>) {
 impl Stage for SoftStage {
     /// 그림은 화면(웹)이 그리므로 창에 놓을 것이 없다.
     fn place(&self, _: *mut std::ffi::c_void, _: f64, _: f64, _: f64, _: f64) {}
-    fn load(&self, p: Option<&Project>, time: f64) { self.with(|s| s.job = Some((p.cloned(), time))); }
+    fn load(&self, p: Option<&Project>, time: f64) { self.with(|s| (s.job, s.want) = (Some(p.cloned()), Some((false, time)))); }
     /// 고른 것의 테두리도 화면(웹)이 그린다.
     fn mark(&self, _: Option<&Mark>) {}
-    fn seek_out(&self, time: f64) { self.with(|s| { let t = if time < 0.0 { s.length() + time } else { time }; s.go(t); }); }
+    fn seek_out(&self, time: f64) { self.with(|s| s.to(true, time)); }
     fn play(&self, on: bool) {
         self.with(|s| {
             if s.plan.is_none() || on == s.playing { return; }
@@ -151,13 +160,7 @@ impl Stage for SoftStage {
             }
         });
     }
-    fn seek(&self, time: f64) {
-        self.with(|s| match (&s.plan, &mut s.job) {
-            (_, Some(job)) => job.1 = time,   // 여는 중이면 열고 나서 그 자리로
-            (Some(p), None) => { let out = p.output(time); s.go(out); }
-            _ => {}
-        });
-    }
+    fn seek(&self, time: f64) { self.with(|s| s.to(false, time)); }
     fn state(&self) -> StageState {
         let mut s = self.inner.lock();
         let out = s.out();
@@ -184,7 +187,8 @@ impl Stage for SoftStage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::soft::fake::{time_code, wave, Fake};
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    use crate::soft::{fake::{time_code, wave, Fake}, media::{Audio, Video}};
     use duocut_core::{Kind, Proposal};
 
     /// 조건이 될 때까지 기다린다(2초까지).
@@ -265,6 +269,58 @@ mod tests {
         p.screen_path = "/없는/파일.mp4".into();
         st.load(Some(&p), 0.0);
         assert!(until(&st, |s| !s.error.is_empty()).error.starts_with("파일을 찾을 수 없습니다"));
+    }
+
+    /// 파일 정보를 읽는 데 시간이 걸리는 곳(느린 디스크, 영상이 많은 편집). 몇 번 읽기 시작했는지 센다.
+    struct Slow(Arc<Fake>, AtomicUsize);
+    impl Media for Slow {
+        fn probe(&self, path: &str) -> crate::Res<crate::Probe> { self.1.fetch_add(1, SeqCst); std::thread::sleep(Duration::from_millis(100)); self.0.probe(path) }
+        fn video(&self, path: &str) -> crate::Res<Box<dyn Video>> { self.0.video(path) }
+        fn audio(&self, path: &str, index: usize) -> crate::Res<Box<dyn Audio>> { self.0.audio(path, index) }
+    }
+    /// 맡긴 일이 끝날 때까지 기다린다. was는 맡기기 전의 번호.
+    fn opened(st: &SoftStage, was: u64) -> StageState { until(st, |_| st.inner.lock().edition > was) }
+
+    /// 앱은 영상을 넣자마자 그 자리로 옮긴다. 미리보기가 아직 여는 중이어도 거기로 가야 한다.
+    #[test]
+    fn 여는_사이에_옮겨도_그_자리로_간다() {
+        let (fake, mut p, _) = setup();
+        let slow = Arc::new(Slow(fake, AtomicUsize::new(0)));
+        let st = SoftStage::new(slow.clone());
+        // late면 파일을 읽기 시작한 뒤에 옮긴다.
+        let go = |p: &Project, late: bool, to: &dyn Fn()| {
+            let (was, n) = (st.inner.lock().edition, slow.1.load(SeqCst));
+            st.load(Some(p), 7.0);
+            if late { until(&st, |_| slow.1.load(SeqCst) > n); }
+            to();
+            let s = opened(&st, was);
+            (s.time, s.out)
+        };
+        for late in [true, false, true] {
+            assert_eq!(go(&p, late, &|| {}), (7.0, 2.0), "옮기지 않았으면 열 때 말한 자리");
+            assert_eq!(go(&p, late, &|| st.seek(12.0)), (12.0, 7.0), "{late}");
+            assert_eq!(go(&p, late, &|| st.seek_out(-2.0)), (18.0, 13.0), "{late}");
+        }
+        // 막 붙인 영상의 자리는 앞의 편집에는 없던 시간이다.
+        p.proposals.clear();
+        let mut c = p.track().remove(0);
+        (c.id, c.end) = ("둘째".into(), 5.0);
+        (p.clips, p.duration) = (Some(vec![p.track().remove(0), c]), 25.0);
+        assert_eq!(go(&p, true, &|| st.seek(21.0)), (21.0, 21.0));
+    }
+
+    /// 아직 아무것도 넣지 않은 프로젝트는 오류가 아니다. 앞의 편집이 남긴 오류도 지워야 화면에 무엇을 하면 되는지 적힌다.
+    #[test]
+    fn 빈_프로젝트는_오류가_아니다() {
+        let (_fake, mut p, st) = setup();
+        p.screen_path = "/없는/파일.mp4".into();
+        st.load(Some(&p), 0.0);
+        until(&st, |s| !s.error.is_empty());
+        let was = st.inner.lock().edition;
+        st.load(Some(&Project::new("project-1", None, 0.0, 0.0)), 0.0);
+        let s = opened(&st, was);
+        assert_eq!((s.error.as_str(), s.ready, s.length), ("", false, 0.0));
+        assert!(st.frame(0).is_some_and(|f| f.1.is_empty()));
     }
 
     #[test]

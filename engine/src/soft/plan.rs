@@ -63,6 +63,17 @@ pub struct Plan {
 }
 
 fn exists(path: &str) -> bool { Path::new(path).is_file() }
+/// 결과 영상의 크기. natural은 정해 둔 모양이나 따르는 영상의 크기고, max_height는 미리보기에서 정하는 짧은 쪽의 한도다.
+/// 한도가 없으면(내보내기) 4K까지만 낸다. 더 크면 맥의 압축기는 말없이 줄이거나 초당 장수를 반으로 낮추고, 윈도우의 압축기는 대개 받지 않는다.
+pub fn frame_size((w, h): (f64, f64), max_height: Option<f64>) -> (usize, usize) {
+    let k = match max_height {
+        Some(mh) => mh / w.min(h),   // 짧은 쪽을 기준으로 줄인다
+        None => (3840.0 / w.max(h)).min((8_294_400.0 / (w * h)).sqrt()),
+    }.min(1.0);
+    // 영상 압축은 짝수 크기만 받는다.
+    let even = |v: f64| ((v * k / 2.0).round() as usize * 2).max(2);
+    (even(w), even(h))
+}
 
 impl Plan {
     pub fn new(p: &Project, media: &dyn Media, max_height: Option<f64>) -> Res<Plan> {
@@ -83,14 +94,10 @@ impl Plan {
             if info(&c.path)?.width < 1.0 { return Err(format!("영상이 아닌 파일입니다: {}", name(&c.path))); }
             if let Some(f) = &c.face { info(f)?; }
         }
-        // 화면 크기는 처음 연 녹화를 따른다.
+        // 모양을 정하지 않았으면 처음 연 녹화의 크기를 따른다.
         let natural = match &p.canvas {
             Some(c) if c.len() == 2 => (c[0] as f64, c[1] as f64),
-            _ => {
-                let known = track.iter().any(|c| c.path == p.screen_path || c.face.as_deref() == Some(p.screen_path.as_str()));
-                let i = info(if known { &p.screen_path } else { &track[0].path })?;
-                (i.width, i.height)
-            }
+            _ => match crate::leading(p) { Some(f) => { let i = info(&f)?; (i.width, i.height) } None => (1920.0, 1080.0) },
         };
         let segs = p.segments();
         if segs.is_empty() { return Err("남는 구간이 없습니다. 자르기 제안을 줄여 주세요.".into()); }
@@ -140,11 +147,11 @@ impl Plan {
             }
             let mut seg = s.clone();
             seg.out_start = cursor;
-            // 얼굴 영상이 조금 짧거나 늦게 시작해도, 겹치는 부분만큼은 쓴다.
+            // 얼굴 영상이 조금 짧거나 늦게 시작해도, 겹치는 부분만큼은 쓴다. 얼굴 녹화가 조금(0.5초까지) 먼저 끝났으면 조각 끝까지 마지막 장면을 둔다. 그러지 않으면 마지막 몇 장에서 얼굴이 깜빡 사라진다.
             let face = c.face.as_ref().and_then(|f| {
                 let fi = info(f).ok()?;
                 let (fa, fb) = ((s0 + off).max(0.0), fi.duration.min(s1 + off));
-                (fi.width >= 1.0 && fb - fa > 0.05).then(|| Face { path: f.clone(), at: s0 + off, lo: fa, hi: fb })
+                (fi.width >= 1.0 && fb - fa > 0.05).then(|| Face { path: f.clone(), at: s0 + off, lo: fa, hi: if s1 + off <= fi.duration + 0.5 { s1 + off } else { fb } })
             });
             if face.is_none() { seg.layout = Layout::ScreenOnly; }
             let previous = if i > 0 && !s.after_cut { placed.last().map(|x| x.layout) } else { None }.filter(|&l| l != seg.layout);
@@ -176,14 +183,7 @@ impl Plan {
                 }
             }
         }
-        let mut size = natural;
-        if let Some(mh) = max_height {
-            let short = natural.0.min(natural.1);
-            if short > mh { let k = mh / short; size = ((natural.0 * k / 2.0).round() * 2.0, (natural.1 * k / 2.0).round() * 2.0); }   // 짧은 쪽을 기준으로 줄인다
-        }
-        // 영상 압축은 짝수 크기만 받는다.
-        let even = |v: f64| ((v / 2.0).round() as usize * 2).max(2);
-        Ok(Plan { shots, tones, size: (even(size.0), even(size.1)), length: cursor, settings: p.settings.clone(), layers, moving, segments: placed, key })
+        Ok(Plan { shots, tones, size: frame_size(natural, max_height), length: cursor, settings: p.settings.clone(), layers, moving, segments: placed, key })
     }
 
     /// 결과 시간에 보이는 조각과, 그 안에서 흐른 시간.
@@ -231,8 +231,9 @@ mod tests {
         assert_eq!(a.seg.layout, Layout::Pip);
         let f = a.face.as_ref().unwrap();
         assert_eq!((f.at, f.lo, f.hi), (3.5, 3.5, 10.5));
-        let f = b.face.as_ref().unwrap();
-        assert!((f.hi - 20.0).abs() < 1e-9, "얼굴 파일이 끝나는 곳까지만: {}", f.hi);
+        // 이 조각은 얼굴 파일(20초)을 20.5초까지 찾는다. 이만큼 모자란 것은 마지막 장면으로 채우고, 더 모자라면 있는 곳까지만 쓴다.
+        let hi = |offset: f64| { let mut q = p.clone(); q.proposals[2].offset = Some(offset); Plan::new(&q, &fake, None).unwrap().shots[1].face.as_ref().unwrap().hi };
+        assert_eq!((hi(0.0), hi(0.5), hi(0.6)), (20.0, 20.5, 20.0));
         assert!(b.previous.is_none() && b.seg.after_cut && a.seg.before_cut);
         // 소리: 조각마다 마이크와 컴퓨터 소리.
         assert_eq!(plan.tones.len(), 4);
@@ -347,5 +348,53 @@ mod tests {
         assert!(Plan::new(&p, &fake, None).unwrap_err().starts_with("영상이 아닌 파일입니다"));
         p.clips.as_mut().unwrap()[0].path = "/없는/파일.mp4".into();
         assert!(Plan::new(&p, &fake, None).unwrap_err().starts_with("파일을 찾을 수 없습니다"));
+    }
+
+    /// 빈 화면 파일은 64x64짜리다. 그 크기를 따르면 결과 영상도 64x64가 된다.
+    #[test]
+    fn 모양을_정하지_않으면_녹화의_크기를_따른다() {
+        let fake = Fake::new().file("rec.mp4", 10.0, (640, 360), 1).file("tall.mp4", 10.0, (180, 320), 0).file("wide.mp4", 10.0, (1280, 720), 0);
+        let clip = |path: &str| Clip { id: path.into(), path: if path == "blank" { "/x/blank/빈 화면 14213D.mp4".into() } else { fake.path(path) }, face: None, start: 0.0, end: 5.0, offset: None, volume: None };
+        let size = |screen: &str, clips: &[&str]| {
+            let mut p = Project::new(screen, None, 10.0, 0.0);
+            p.clips = Some(clips.iter().map(|c| clip(c)).collect());
+            Plan::new(&p, &fake, None).unwrap().size
+        };
+        let rec = fake.path("rec.mp4");
+        // 처음 연 녹화가 타임라인에 있으면 어디에 있든 그 크기다.
+        for clips in [["blank", "rec.mp4"], ["tall.mp4", "rec.mp4"], ["rec.mp4", "tall.mp4"]] { assert_eq!(size(&rec, &clips), (640, 360), "{clips:?}"); }
+        // 녹화를 뺐거나 직접 만든 프로젝트면 빈 화면이 아닌 첫 영상을 따른다.
+        for screen in [rec.as_str(), "project-1"] { assert_eq!(size(screen, &["blank", "tall.mp4", "wide.mp4"]), (180, 320), "{screen}"); }
+        for screen in ["project-1", clip("blank").path.as_str()] { assert_eq!(size(screen, &["blank"]), (1920, 1080), "{screen}"); }
+        // 얼굴로만 쓰는 녹화는 크기를 정하지 않는다.
+        let mut p = Project::new(&rec, None, 10.0, 0.0);
+        p.clips = Some(vec![Clip { face: Some(rec.clone()), ..clip("wide.mp4") }]);
+        assert_eq!(Plan::new(&p, &fake, None).unwrap().size, (1280, 720));
+    }
+
+    #[test]
+    fn 내보내는_크기는_4k까지다() {
+        let size = |w: usize, h: usize, max: Option<f64>| {
+            let fake = Fake::new().file("s.mp4", 2.0, (w, h), 0);
+            Plan::new(&Project::new(&fake.path("s.mp4"), None, 2.0, 0.0), &fake, max).unwrap().size
+        };
+        for (was, want) in [((5120, 2880), (3840, 2160)), ((4480, 2520), (3840, 2160)), ((6016, 3384), (3840, 2160)), ((4096, 2160), (3840, 2026)), ((5120, 1440), (3840, 1080)), ((2880, 5120), (2160, 3840)),
+            ((3840, 2400), (3642, 2276)), ((3840, 2560), (3528, 2352)), ((4096, 4096), (2880, 2880))] { assert_eq!(size(was.0, was.1, None), want, "{was:?}"); }
+        // 4K 안이면 그대로다.
+        for s in [(3840, 2160), (2160, 3840), (3456, 2234), (3024, 1964), (3440, 1440), (1920, 1080), (2880, 2880)] { assert_eq!(size(s.0, s.1, None), s); }
+        // 미리보기는 정해 준 크기를 따른다.
+        assert_eq!((size(5120, 2880, Some(720.0)), size(640, 360, Some(720.0))), ((1280, 720), (640, 360)));
+    }
+
+    /// 윈도우에서는 OBS의 mkv를 그대로 넣을 수 있다. 본 영상으로는 나오는데 얹거나 앞에 붙이면 빠지던 일이 있었다.
+    #[test]
+    fn mkv도_레이어와_인트로로_쓴다() {
+        let fake = Fake::new().file("s.mp4", 4.0, (640, 360), 1).file("o.mkv", 2.0, (640, 360), 1);
+        let mut p = Project::new(&fake.path("s.mp4"), None, 4.0, 0.0);
+        p.proposals = vec![Proposal { path: Some(fake.path("o.mkv")), ..Proposal::manual(Kind::Image, 0.0, 2.0) }];
+        p.settings.intro_path = Some(fake.path("o.mkv"));
+        p.settings.outro_path = Some(fake.path("o.mkv"));
+        let plan = Plan::new(&p, &fake, None).unwrap();
+        assert_eq!((plan.moving.len(), plan.length, plan.shots.len()), (1, 8.0, 3));
     }
 }

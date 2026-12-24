@@ -19,9 +19,9 @@ enum Analysis {
 
     /// 오디오 트랙 하나를 모노 실수 배열로 읽는다. limit(초)이 있으면 거기까지만 읽는다. pick은 트랙이 몇 개인지 받아 몇 번째를 읽을지 정한다.
     static func readAudio(_ url: URL, rate: Double = Analysis.rate, limit: Double? = nil, pick: (Int) -> Int = { _ in 0 }) async throws -> [Float] {
-        let asset = AVURLAsset(url: url)
+        let asset = AVURLAsset(url: url), name = url.lastPathComponent.precomposedStringWithCanonicalMapping   // 맥의 URL은 한글 이름을 자모로 풀어서 준다
         let tracks = try await asset.loadTracks(withMediaType: .audio), index = pick(tracks.count)
-        guard tracks.indices.contains(index) else { throw DuoError("오디오 트랙이 없습니다: \(url.lastPathComponent)") }
+        guard tracks.indices.contains(index) else { throw DuoError("오디오 트랙이 없습니다: \(name)") }
         let reader = try AVAssetReader(asset: asset)
         // 곧바로 8000Hz로 달라고 하면 표본이 조금씩 더 와서 뒤로 갈수록 시간이 늦어진다. 파일마다 다른데, 소리 트랙이 둘인 화면 녹화는 20분쯤에서 0.6초까지 늦었다(재어 본 값).
         // 48000Hz는 어긋나지 않는다. 그렇게 받아 여기서 step분의 1로 줄인다.
@@ -32,8 +32,10 @@ enum Analysis {
             AVLinearPCMIsNonInterleaved: false, AVLinearPCMIsBigEndianKey: false,
         ])
         reader.add(out)
-        if let limit { reader.timeRange = CMTimeRange(start: .zero, duration: CMTime(seconds: limit, preferredTimescale: 600)) }
-        guard reader.startReading() else { throw reader.error ?? DuoError("오디오를 읽지 못했습니다") }
+        let end = await Real.end(tracks[index])   // 끊긴 파일이면 있는 곳까지만 읽는다
+        guard end != .zero else { throw DuoError("끊기거나 덜 복사되어 소리가 없는 파일입니다: \(name)") }
+        if limit != nil || end != nil { reader.timeRange = CMTimeRange(start: .zero, end: CMTimeMinimum(limit.map { CMTime(seconds: $0, preferredTimescale: 600) } ?? .positiveInfinity, end ?? .positiveInfinity)) }
+        guard reader.startReading() else { throw DuoError("소리를 풀지 못했습니다: \(name) (까닭: \(reader.error?.localizedDescription ?? "알 수 없음"))") }
         // 앞뒤에 0을 채워, k번째 값이 정확히 k/rate초의 소리가 되게 한다.
         let pad = [Float](repeating: 0, count: half)
         var samples: [Float] = [], rest = pad
@@ -54,10 +56,15 @@ enum Analysis {
             rest += chunk
             thin()
         }
+        // 읽다가 탈이 나도 끝난 것처럼 멈춘다. 그대로 돌려주면 그 뒤의 말이 모두 무음이 되어 잘려 나간다.
+        if reader.status == .failed { throw DuoError("소리를 끝까지 읽지 못했습니다: \(name) (까닭: \(reader.error?.localizedDescription ?? "알 수 없음"))") }
         rest += pad
         thin()
         return samples
     }
+    /// 소리 트랙이 몇 개인지. 소리가 없거나 그림인 파일은 0. 읽다가 난 탈과 가려내려고 먼저 센다.
+    static func sounds(_ url: URL) async -> Int { (try? await AVURLAsset(url: url).loadTracks(withMediaType: .audio).count) ?? 0 }
+
     /// 표본을 step분의 1로 줄일 때 쓰는 거르개(창을 씌운 sinc). 줄인 뒤에 담을 수 없는 높은 소리는 낮은 잡음으로 바뀌어 섞이므로(말의 "ㅅ, ㅊ" 소리) 미리 걸러 낸다.
     private static func lowPass(_ step: Int) -> [Float] {
         let half = 16 * step
@@ -160,6 +167,7 @@ enum Analysis {
         gen.requestedTimeToleranceAfter = CMTime(seconds: step / 2, preferredTimescale: 600)
         // 한꺼번에 부탁한다. 한 장씩 부탁하면 장마다 해독기를 새로 만들어 앞의 온전한 장면부터 다시 읽는다(두 배쯤 느리다).
         let at = stride(from: step / 2, to: duration, by: step).map { CMTime(seconds: $0, preferredTimescale: 600) }
+        if at.isEmpty { return (step, []) }   // 0.5초도 안 되는 영상. 한 장도 부탁하지 않으면 맥은 영영 답하지 않는다
         var seen: [CMTimeValue: [UInt8]] = [:]
         for await r in gen.images(for: at) {
             guard let img = try? r.image,

@@ -369,19 +369,28 @@ impl Core {
         Ok(())
     }
 
-    /// 타임라인에 있는 파일들의 소리 크기를 읽어 이어 붙인다. 파일마다 한 번만 읽는다.
-    pub fn db(&self, p: &Project) -> Vec<f32> { self.track_db(p, 0) }
-    fn track_db(&self, p: &Project, n: usize) -> Vec<f32> {
+    /// 타임라인에 있는 파일들의 소리 크기를 이어 붙인 것. 끝까지 읽지 못한 파일이 있으면 주지 않는다. 못 읽은 곳은 조용한 곳과 똑같아 보여서, 말하는 데를 자르거나 대본에서 빠뜨리게 된다.
+    pub fn db(&self, p: &Project) -> Res<Vec<f32>> { self.track_db(p)?; Ok(lock(&self.files).timeline_db(p, 0)) }
+    /// 타임라인에 있는 파일들의 소리 크기를 읽어 둔다. 파일마다 한 번만 읽고, 못 읽은 것은 적어 두지 않고 다음에 다시 읽는다. 하나를 못 읽어도 나머지는 읽어 두고, 처음 못 읽은 것을 알린다.
+    fn track_db(&self, p: &Project) -> Res<()> {
+        let (mut seen, mut done) = (HashSet::new(), Ok(()));
         for c in p.track() {
+            if !seen.insert(c.path.clone()) { continue; }   // 여러 조각으로 자른 녹화를 조각 수만큼 다시 읽지 않는다
             self.fresh(&c.path);
             if lock(&self.files).db.contains_key(&c.path) { continue; }
             let _turn = lock(&self.drawing);
             if lock(&self.files).db.contains_key(&c.path) { continue; }   // 기다리는 사이 다른 쪽이 읽었다
-            let d = self.engine.envelopes(&c.path).unwrap_or_default();
-            if d.is_empty() && self.known(&c.path).map_or(true, |x| x.audio > 0) { continue; }   // 소리가 있는데 못 읽었다. 적어 두지 않고 다음에 다시 읽는다
-            lock(&self.files).db.insert(c.path, d);
+            let read = self.engine.envelopes(&c.path).and_then(|d| if d.is_empty() && self.known(&c.path)?.audio > 0 { Err("소리가 있는데 풀지 못했습니다".into()) } else { Ok(d) });
+            match read {
+                Ok(d) => { lock(&self.files).db.insert(c.path, d); }
+                Err(e) => {
+                    let (name, e) = (file_name(&c.path), if Path::new(&c.path).is_file() { e } else { "파일이 없습니다".into() });
+                    let why = if e.contains(&name) { e } else { format!("소리를 끝까지 읽지 못해 그만두었습니다: {name} ({e})") };   // 맥은 까닭에 파일 이름까지 적어 준다
+                    done = done.and(Err(format!("{why}. 파일이 끝까지 재생되는지 확인하고 다시 해 주세요")));
+                }
+            }
         }
-        lock(&self.files).timeline_db(p, n)
+        done
     }
     pub fn activity(&self, p: &Project) -> Res<analysis::Activity> {
         for c in p.track() {
@@ -407,8 +416,9 @@ impl Core {
     /// 타임라인에 그릴 소리 크기(0~1, 최대 4000칸)와 장면 그림.
     pub fn media(&self) -> Res<Value> {
         let p = self.need()?;
+        let _ = self.track_db(&p);   // 못 읽은 파일의 자리는 비워 두고 나머지를 그린다
         let wave = |n: usize| {
-            let db = self.track_db(&p, n);
+            let db = lock(&self.files).timeline_db(&p, n);
             let step = (db.len() / 4000).max(1);
             (db.chunks(step).map(|c| ((c.iter().copied().fold(-120.0, f32::max) + 60.0) / 50.0).clamp(0.0, 1.0)).collect::<Vec<f32>>(), step as f64 * analysis::WINDOW)
         };
@@ -476,10 +486,12 @@ impl Core {
         o
     }
 
-    /// 결과 영상의 크기. 정하지 않았으면 첫 영상을 따른다.
+    /// 결과 영상의 크기. 엔진이 내보낼 때와 같은 식으로 구한다: 정해 둔 모양이 없으면 따르는 영상(leading)의 크기고, 4K보다 크면 줄인다.
     pub fn canvas(&self, p: &Project) -> (i64, i64) {
-        if let Some(c) = p.canvas.as_ref().filter(|c| c.len() == 2) { return (c[0], c[1]); }
-        p.track().first().and_then(|c| self.known(&c.path).ok()).filter(|x| x.width > 1.0).map_or((1920, 1080), |x| (x.width as i64, x.height as i64))
+        let own = p.canvas.as_ref().filter(|c| c.len() == 2).map(|c| (c[0] as f64, c[1] as f64));
+        let film = || duocut_engine::leading(p).and_then(|f| self.known(&f).ok()).filter(|x| x.width > 1.0).map(|x| (x.width, x.height));
+        let (w, h) = duocut_engine::frame_size(own.or_else(film).unwrap_or((1920.0, 1080.0)), None);
+        (w as i64, h as i64)
     }
     pub fn seek(&self, t: f64) { lock(&self.at).0 = t; (self.emit)("seek", json!(t)); }
 }

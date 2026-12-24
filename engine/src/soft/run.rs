@@ -13,20 +13,24 @@ pub fn probe(media: &dyn Media, path: &str) -> Res<Probe> {
     media.probe(path).map(Probe::sane)
 }
 
-/// 소리 트랙(둘까지)마다 30ms 간격의 크기(dB). 긴 녹화도 조금씩 읽어 가며 구한다.
+/// 소리 트랙(둘까지)마다 30ms 간격의 크기(dB). 긴 녹화도 조금씩 읽어 가며 구한다. 끝까지 읽지 못했으면 앞부분만 주지 않고 그 까닭을 준다.
 pub fn envelopes(media: &dyn Media, path: &str) -> Res<Vec<Vec<f32>>> {
     if blank_hex(path).is_some() || is_image(path) { return Ok(vec![]); }
     let window = (HEAR * WINDOW) as usize;
-    Ok((0..media.probe(path)?.audio.min(2)).filter_map(|i| {
+    let (mut out, mut shut) = (vec![], None);
+    for i in 0..media.probe(path)?.audio.min(2) {
+        // 아이폰 영상의 둘째 트랙(공간 음향)처럼 윈도우가 풀지 못하는 트랙은 빼고 듣는다.
+        let a = match media.audio(path, i) { Ok(a) => a, Err(e) => { shut = Some(e); continue } };
         let (mut db, mut rest): (Vec<f32>, Vec<f32>) = (vec![], vec![]);
-        mono16(media.audio(path, i).ok()?, None, |x| {
+        mono16(a, None, |x| {
             rest.extend_from_slice(x);
             let whole = rest.len() / window * window;
             db.extend(envelope_db(&rest[..whole]));
             rest.drain(..whole);
-        });
-        Some(db)
-    }).collect())
+        })?;
+        out.push(db);
+    }
+    match shut { Some(e) if out.is_empty() => Err(e), _ => Ok(out) }
 }
 
 /// 두 녹화의 소리가 가장 잘 겹치는 자리. 앞의 100초만 본다(견주는 데 쓰는 길이가 90초까지다).
@@ -35,7 +39,7 @@ pub fn sync(media: &dyn Media, screen: &str, track: usize, face: &str) -> Res<Op
     let read = |path: &str, track: usize| -> Res<Vec<f32>> {
         let a = media.audio(path, track).or_else(|_| media.audio(path, 0)).map_err(|_| format!("오디오 트랙이 없습니다: {}", name(path)))?;
         let mut out = vec![];
-        mono16(a, Some(100.0), |x| out.extend_from_slice(x));
+        let _ = mono16(a, Some(100.0), |x| out.extend_from_slice(x));   // 견주는 데는 읽은 만큼이면 된다. 모자라면 일치도가 낮게 나온다
         Ok(out)
     };
     Ok(sync_offset(&read(face, 0)?, &read(screen, track)?))
@@ -43,17 +47,21 @@ pub fn sync(media: &dyn Media, screen: &str, track: usize, face: &str) -> Res<Op
 
 /// 타임라인 순서로 이은 말소리를 파일로 쓴다(16kHz, 한 채널, 16비트, 머리글 없음). 영상마다 말소리 트랙을 쓴다.
 /// 통째로 이어 두면 긴 녹화에서 메모리가 몇 GB씩 들어, 앞에서부터 바로 쓴다.
+/// 소리가 있는데 끝까지 읽지 못한 영상이 있으면 그만둔다. 조용한 것으로 치면 그 뒤에 한 말이 아무 표시 없이 대본에서 빠진다.
 pub fn voice(media: &dyn Media, p: &Project, path: &str) -> Res<()> {
     use std::io::{copy, repeat, BufWriter, Read, Write};
+    let read = |file: &str| -> Res<Vec<[u8; 2]>> {
+        let mut x = vec![];
+        if blank_hex(file).is_some() || is_image(file) { return Ok(x); }
+        let n = media.probe(file)?.audio;
+        if n > 0 { mono16(media.audio(file, p.settings.voice_track(n))?, None, |s| x.extend(s.iter().map(|v| ((v.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes())))?; }
+        Ok(x)
+    };
     let mut files: std::collections::HashMap<String, Vec<[u8; 2]>> = Default::default();
     for c in p.track() {
-        files.entry(c.path).or_insert_with_key(|path| {
-            let mut x = vec![];
-            if blank_hex(path).is_some() || is_image(path) { return x; }
-            let track = p.settings.voice_track(media.probe(path).map_or(0, |i| i.audio));
-            if let Ok(a) = media.audio(path, track) { mono16(a, None, |s| x.extend(s.iter().map(|v| ((v.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()))); }
-            x
-        });
+        if files.contains_key(&c.path) { continue; }
+        let x = read(&c.path).map_err(|e| format!("소리를 끝까지 읽지 못했습니다: {} ({e})", name(&c.path)))?;
+        files.insert(c.path, x);
     }
     if files.values().all(|x| x.is_empty()) { return Err("소리가 없는 영상입니다".into()); }
     let write = || -> std::io::Result<()> {
@@ -160,7 +168,7 @@ pub fn write(mut sink: Box<dyn Sink>, length: f64, mut mixer: Mixer, progress: P
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::soft::fake::{time_code, wave, Fake};
+    use crate::soft::fake::{time_code, wave, Fake, BROKEN};
     use duocut_core::{Clip, Kind, Proposal};
     use std::sync::Mutex;
 
@@ -333,5 +341,31 @@ mod tests {
         let t = tape.lock().unwrap();
         assert_eq!((t.frames.len(), t.frames[0], t.frames[45][1]), (60, [0x14, 0x21, 0x3D, 255], fake.seed("mute.mp4")));
         assert!(t.audio.len() == 2 * 48000 * 2 && t.audio.iter().all(|v| *v == 0.0));
+    }
+
+    /// 읽다가 끊긴 소리(뽑힌 네트워크 드라이브, 가운데가 상한 파일)의 앞부분만 주면, 못 읽은 곳에서 한 말을 조용한 곳으로 알고 잘라 낸다.
+    #[test]
+    fn 끊긴_소리를_조용한_것으로_치지_않는다() {
+        let fake = Fake::new().file("s.mp4", 6.0, (640, 360), 2).broken("s.mp4", 0, 4.0).file("phone.mp4", 6.0, (640, 360), 2).broken("phone.mp4", 1, 0.0).file("odd.mp4", 6.0, (640, 360), 1).broken("odd.mp4", 0, 0.0)
+            .file("mute.mp4", 6.0, (640, 360), 0).noise("screen.wav", 30.0, 0.0).broken("screen.wav", 0, 20.0).noise("face.wav", 30.0, 0.5);
+        let read = |f: &str| envelopes(&fake, &fake.path(f));
+        assert_eq!(read("s.mp4").unwrap_err(), BROKEN);
+        // 풀지 못하는 둘째 트랙이 있어도 첫 트랙은 듣는다. 하나도 열리지 않으면 소리가 없는 영상이 아니라 못 읽은 영상이다.
+        assert_eq!(read("phone.mp4").unwrap().len(), 1);
+        assert_eq!(read("odd.mp4").unwrap_err(), BROKEN);
+        // 말소리를 뽑을 때는 어느 영상인지 알리고 파일을 만들지 않는다. 그 트랙을 쓰지 않거나 소리가 없는 영상이면 그대로 된다.
+        let out = fake.path("voice.pcm");
+        let clip = |f: &str| Clip { id: f.into(), path: fake.path(f), face: None, start: 0.0, end: 6.0, offset: None, volume: None };
+        let mut p = Project::new("project-1", None, 12.0, 0.0);
+        for f in ["s.mp4", "odd.mp4"] {
+            p.clips = Some(vec![clip("phone.mp4"), clip(f)]);
+            assert_eq!(voice(&fake, &p, &out).unwrap_err(), format!("소리를 끝까지 읽지 못했습니다: {f} ({BROKEN})"));
+            assert!(!std::path::Path::new(&out).exists());
+        }
+        p.clips = Some(vec![clip("phone.mp4"), clip("mute.mp4")]);
+        voice(&fake, &p, &out).unwrap();
+        // 두 소리를 견주는 데는 읽은 만큼이면 된다.
+        let (offset, score) = sync(&fake, &fake.path("screen.wav"), 0, &fake.path("face.wav")).unwrap().unwrap();
+        assert!((offset - 0.5).abs() < 0.002 && score > 0.9, "{offset} {score}");
     }
 }

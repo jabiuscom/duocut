@@ -4,7 +4,9 @@ use crate::{Probe, Res};
 use std::{collections::HashMap, path::PathBuf, sync::{atomic::{AtomicUsize, Ordering}, Arc, Mutex}};
 
 #[derive(Clone)]
-struct File { probe: Probe, seed: u8, rate: f64, channels: usize, noise: Option<(usize, i64)>, gop: f64 }
+struct File { probe: Probe, seed: u8, rate: f64, channels: usize, noise: Option<(usize, i64)>, gop: f64, broken: Option<(usize, f64)> }
+/// 끊긴 소리를 읽으면 나오는 오류
+pub const BROKEN: &str = "디스크를 읽지 못했습니다";
 
 pub struct Fake { dir: PathBuf, files: HashMap<String, File>, pub matte: bool, pub opened: Arc<Mutex<Vec<String>>>, pub seeks: Arc<AtomicUsize>,
     /// 0보다 크면 near()가 이 간격(초)의 키프레임만 준다
@@ -25,7 +27,7 @@ impl Fake {
         let path = self.path(name);
         std::fs::write(&path, b"").unwrap();
         let seed = 40 + 30 * self.files.len() as u8;
-        self.files.insert(path, File { probe: Probe { duration, width: size.0 as f64, height: size.1 as f64, audio }, seed, rate, channels, noise: None, gop: 0.0 });
+        self.files.insert(path, File { probe: Probe { duration, width: size.0 as f64, height: size.1 as f64, audio }, seed, rate, channels, noise: None, gop: 0.0, broken: None });
         self
     }
     /// 잡음이 든 소리 파일(48kHz 한 채널). shift만큼 늦게 시작한 같은 잡음이다.
@@ -36,6 +38,8 @@ impl Fake {
     }
     /// 이미 넣은 파일의 track번째 소리 트랙(0부터)에만 잡음을 담는다.
     pub fn voice_at(mut self, name: &str, track: usize) -> Fake { self.files.get_mut(&self.path(name)).unwrap().noise = Some((track, 0)); self }
+    /// 이미 넣은 파일의 track번째 소리 트랙은 from초부터 읽히지 않는다. 0이면 열리지도 않는다.
+    pub fn broken(mut self, name: &str, track: usize, from: f64) -> Fake { self.files.get_mut(&self.path(name)).unwrap().broken = Some((track, from)); self }
     /// 그 파일의 그림에 칠해지는 초록 값.
     pub fn seed(&self, name: &str) -> u8 { self.files[&self.path(name)].seed }
     fn get(&self, path: &str) -> Res<&File> { self.files.get(path).ok_or_else(|| format!("모르는 파일: {path}")) }
@@ -67,6 +71,7 @@ impl Media for Fake {
     fn audio(&self, path: &str, index: usize) -> Res<Box<dyn Audio>> {
         let f = self.get(path)?.clone();
         if index >= f.probe.audio { return Err("그 소리 트랙이 없습니다".into()); }
+        if f.broken == Some((index, 0.0)) { return Err(BROKEN.into()); }
         Ok(Box::new(FakeAudio { f, index, pos: 0, seeks: self.seeks.clone() }))
     }
     /// 왼쪽 절반만 사람이라고 친다.
@@ -103,6 +108,7 @@ impl Audio for FakeAudio {
     fn next(&mut self) -> Res<Option<(f64, Vec<f32>)>> {
         let total = (self.f.probe.duration * self.f.rate).round() as usize;
         if self.pos >= total { return Ok(None); }
+        if self.f.broken.is_some_and(|(t, from)| t == self.index && self.pos as f64 >= from * self.f.rate) { return Err(BROKEN.into()); }
         let n = 1024.min(total - self.pos);
         let sign = if self.index == 0 { 1.0 } else { -1.0 };
         let mut out = Vec::with_capacity(n * self.f.channels);

@@ -1,6 +1,6 @@
 //! 개발·시험용: ffmpeg 명령으로 영상과 소리를 읽는 곳.
 //! 윈도우용 공통 코드(soft)를 맥에서 진짜 영상으로 돌려 보는 데만 쓴다(DUOCUT_SOFT=1). 앱이 평소에 쓰는 길이 아니다.
-use super::{image::{shrink, Img}, media::{Audio, Media, Sink, Video}};
+use super::{image::{shrink, square, Img}, media::{Audio, Media, Sink, Video}};
 use crate::{Probe, Res};
 use std::{io::{Read, Write}, path::PathBuf, process::{Child, ChildStdin, ChildStdout, Command, Stdio}, sync::Arc};
 
@@ -17,7 +17,7 @@ impl Ff {
         Some(Ff { ffmpeg: d.join("ffmpeg"), ffprobe: d.join("ffprobe") })
     }
     fn info(&self, path: &str) -> Res<Info> {
-        let o = Command::new(&self.ffprobe).args(["-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height,avg_frame_rate,sample_rate,channels:stream_side_data=rotation", "-of", "json", path])
+        let o = Command::new(&self.ffprobe).args(["-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height,sample_aspect_ratio,avg_frame_rate,sample_rate,channels:stream_side_data=rotation", "-of", "json", path])
             .output().map_err(|e| format!("ffprobe를 실행하지 못했습니다: {e}"))?;
         let v: serde_json::Value = serde_json::from_slice(&o.stdout).map_err(|_| format!("파일 정보를 읽지 못했습니다: {}", String::from_utf8_lossy(&o.stderr).trim()))?;
         let num = |x: &serde_json::Value| x.as_f64().or_else(|| x.as_str()?.parse().ok());
@@ -26,7 +26,8 @@ impl Ff {
         for s in v["streams"].as_array().into_iter().flatten() {
             match s["codec_type"].as_str() {
                 Some("video") if size.0 == 0.0 => {
-                    size = (num(&s["width"]).unwrap_or(0.0), num(&s["height"]).unwrap_or(0.0));
+                    let ratio = s["sample_aspect_ratio"].as_str().and_then(|r| r.split_once(':')).and_then(|(a, b)| Some(a.parse::<u64>().ok()? << 32 | b.parse::<u64>().ok()?));
+                    size = (square(num(&s["width"]).unwrap_or(0.0) as usize, ratio.unwrap_or(0)) as f64, num(&s["height"]).unwrap_or(0.0));
                     // 눕혀 찍은 영상은 ffmpeg가 세워서 준다.
                     let turn = s["side_data_list"].as_array().into_iter().flatten().find_map(|d| num(&d["rotation"])).unwrap_or(0.0);
                     if (turn.abs() as i64) % 180 == 90 { size = (size.1, size.0); }
@@ -75,7 +76,7 @@ impl Video for FfVideo {
     fn frame(&mut self, time: f64, max: (usize, usize)) -> Res<Arc<Img>> {
         let step = 1.0 / self.rate;
         let div = shrink(self.size.0, self.size.1, max);
-        if let Some((a, b, img)) = &self.cur { if self.run.as_ref().is_some_and(|r| r.div <= div) && time >= *a - 1e-4 && time < *b { return Ok(img.clone()); } }
+        if let Some((a, b, img)) = &self.cur { if self.run.as_ref().is_some_and(|r| r.div <= div) && time >= *a - 1e-4 && time < *b - 1e-4 { return Ok(img.clone()); } }
         // 이어서 읽을 수 있으면(조금 앞) 그대로, 아니면 그 자리에서 새로 시작한다.
         let ok = self.run.as_ref().is_some_and(|r| r.div <= div && { let at = r.start + r.next as f64 * step; time >= at - 1e-4 && time < at + 1.0 });
         if !ok {
@@ -195,6 +196,22 @@ pub mod tests {
     fn 다른_곳에서_찍은_영상도_장면이_빠지지_않는다() { with(round::다른_곳에서_찍은_영상도_장면이_빠지지_않는다); }
     #[test]
     fn 잘라_내거나_늦춘_영상도_제때_나온다() { with(round::잘라_내거나_늦춘_영상도_제때_나온다); }
+    /// 캠코더(HDV)의 영상은 1440x1080으로 저장되고 1920x1080으로 보인다. 저장된 모양 그대로 쓰면 사람이 홀쭉해진다.
+    #[test]
+    fn 점이_정사각형이_아닌_영상은_펼쳐서_읽는다() {
+        with(|k| {
+            let room = round::Room::new();
+            let file = room.path("hdv.mp4");
+            // 저장된 크기는 405x540, 보이는 크기는 540x540인 하얀 상자
+            make(&["-f", "lavfi", "-i", "color=black:s=1440x1080:r=30:d=0.4,drawbox=x=500:y=270:w=405:h=540:color=white:t=fill,setsar=4/3", "-pix_fmt", "yuv420p", &file]);
+            let i = k.media.probe(&file).unwrap();
+            assert_eq!((i.width, i.height), (1920.0, 1080.0));
+            let img = k.media.video(&file).unwrap().frame(0.1, (1920, 1080)).unwrap();
+            let long = |n: usize, at: &dyn Fn(usize) -> [u8; 4]| (0..n).filter(|i| at(*i)[1] > 128).count() as i64;
+            let (w, h) = (long(img.w, &|x| img.at(x, 540)), long(img.h, &|y| img.at(960, y)));
+            assert!((w - 540).abs() <= 4 && (h - 540).abs() <= 4, "{w}x{h}");
+        });
+    }
     /// 윈도우 엔진이 쓰는 길(small::copy)을 그대로 돌린다.
     #[test]
     fn 작은_사본을_만든다() {

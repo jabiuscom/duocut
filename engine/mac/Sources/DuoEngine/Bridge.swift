@@ -11,6 +11,21 @@ private struct Hook: @unchecked Sendable {
     func callAsFunction(_ v: Double) { f?(ctx, v) }
 }
 private final class Slot: @unchecked Sendable { var value: Any = NSNull(); var error: String? }
+/// 멈춰 선 일을 알아챈다. 맥은 오류도 내지 않고 영영 기다릴 때가 있다: 파일의 없는 곳을 읽을 때(도중에 빈 파일), 드물게는 다른 앱들과 해독기를 함께 쓸 때(멀쩡한 두 시간짜리 시험 영상을 내보내다 몇 번 겪었다).
+/// step초마다 불러 mark가 그대로인 시간만 센다. 시계가 아니라 부른 횟수로 세므로 컴퓨터가 잠들었던 시간은 들어가지 않는다.
+/// 그동안 앱이 계산을 하고 있었으면 멈춘 것이 아니라 오래 걸리는 것이기 쉬워(긴 녹화의 먼 곳까지 해독하기) 열에 하나로만 센다.
+private struct Idle {
+    static let step = 0.3
+    let limit: Double
+    private var last = -1.0, used = 0.0, still = 0.0
+    init(_ limit: Double) { self.limit = limit }
+    mutating func over(_ mark: Double) -> Bool {
+        let now = Double(clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)) / 1e9
+        still = mark == last ? still + (now - used < Self.step / 10 ? Self.step : Self.step / 10) : 0
+        (last, used) = (mark, now)
+        return still >= limit
+    }
+}
 
 /// 숫자가 아닌 값(NaN, 무한대)이나 모르는 값이 하나라도 있으면 JSONSerialization은 오류를 돌려주지 않고 앱을 그대로 끝내 버린다. 그래서 먼저 확인하고, 있으면 고친다.
 private func text(_ o: [String: Any]) -> UnsafeMutablePointer<CChar>? {
@@ -30,6 +45,9 @@ private func clean(_ o: Any) -> Any {
 private func plain<T: Encodable>(_ v: T) -> Any { (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(v))) ?? NSNull() }
 /// 길이를 알 수 없는 파일(NaN)은 0초로 본다.
 func seconds(_ t: CMTime) -> Double { t.seconds.isFinite ? t.seconds : 0 }
+/// 초를 맥의 시간(1/600초 단위)으로 바꾼다. 맥은 남는 것을 버리므로 가장 가까운 칸으로 맞춘다.
+/// 버리게 두면 잘라 낸 장면이 이음매에 한 장 비치고, 조각의 처음으로 가면 앞 조각이 보이며, 조각이 많을수록 뒤가 어긋난다.
+func moment(_ s: Double) -> CMTime { .near(s) }
 
 @_cdecl("duo_free") public func duoFree(_ p: UnsafeMutablePointer<CChar>?) { free(p) }
 
@@ -45,7 +63,11 @@ private let pictures = DispatchSemaphore(value: 2)
         do { slot.value = try await run(op, data, hook) } catch { slot.error = error.localizedDescription }
         done.signal()
     }
-    done.wait()
+    if op == "snapshot" {
+        // 장면 하나는 길어야 몇 초다. 멈춰 선 그림 뽑기는 취소를 부탁해도 돌아오지 않으므로(재어 본 것) 기다리는 쪽이 그만둔다.
+        var idle = Idle(((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["patience"] as? Double ?? 30)
+        while done.wait(timeout: .now() + Idle.step) == .timedOut { if idle.over(0) { return text(["error": "장면이 나오지 않아 그만두었습니다. 넣은 영상이 그 자리에서 재생되는지 확인해 주세요."]) } }
+    } else { done.wait() }
     if let e = slot.error { return text(["error": e]) }
     return text(["ok": slot.value])
 }
@@ -73,11 +95,14 @@ private func run(_ op: String, _ data: Data, _ hook: Hook) async throws -> Any {
         let v = try await a.loadTracks(withMediaType: .video).first
         var size = try await v?.load(.naturalSize) ?? .zero
         if let v { let r = CGRect(origin: .zero, size: size).applying(try await v.load(.preferredTransform)); size = CGSize(width: abs(r.width), height: abs(r.height)) }
-        return ["duration": seconds(try await a.load(.duration)), "width": Double(size.width), "height": Double(size.height), "audio": try await a.loadTracks(withMediaType: .audio).count]
+        return ["duration": seconds(try await Real.measure(a).length), "width": Double(size.width), "height": Double(size.height), "audio": try await a.loadTracks(withMediaType: .audio).count]
     case "envelopes":
-        let url = try await source()
+        let url = try await source(), asset = AVURLAsset(url: url)
+        let all = ((try? await asset.loadTracks(withMediaType: .audio)) ?? []).prefix(2), ends = (try? await Real.measure(asset).ends) ?? [:]
+        // 풀지 못하거나 비어 있는 트랙은 빼고 듣는다(그런 것뿐이면 읽어 보아 까닭을 알린다). 읽다가 그친 트랙은 빼지 않는다. 빼면 거기서부터의 말이 무음이 된다.
+        let some = all.contains { ends[$0.trackID] != .zero }
         var out: [[Float]] = []
-        for i in 0..<2 { if let x = try? await Analysis.readAudio(url, pick: { _ in i }) { out.append(Analysis.envelopeDB(x)) } }
+        for (i, t) in all.enumerated() where !some || ends[t.trackID] != .zero { out.append(Analysis.envelopeDB(try await Analysis.readAudio(url, pick: { _ in i }))) }
         return out
     case "sync":
         // track: 화면 영상에서 말소리가 든 트랙. 그 트랙이 없으면 하나뿐인 첫 트랙이 말소리다.
@@ -117,7 +142,7 @@ private func run(_ op: String, _ data: Data, _ hook: Hook) async throws -> Any {
             g.videoComposition = b.video
             g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero
             do {
-                drawn = try await g.image(at: .near(t)).image
+                drawn = try await g.image(at: moment(t)).image
                 if (g.customVideoCompositor as? DuoCompositor)?.missed ?? 0 == 0 { break }
             } catch where n < 3 { continue }
         }
@@ -129,26 +154,38 @@ private func run(_ op: String, _ data: Data, _ hook: Hook) async throws -> Any {
         // 창이 가려져 있어도 맥이 속도를 낮추지 않게 한다. (낮추면 두 배쯤 걸린다)
         let act = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "영상 내보내기")
         defer { ProcessInfo.processInfo.endActivity(act) }
-        let b = try await Builder.build(try project(), maxHeight: nil, highQuality: true)
-        func once(_ to: URL) async throws -> (error: Error?, missed: Int) {
+        let b = try await Builder.build(try project(), maxHeight: nil, highQuality: true), patience = o["patience"] as? Double ?? 60   // 시험에서만 줄인다
+        func once(_ to: URL) async throws -> (error: Error?, missed: Int, stuck: Double?) {   // stuck: 멈춰 선 자리(진행률)
             guard let s = AVAssetExportSession(asset: b.composition, presetName: AVAssetExportPresetHighestQuality) else { throw DuoError("내보내기를 시작하지 못했습니다") }
             s.videoComposition = b.video
             s.audioMix = b.audioMix
             s.outputURL = to
             s.outputFileType = .mp4
-            let watch = Task { while !Task.isCancelled { hook(Double(s.progress)); try? await Task.sleep(nanoseconds: 300_000_000) } }
+            let watch = Task { () -> Double? in
+                var idle = Idle(patience)
+                while !Task.isCancelled {
+                    hook(Double(s.progress))
+                    if idle.over(Double(s.progress) + Double((s.customVideoCompositor as? DuoCompositor)?.drawn ?? 0)) { let at = Double(s.progress); s.cancelExport(); return at }
+                    try? await Task.sleep(nanoseconds: UInt64(Idle.step * 1e9))
+                }
+                return nil
+            }
             await s.export()
             watch.cancel()
-            _ = await watch.result   // 끝난 뒤에 진행률을 부르지 않게
-            return (s.status == .completed ? nil : s.error ?? DuoError("내보내지 못했습니다"), (s.customVideoCompositor as? DuoCompositor)?.missed ?? 0)
+            let at = await watch.value, stuck = s.status == .completed ? nil : at   // 끝난 뒤에 진행률을 부르지 않게 기다린다
+            let why = stuck != nil ? DuoError("내보내기가 도중에 멈춰 서서 그만두었습니다. 넣은 영상과 소리가 끝까지 재생되는지 확인해 주세요. 멀쩡하면 영상을 쓰는 다른 앱을 닫고 다시 내보내 주세요.") : s.error ?? DuoError("내보내지 못했습니다")
+            return (s.status == .completed ? nil : why, (s.customVideoCompositor as? DuoCompositor)?.missed ?? 0, stuck)
         }
         let to = try url("path")
         var r = try await once(to)
-        // 맥의 영상 해독기가 도중에 죽었다 살아났으면 처음부터 한 번 더 한다. 상한 파일이라면 두 번째도 같으므로 거기서 멈춘다.
-        if r.missed > 2 || [.decodeFailed, .decoderTemporarilyUnavailable].contains((r.error as? AVError)?.code) {
+        // 맥의 영상 해독기가 도중에 죽었다 살아났거나 멈춰 섰으면 처음부터 한 번 더 한다. 상한 파일이라면 두 번째도 같은 자리에서 그치므로 거기서 멈춘다.
+        // 멈춰 선 자리가 달라졌으면 파일이 아니라 해독기 탓이므로 다섯 번까지 해 본다. 긴 영상일수록 한 번에 끝까지 가기 어렵다.
+        for _ in 1..<5 where r.stuck != nil || r.missed > 2 || [.decodeFailed, .decoderTemporarilyUnavailable].contains((r.error as? AVError)?.code) {
             NSLog("내보내기: 장면 %d개가 오지 않아 다시 합니다 (%@)", r.missed, r.error.map { "\($0)" } ?? "오류 없음")
             try? FileManager.default.removeItem(at: to)
+            let was = r.stuck
             r = try await once(to)
+            guard let was, let now = r.stuck, abs(now - was) > 0.02 else { break }
         }
         if let e = r.error { throw e }
         if r.missed > 0 { NSLog("내보내기: 읽지 못한 장면 %d개는 바로 앞 장면으로 채웠습니다", r.missed) }
@@ -169,7 +206,7 @@ private func run(_ op: String, _ data: Data, _ hook: Hook) async throws -> Any {
         if let src = CGImageSourceCreateWithURL(url as CFURL, nil), CGImageSourceGetCount(src) > 0 {
             img = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: side] as CFDictionary)
         } else {
-            let a = AVURLAsset(url: url), g = AVAssetImageGenerator(asset: a), d = seconds(try await a.load(.duration))
+            let a = AVURLAsset(url: url), g = AVAssetImageGenerator(asset: a), d = seconds(try await Real.measure(a).length)
             g.appliesPreferredTrackTransform = true
             g.maximumSize = CGSize(width: side, height: side)
             img = try await g.image(at: CMTime(seconds: min(d * 0.5, o["at"] as? Double ?? 2), preferredTimescale: 600)).image
@@ -180,7 +217,7 @@ private func run(_ op: String, _ data: Data, _ hook: Hook) async throws -> Any {
         guard let d = NSBitmapImageRep(cgImage: img).representation(using: clear ? .png : .jpeg, properties: [.compressionFactor: 0.7]) else { throw DuoError("그림을 만들지 못했습니다") }
         return "data:image/\(clear ? "png" : "jpeg");base64," + d.base64EncodedString()
     case "strip":
-        let a = AVURLAsset(url: try await source()), n = max(1, o["count"] as? Int ?? 20), d = seconds(try await a.load(.duration))
+        let a = AVURLAsset(url: try await source()), n = max(1, o["count"] as? Int ?? 20), d = seconds(try await Real.measure(a).length)
         let g = AVAssetImageGenerator(asset: a)
         g.appliesPreferredTrackTransform = true
         g.maximumSize = CGSize(width: 0, height: 96)
@@ -225,7 +262,10 @@ private func run(_ op: String, _ data: Data, _ hook: Hook) async throws -> Any {
 /// 타임라인 순서로 이은 말소리에서 (시작, 끝)초를 꺼내 주는 것. 영상마다 말소리 트랙을 쓴다. 통째로 이어 두면 긴 녹화에서 메모리가 몇 GB씩 든다.
 private func sound(_ p: Project, rate: Double) async throws -> (Double, Double) -> [Float] {
     var files: [String: [Float]] = [:]
-    for path in Set(p.track.map(\.path)) { files[path] = (try? await Analysis.readAudio(URL(fileURLWithPath: path), rate: rate, pick: p.settings.voiceTrack)) ?? [] }
+    for path in Set(p.track.map(\.path)) {
+        let url = URL(fileURLWithPath: path)
+        files[path] = await Analysis.sounds(url) > 0 ? try await Analysis.readAudio(url, rate: rate, pick: p.settings.voiceTrack) : []
+    }
     guard files.values.contains(where: { !$0.isEmpty }) else { throw DuoError("소리가 없는 영상입니다") }
     let clips = zip(p.track, p.clipStarts).map { c, a in
         let x = files[c.path] ?? [], from = max(0, Int(c.start * rate)), to = Int(a * rate)
@@ -293,17 +333,24 @@ private final class MarkView: NSView {
     private var shown: Built?
     private var segments: [Segment] = []
     private var generation = 0
+    /// 마지막으로 가라고 한 곳. 새로 만드는 동안 옮긴 것도 다 만든 뒤에 그대로 따른다. out이면 결과 영상의 시간이고, 음수는 끝에서부터 센다.
+    private var wanted = (time: 0.0, out: false)
+    private var place: CMTime {
+        let t = wanted.time, end = t < 0 ? seconds(shown?.composition.duration ?? .zero) : 0
+        return moment(wanted.out ? max(0, end + t) : output(segments, t))
+    }
     var error = ""
 
     init() { view.player = player; view.controlsStyle = .none; view.allowsVideoFrameAnalysis = false; marks.autoresizingMask = [.width, .height]; view.addSubview(marks) }
 
-    func seek(_ t: Double) { player.seek(to: .near(output(segments, t)), toleranceBefore: .zero, toleranceAfter: .zero) }
+    func seek(_ t: Double, out: Bool = false) { wanted = (t, out); player.seek(to: place, toleranceBefore: .zero, toleranceAfter: .zero) }
     var time: Double { let o = player.currentTime().seconds; return o.isFinite ? source(segments, o) : 0 }
 
     func load(_ json: Data, at time: Double) {
         generation += 1
         let g = generation
-        guard let p = Project.load(json), !p.track.isEmpty else { player.replaceCurrentItem(with: nil); shown = nil; segments = []; return }
+        wanted = (time, false)
+        guard let p = Project.load(json), !p.track.isEmpty else { player.replaceCurrentItem(with: nil); shown = nil; segments = []; error = ""; return }
         Task {
             do {
                 let b = try await Builder.build(p, maxHeight: 1080, highQuality: false)
@@ -325,7 +372,7 @@ private final class MarkView: NSView {
                 player.replaceCurrentItem(with: item)
                 shown = b
                 segments = b.segments
-                await player.seek(to: .near(output(segments, time)), toleranceBefore: .zero, toleranceAfter: .zero)
+                await player.seek(to: place, toleranceBefore: .zero, toleranceAfter: .zero)
                 if playing { player.play() }
             } catch {
                 guard g == generation else { return }
@@ -356,10 +403,7 @@ private final class MarkView: NSView {
 }
 /// 결과 영상의 시간으로 옮긴다. 음수면 끝에서부터 센다(아웃트로 보기).
 @_cdecl("duo_stage_seek_out") public func duoStageSeekOut(_ t: Double) {
-    MainActor.assumeIsolated {
-        let p = Stage.shared.player, d = p.currentItem?.duration.seconds ?? 0
-        p.seek(to: .near(max(0, t < 0 ? (d.isFinite ? d : 0) + t : t)), toleranceBefore: .zero, toleranceAfter: .zero)
-    }
+    MainActor.assumeIsolated { Stage.shared.seek(t, out: true) }
 }
 @_cdecl("duo_stage_load") public func duoStageLoad(_ json: UnsafePointer<CChar>, _ at: Double) {
     let d = Data(String(cString: json).utf8)

@@ -655,3 +655,119 @@ fn 긴_편집을_나눠_보여_준다() {
         assert!(!o.error && o.text.chars().count() < 6_500 && o.text.contains(has) && o.text.contains("긴 편집이라"), "{tool} {}자\n{}", o.text.chars().count(), o.text.chars().take(900).collect::<String>());
     }
 }
+
+/// 빈 화면 파일은 64x64짜리다. 앞에 끼운 것의 크기를 따르면, 앱이 아는 크기와 내보낸 영상의 크기가 달라 끌어 놓은 자리가 어긋난다.
+#[test]
+fn 앞에_무엇을_끼워도_녹화의_크기를_따른다() {
+    let (c, _, dir) = begin("size");
+    let at = |p: &str| dir.join("recordings").join(p);
+    film(&c, &at("rec.mp4"), 4.0, None);   // 128x72
+    video(&c, &at("small.mp4"));   // 64x64, 빈 화면이 아닌 영상
+    let size = |c: &Arc<Core>| c.view()["canvas"].clone();
+    open(&c, &at("rec.mp4"));
+    for (tool, a) in [("add_blank", json!({ "seconds": 2, "at": 0 })), ("add_clip", json!({ "path": at("small.mp4"), "at": 0 }))] {
+        ok(&c, tool, a);
+        assert_eq!(size(&c), json!([128, 72]), "{tool}");
+    }
+    // 사본은 처음 연 녹화가 없는 프로젝트가 되므로 크기를 적어 둔다.
+    let copy = projects::duplicate(&c, &text(&at("rec.mp4"))).unwrap();
+    assert_eq!(projects::load(&c, &copy).unwrap().0.canvas, Some(vec![128, 72]));
+    // 직접 만든 프로젝트를 원본 크기로 바꾸면 빈 화면이 아닌 첫 영상을 따른다. 빈 화면뿐이면 1920x1080이다.
+    ok(&c, "new_project", json!({ "name": "새것", "shape": "tall" }));
+    ok(&c, "add_blank", json!({ "seconds": 2 }));
+    ok(&c, "set_project", json!({ "shape": "original" }));
+    assert_eq!(size(&c), json!([1920, 1080]));
+    ok(&c, "add_clip", json!({ "path": at("rec.mp4") }));
+    assert_eq!((size(&c), c.need().unwrap().track().len()), (json!([128, 72]), 2));
+    // 4K보다 크면 내보내는 크기를 보여 준다.
+    c.edit(|p| p.canvas = Some(vec![5120, 2880])).unwrap();
+    assert_eq!(size(&c), json!([3840, 2160]));
+}
+
+/// 끝까지 읽지 못한 소리로 다듬으면, 못 읽은 데서 한 말을 조용한 곳으로 알고 자르거나 대본에서 빠뜨린다.
+#[test]
+fn 못_읽은_소리로는_다듬지_않는다() {
+    let (c, _, dir) = begin("unheard");
+    let (at, sound) = (|p: &str| dir.join("recordings").join(p), dir.join("s.wav"));
+    wav(&sound, 12);
+    for f in ["a.mp4", "b.mp4"] { film(&c, &at(f), 12.0, Some(&sound)); }
+    open(&c, &at("a.mp4"));
+    ok(&c, "add_clip", json!({ "path": at("b.mp4") }));
+    ok(&c, "update_settings", json!({ "keepActiveSilence": false }));   // 화면 변화를 보지 않고 소리만으로 자르게 한다
+    // 둘째 영상이 든 디스크가 빠졌다.
+    fs::rename(at("b.mp4"), dir.join("b.mp4")).unwrap();
+    let cuts = || c.need().unwrap().proposals.iter().filter(|q| q.kind == Kind::Cut).count();
+    let loud = || { let v = c.media().unwrap(); let w: Vec<f64> = v["wave"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect(); [&w[..w.len() / 2], &w[w.len() / 2..]].map(|w| w.iter().any(|x| *x > 0.1)) };
+    for (tool, a) in [("auto_improve", json!({ "features": ["silence"] })), ("auto_improve", json!({})), ("make_transcript", json!({ "language": "xx-XX" }))] {
+        let e = err(&c, tool, a);
+        assert!(e.contains("소리를 끝까지 읽지 못해") && e.contains("b.mp4 (파일이 없습니다)"), "{tool}: {e}");
+    }
+    assert_eq!((cuts(), loud()), (0, [true, false]), "읽은 영상의 소리는 그대로 그린다");
+    assert!(ok(&c, "auto_improve", json!({ "features": ["sync"] })).contains("얼굴 영상이 없습니다"), "싱크만 맞추는 데는 상관없다");
+    // 다시 끼우면 앞의 실패를 기억하지 않고 읽는다.
+    fs::rename(dir.join("b.mp4"), at("b.mp4")).unwrap();
+    assert_eq!(loud(), [true, true]);
+    ok(&c, "auto_improve", json!({ "features": ["silence"] }));
+    assert!(cuts() >= 4, "{}", cuts());
+    // 가운데가 상한 파일은 읽다가 그친다. 맥 엔진은 그 까닭에 파일 이름까지 적어 준다. 이름을 두 번 적지 않는다.
+    let mut w = fs::read(at("b.mp4")).unwrap();
+    let n = w.len();
+    w[n * 2 / 5..n * 3 / 5].fill(0xFF);
+    fs::write(at("b.mp4"), w).unwrap();
+    let e = err(&c, "auto_improve", json!({ "features": ["silence"] }));
+    assert!(e.contains("소리를 끝까지 읽지 못") && e.matches("b.mp4").count() == 1, "{e}");
+}
+
+/// 이름을 바꾸지 못했다고 다 만든 영상을 임시 이름으로 두면, 다음에 내보낼 때 만들다 만 것인 줄 알고 지운다.
+#[test]
+fn 이름을_못_바꾸면_베껴서_끝낸다() {
+    let (c, _, dir) = begin("settle");
+    let (rec, out) = (dir.join("recordings/rec.mp4"), dir.join("exports"));
+    film(&c, &rec, 2.0, None);
+    open(&c, &rec);
+    // 새 파일은 만들 수 있지만 있던 것의 이름은 바꾸지 못하는 폴더
+    let chmod = |a: &[&str]| assert!(std::process::Command::new("/bin/chmod").args(a).arg(&out).status().unwrap().success());
+    chmod(&["+a", "everyone deny delete_child"]);
+    let (free, stuck) = (fs::write(out.join("x"), b"x").is_ok(), fs::rename(out.join("x"), out.join("y")).is_err());
+    ok(&c, "export", json!({}));
+    let r = wait("내보내기", || { let e = lock(&c.export); e.progress.is_none().then(|| (e.last.clone(), e.error.clone())) });
+    chmod(&["-N"]);
+    assert!(free && stuck);
+    assert_eq!(r, (Some(text(&out.join("rec_edit.mp4"))), None));
+    assert!((c.probe(&text(&out.join("rec_edit.mp4"))).unwrap().duration - 2.0).abs() < 0.1);
+}
+
+/// 베끼지도 못하면 다 만든 영상을 버리지 않고 임시 이름의 것이라도 준다. 그 사이에 같은 이름으로 생긴 남의 파일은 덮지 않는다.
+#[test]
+fn 이름을_못_붙여도_영상은_남는다() {
+    let (c, _, dir) = begin("settle-none");
+    let out = dir.join("exports");
+    let (part, file) = (text(&out.join("a.만드는중.mp4")), text(&out.join("a_edit.mp4")));
+    fs::write(&part, b"made").unwrap();
+    let locked = || { mode(&out, 0o555); let r = crate::tools::settle(&c, part.clone(), file.clone()); mode(&out, 0o755); (r, fs::read(&part).unwrap(), fs::read(&file).ok()) };
+    assert_eq!(locked(), (part.clone(), b"made".to_vec(), None));
+    fs::write(&file, b"other").unwrap();
+    assert_eq!(locked(), (part.clone(), b"made".to_vec(), Some(b"other".to_vec())));
+    fs::remove_file(&file).unwrap();
+    assert_eq!(crate::tools::settle(&c, part.clone(), file.clone()), file);
+    assert_eq!((fs::read(&file).unwrap(), Path::new(&part).exists()), (b"made".to_vec(), false));
+}
+
+/// 임시 이름으로 남은 완성본은 같은 편집을 다시 내보내도, 시간이 지나도 지우지 않는다. 만들다 만 것(열리지 않는 것)은 오래되면 치운다.
+#[test]
+fn 임시_이름으로_남은_완성본은_지우지_않는다() {
+    let (c, _, dir) = begin("settle-next");
+    let (rec, out) = (dir.join("recordings/rec.mp4"), dir.join("exports"));
+    film(&c, &rec, 2.0, None);
+    open(&c, &rec);
+    let [made, half, fresh] = ["rec_edit", "old_edit", "new_edit"].map(|n| out.join(format!("{n}.만드는중.mp4")));
+    fs::create_dir_all(&out).unwrap();
+    fs::copy(&rec, &made).unwrap();
+    for f in [&half, &fresh] { fs::write(f, b"half").unwrap(); }
+    for f in [&made, &half] { fs::File::options().write(true).open(f).unwrap().set_modified(std::time::SystemTime::now() - Duration::from_secs(1200)).unwrap(); }
+    ok(&c, "export", json!({}));
+    let r = wait("내보내기", || { let e = lock(&c.export); e.progress.is_none().then(|| (e.last.clone(), e.error.clone())) });
+    assert_eq!(r, (Some(text(&out.join("rec_edit2.mp4"))), None));
+    assert_eq!([&made, &half, &fresh].map(|f| f.exists()), [true, false, true]);
+    assert_eq!(fs::read(&made).unwrap(), fs::read(&rec).unwrap());
+}

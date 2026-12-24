@@ -6,7 +6,7 @@
 //! - 없는 것: 얼굴 배경 지우기(모델이 있어야 한다). 받아쓰기는 윈도우에 그런 기능이 없어, 말소리만 뽑아 바깥 서비스에 맡긴다.
 //!
 //! 깃허브의 윈도우 컴퓨터(그래픽 카드 없음)에서 시험한다. 그래픽 카드로 풀고 압축하는 길은 아직 해 보지 못했다.
-use crate::{soft::{boxes::{self, boxed}, image::{shrink, Img}, media::{Audio, Media, Sink, Video}, mix::pcm, pick::{Picker, Reel}, run, small, stage::SoftStage}, *};
+use crate::{soft::{boxes::{self, boxed}, image::{shrink, square, Img}, media::{Audio, Media, Sink, Video}, mix::pcm, pick::{Picker, Reel}, run, small, stage::SoftStage}, *};
 use ::windows::{core::*, Win32::{Foundation::{E_FAIL, HMODULE}, Graphics::{Direct3D::D3D_DRIVER_TYPE_HARDWARE, Direct3D11::*}, Media::MediaFoundation::*, System::Com::{StructuredStorage::{CreateStreamOnHGlobal, PROPVARIANT}, *}}};
 use std::{path::PathBuf, ptr::null_mut, sync::{Arc, Mutex, OnceLock}};
 
@@ -122,6 +122,8 @@ unsafe fn length(r: &IMFSourceReader, path: &str) -> f64 {
 }
 /// 바로 세우려면 시계 방향으로 90도씩 몇 번 돌려야 하는지. 휴대폰으로 세워 찍은 영상은 누운 채로 저장되고, 얼마나 누웠는지만 적혀 있다.
 unsafe fn turned(t: &IMFMediaType) -> u32 { unsafe { t.GetUINT32(&MF_MT_VIDEO_ROTATION) }.unwrap_or(0) / 90 % 4 }
+/// 점 하나의 가로:세로(위 32비트가 가로). 적혀 있지 않으면 0.
+unsafe fn ratio(t: &IMFMediaType) -> u64 { unsafe { t.GetUINT64(&MF_MT_PIXEL_ASPECT_RATIO) }.unwrap_or(0) }
 
 fn info(path: &str) -> Result<Probe> {
     unsafe {
@@ -131,6 +133,7 @@ fn info(path: &str) -> Result<Probe> {
         if let Some(t) = v.first().and_then(|s| r.GetNativeMediaType(*s, 0).ok()) {
             let (fw, fh) = size(&t);
             (_, _, w, h) = aperture(&t, fw, fh);
+            w = square(w, ratio(&t));
             if turned(&t) % 2 == 1 { (w, h) = (h, w); }
         }
         Ok(Probe { duration: length(&r, path), width: w as f64, height: h as f64, audio: a.len() })
@@ -166,6 +169,8 @@ struct Deck {
     count: usize,
     /// 바로 세우려면 시계 방향으로 90도씩 몇 번 돌려야 하는지
     turn: u32,
+    /// 점 하나의 가로:세로(위 32비트가 가로)
+    ratio: u64,
     shape: Shape,
     /// 원래 크기를 몇으로 나눠 받고 있는지. 0이면 아직 정하지 않았다
     div: usize,
@@ -181,6 +186,8 @@ impl Deck {
             if let Some((w, h)) = small { t.SetUINT64(&MF_MT_FRAME_SIZE, pack(w, h))?; }
             // 한 줄씩 건너 찍은(인터레이스) 영상은 온전한 한 장으로 만들어 달라고 한다.
             if whole { t.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?; }
+            // 점이 정사각형이 아닌 영상은 파일에 든 모양대로 받아 직접 펼친다. 적지 않으면 윈도우가 비율을 맞추느라 가장자리에 검은 띠를 넣을 수 있다.
+            if whole && square(self.native.0, self.ratio) != self.native.0 { t.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, self.ratio)?; }
             self.r.SetCurrentMediaType(self.s, None, &t)
         };
         let (w, h) = self.native;
@@ -236,7 +243,7 @@ impl Deck {
         }
         Err(bad())
     } }
-    /// 풀어 놓은 프레임을 그림으로 바꾼다. 점을 k개씩 묶어 줄이고, 누워 저장된 영상이면 바로 세운다.
+    /// 풀어 놓은 프레임을 그림으로 바꾼다. 점을 k개씩 묶어 줄이고, 점이 정사각형이 아니면 옆으로 펼치고, 누워 저장된 영상이면 바로 세운다.
     unsafe fn picture(&self, shot: &Shot, k: usize) -> Result<Img> { unsafe {
         let buf = shot.sample.ConvertToContiguousBuffer()?;
         let crop = shot.shape.crop;
@@ -263,7 +270,9 @@ impl Deck {
             buf.Unlock()?;
             img
         };
-        let img = img.ok_or_else(bad)?;
+        let mut img = img.ok_or_else(bad)?;
+        let w = square(img.w, self.ratio);
+        if w != img.w { img = img.scaled(w, img.h); }
         Ok(if self.turn == 0 { img } else { img.turn(self.turn) })
     } }
 }
@@ -301,7 +310,7 @@ impl MfVideo {
         let t = r.GetNativeMediaType(s, 0)?;
         let fr = t.GetUINT64(&MF_MT_FRAME_RATE).unwrap_or(0);
         let rate = if fr & 0xFFFF_FFFF != 0 { (fr >> 32) as f64 / (fr & 0xFFFF_FFFF) as f64 } else { 0.0 };
-        let deck = Deck { s, native: size(&t), rate: if rate > 1.0 { rate } else { 30.0 }, length: length(&r, path), late: late(path, 0, false), head: if backward() { None } else { boxes::head(path, 0) }, count: 0, turn: turned(&t), shape: Shape::default(), div: 0, r };
+        let deck = Deck { s, native: size(&t), rate: if rate > 1.0 { rate } else { 30.0 }, length: length(&r, path), late: late(path, 0, false), head: if backward() { None } else { boxes::head(path, 0) }, count: 0, turn: turned(&t), ratio: ratio(&t), shape: Shape::default(), div: 0, r };
         Ok(MfVideo { deck, pick: Picker::default(), cur: None, path: path.to_string(), card })
     } }
     /// time에 보이는 프레임(rough면 그 앞의 키프레임)과 그 프레임의 시간.
@@ -310,11 +319,11 @@ impl MfVideo {
         // 누워 저장된 영상은 원하는 크기도 눕혀서 견준다.
         let want = if d.turn % 2 == 1 { (max.1, max.0) } else { max };
         // 더 큰 그림이 필요해질 때만 받을 크기를 다시 정한다. 윈도우에는 4분의 1까지만 줄여 달라고 하고, 그보다 작게는 직접 줄인다.
-        let div = shrink(d.native.0, d.native.1, want).min(4);
+        let div = shrink(square(d.native.0, d.ratio), d.native.1, want).min(4);
         if d.div == 0 || div < d.div { d.set(div)?; self.pick = Picker::default(); self.cur = None; }
         let shown = if rough { self.pick.near(d, time.max(0.0))? } else { self.pick.at(d, time.max(0.0))? }.ok_or_else(bad)?;
         let (serial, start) = (shown.serial, shown.start);
-        let k = shrink(shown.frame.shape.crop.2, shown.frame.shape.crop.3, want);
+        let k = shrink(square(shown.frame.shape.crop.2, d.ratio), shown.frame.shape.crop.3, want);
         // 같은 프레임을 충분한 크기로 이미 바꿔 두었으면 그것을 준다.
         if let Some((s, had, img)) = &self.cur { if *s == serial && *had <= k { return Ok((img.clone(), start)); } }
         let img = Arc::new(d.picture(shown.frame, k)?);

@@ -17,6 +17,16 @@ pub use crate::windows::WinEngine as Native;
 
 /// 빈 화면 파일이면 그 색(#RRGGBB). 파일이 없어도 이름만 보고 안다.
 pub use soft::media::blank_hex;
+/// 내보내는 영상의 크기(4K까지, 짝수)
+pub use soft::plan::frame_size;
+
+/// 모양을 정하지 않은 편집에서 결과 영상의 크기를 정하는 영상: 처음 연 녹화가 타임라인에 있으면 그것, 없으면 빈 화면이 아닌 첫 영상.
+/// 빈 화면뿐이면 None이고, 그때는 1920x1080으로 한다(빈 화면 파일은 본디 64x64짜리다).
+/// 앱과 엔진이 크기를 다르게 알면 끌어 놓은 자리가 결과에서 어긋난다. 그래서 여기서만 정한다. 맥 엔진(Compositor.swift)도 이 규칙과 같아야 한다.
+pub fn leading(p: &Project) -> Option<String> {
+    let t: Vec<_> = p.track().into_iter().filter(|c| blank_hex(&c.path).is_none()).collect();
+    t.iter().find(|c| c.path == p.screen_path).or(t.first()).map(|c| c.path.clone())
+}
 
 /// 기록을 남기는 곳. 앱이 정하지 않으면 표준 오류로 나간다.
 static LOG: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();

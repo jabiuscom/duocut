@@ -1,6 +1,7 @@
 //! 소리를 섞는다. 계획(Plan)의 소리 줄기들을 48kHz 두 채널로 합친다.
 //! 파일마다 초당 표본 수가 달라도 되도록, 결과의 표본마다 파일 안의 자리를 구해 그 둘레를 부드럽게 이어 읽는다.
 use super::{media::{Audio, Media}, plan::{Plan, Tone}};
+use crate::Res;
 use std::sync::Arc;
 
 /// 결과 소리의 초당 표본 수.
@@ -9,17 +10,19 @@ pub const RATE: f64 = 48000.0;
 /// 소리 트랙 하나를 읽으며 아무 자리의 표본이나 내준다. 차례로 읽을 때 빠르고, 멀리 건너뛰면 그 자리로 옮겨 읽는다.
 pub struct Voice { audio: Box<dyn Audio>, pub rate: f64, ch: usize, buf: Vec<[f32; 2]>, start: i64, done: bool,
     /// 소리가 없다고 확인된 구간(표본 번호). 소리 트랙이 파일보다 늦게 시작하면, 그 앞을 물을 때마다 파일을 다시 옮겨 읽지 않게 한다.
-    gap: Option<(i64, i64)> }
+    gap: Option<(i64, i64)>,
+    /// 파일이 끝난 것이 아니라 읽다가 실패해서 멈췄으면 그 까닭
+    error: Option<String> }
 
 impl Voice {
     pub fn new(audio: Box<dyn Audio>) -> Voice {
         let (rate, ch) = (audio.rate().max(1.0), audio.channels().max(1));
-        Voice { audio, rate, ch, buf: vec![], start: 0, done: false, gap: None }
+        Voice { audio, rate, ch, buf: vec![], start: 0, done: false, gap: None, error: None }
     }
     fn end(&self) -> i64 { self.start + self.buf.len() as i64 }
     /// 덩어리를 하나 더 읽어 붙인다. 덩어리에 적힌 시간으로 자리를 맞춘다(빈 곳은 0, 겹친 곳은 버린다).
     fn more(&mut self) {
-        let (time, samples) = match self.audio.next() { Ok(Some(x)) => x, _ => { self.done = true; return } };
+        let (time, samples) = match self.audio.next() { Ok(Some(x)) => x, r => { (self.done, self.error) = (true, r.err()); return } };
         let first = (time * self.rate).round() as i64;
         let mut skip = 0usize;
         if self.buf.is_empty() { self.start = first; } else {
@@ -105,7 +108,8 @@ pub fn pcm(data: &[u8], bits: usize, float: bool, channels: usize) -> Vec<f32> {
 }
 
 /// 분석용: 소리 트랙을 16kHz 한 채널로 읽어, 조금씩 모일 때마다 넘겨준다. limit(초)까지만 읽는다.
-pub fn mono16(audio: Box<dyn Audio>, limit: Option<f64>, mut put: impl FnMut(&[f32])) {
+/// 읽다가 실패하면 거기까지만 넘기고 그 까닭을 준다. 받는 쪽이 끝까지 온 것으로 알면, 못 읽은 곳의 말을 조용한 곳으로 보고 잘라 낸다.
+pub fn mono16(audio: Box<dyn Audio>, limit: Option<f64>, mut put: impl FnMut(&[f32])) -> Res<()> {
     let mut v = Voice::new(audio);
     // 두 채널을 하나로 합칠 때는 맥(AVFoundation)과 같이 소리의 힘을 지킨다: (왼쪽 + 오른쪽) / √2. 한 채널짜리는 그대로다.
     let mix = if v.ch == 1 { 0.5 } else { std::f32::consts::FRAC_1_SQRT_2 };
@@ -124,6 +128,7 @@ pub fn mono16(audio: Box<dyn Audio>, limit: Option<f64>, mut put: impl FnMut(&[f
         if out.len() >= 16000 { put(&out); out.clear(); }
     }
     if !out.is_empty() { put(&out); }
+    v.error.map_or(Ok(()), Err)
 }
 
 /// 열어 둔 소리 파일. used·until: 마지막으로 쓴 차례와, 그 차례에 어디까지 썼는지.
@@ -357,7 +362,7 @@ mod tests {
     #[test]
     fn 분석용으로_줄여_읽는다() {
         let fake = Fake::new().tone("a.wav", 3.0, (0, 0), 1, 48000.0, 2).tone("b.wav", 3.0, (0, 0), 1, 44100.0, 1).tone("c.wav", 2.0, (0, 0), 1, 8000.0, 1);
-        let read = |name: &str, limit| { let mut out = vec![]; let mut calls = 0; mono16(fake.audio(&fake.path(name), 0).unwrap(), limit, |x| { out.extend_from_slice(x); calls += 1; }); (out, calls) };
+        let read = |name: &str, limit| { let mut out = vec![]; let mut calls = 0; mono16(fake.audio(&fake.path(name), 0).unwrap(), limit, |x| { out.extend_from_slice(x); calls += 1; }).unwrap(); (out, calls) };
         let (a, calls) = read("a.wav", None);
         assert_eq!((a.len(), calls), (48000, 3));
         // 두 채널(1배, 0.5배)을 힘을 지키며 합친 것((왼쪽 + 오른쪽) / √2), 세 표본의 평균. 한 채널짜리(b, c)는 그대로다.

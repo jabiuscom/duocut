@@ -170,8 +170,8 @@ pub fn duplicate(c: &Core, id: &str) -> Res<String> {
     // 녹화의 사본은 싱크 값을 영상마다 적어 두고 독립한 프로젝트가 된다.
     let clips: Vec<Clip> = p.track().into_iter().map(|k| Clip { offset: k.face.is_some().then(|| p.face_offset(&k)), ..k }).collect();
     p.title = title(&format!("{} 사본", name(&p)));
-    // 녹화가 있는 디스크가 빠져 있으면 크기를 알 수 없다. 짐작한 크기를 적으면 세로 녹화가 가로로 굳는다. 비워 두면 첫 영상을 따른다.
-    if p.canvas.is_none() && p.track().first().is_some_and(|k| c.probe(&k.path).is_ok_and(|x| x.width > 1.0)) { let s = c.canvas(&p); p.canvas = Some(vec![s.0, s.1]); }
+    // 녹화가 있는 디스크가 빠져 있으면 크기를 알 수 없다. 짐작한 크기를 적으면 세로 녹화가 가로로 굳는다. 비워 두면 넣은 영상을 따른다.
+    if p.canvas.is_none() && duocut_engine::leading(&p).is_some_and(|f| c.probe(&f).is_ok_and(|x| x.width > 1.0)) { let s = c.canvas(&p); p.canvas = Some(vec![s.0, s.1]); }
     p.clips = Some(clips);
     p.proposals.retain(|q| q.kind != duocut_core::Kind::Sync);
     p.screen_path = format!("project-{}", duocut_core::new_id() + &duocut_core::new_id());
@@ -201,7 +201,7 @@ pub fn trash(c: &Core, id: &str) -> Res<String> {
     Ok(if old { "목록에서 지웠습니다. 예전 DuoCut의 편집 파일은 그대로 있습니다" } else { "프로젝트를 휴지통으로 보냈습니다. 영상 파일은 그대로입니다" }.into())
 }
 
-/// shape: wide/square/tall, original이면 첫 영상의 크기
+/// shape: wide/square/tall, original이면 따르는 영상(duocut_engine::leading)의 크기
 pub fn set(c: &Core, name: Option<String>, shape: Option<String>, background: Option<String>) -> Res<()> {
     let p = c.need()?;
     let canvas = match shape.as_deref() {

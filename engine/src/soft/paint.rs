@@ -34,7 +34,9 @@ fn spot(l: &Proposal, fallback: Place, w: f64, h: f64, big: (f64, f64)) -> (f64,
     let p = l.place.unwrap_or(fallback);
     let x = match p { Place::TopLeft | Place::BottomLeft => mx, Place::TopRight | Place::BottomRight => bw - w - mx, _ => (bw - w) / 2.0 };
     let y = match p { Place::Top | Place::TopLeft | Place::TopRight => my, Place::Bottom | Place::BottomLeft | Place::BottomRight => bh - h - my, Place::Center => (bh - h) / 2.0 };
-    (l.x.map_or(x, |x| (bw * x - w / 2.0).min(bw - w).max(0.0)).round(), l.y.map_or(y, |y| (bh * y - h / 2.0).min(bh - h).max(0.0)).round())
+    // 화면 밖으로 나가지 않게 한다. 화면보다 큰 것은 반대로 빈틈이 생기지 않는 데까지 움직인다. 0으로 막으면 어디로 끌어도 한쪽 끝에 붙는다.
+    let fit = |v: f64, room: f64| v.clamp(room.min(0.0), room.max(0.0));
+    (l.x.map_or(x, |x| fit(bw * x - w / 2.0, bw - w)).round(), l.y.map_or(y, |y| fit(bh * y - h / 2.0, bh - h)).round())
 }
 
 /// 비율이 비슷하면 꽉 채우고, 많이 다르면(세로 영상 등) 전체가 보이게 넣고 빈 곳은 흐린 화면으로 채운다.
@@ -455,13 +457,40 @@ mod tests {
         assert!(paint(&fake, &p, 6.5).1.is_empty());
     }
 
+    /// 화면보다 큰 그림은 끄는 대로 다른 데가 보여야 한다. 한쪽 끝에 붙어 버리면 나머지를 볼 길이 없다.
+    #[test]
+    fn 화면보다_큰_그림도_움직인다() {
+        let (fake, mut p) = setup();
+        p.face_path = None;
+        // 위 절반은 빨강, 아래 절반은 하양.
+        let mut pic = Img::solid(640, 720, [255, 255, 255, 255]);
+        for px in pic.px[..640 * 360 * 4].chunks_exact_mut(4) { px.copy_from_slice(&[255, 0, 0, 255]); }
+        let file = fake.path("큰 그림.png");
+        std::fs::write(&file, pic.png().unwrap()).unwrap();
+        let mut at = |x: Option<f64>, y: Option<f64>| {
+            p.proposals = vec![Proposal { path: Some(file.clone()), x, y, scale: Some(2.0), place: Some(Place::Center), ..Proposal::manual(Kind::Image, 0.0, 10.0) }];
+            let (img, boxes) = paint(&fake, &p, 5.0);
+            ([10, 170, 190, 350].map(|y| img.at(320, y)[1] > 128), boxes[0].x, boxes[0].y)
+        };
+        let near = |a: f64, b: f64| (a - b).abs() < 0.002;
+        // 그림의 가운데(색이 바뀌는 곳)가 놓은 자리로 온다.
+        let (white, _, y) = at(None, None);
+        assert!(white == [false, false, true, true] && near(y, 0.5), "{white:?} {y}");
+        let (white, _, y) = at(None, Some(0.4));
+        assert!(white == [false, true, true, true] && near(y, 0.4), "{white:?} {y}");
+        let (white, _, y) = at(Some(0.5), Some(0.6));
+        assert!(white == [false, false, false, true] && near(y, 0.6), "{white:?} {y}");
+        // 끝까지 끌면 그림의 끝이 화면의 끝에 닿은 데서 멈춘다. 너비는 화면과 같아서 옆으로는 움직이지 않는다.
+        assert_eq!((at(Some(0.2), Some(-1.0)), at(Some(0.8), Some(2.0))), (([true; 4], 0.5, 0.0), ([false; 4], 0.5, 1.0)));
+    }
+
     #[test]
     fn 나타나고_사라지는_시간을_정할_수_있다() {
         let fake = Arc::new(Fake::new().file("s.mp4", 20.0, (640, 360), 1).file("o.mp4", 3.0, (640, 360), 0));
         let mut p = Project::new(&fake.path("s.mp4"), None, 20.0, 0.0);
         p.proposals = vec![Proposal { path: Some(fake.path("o.mp4")), scale: Some(1.0), place: Some(Place::Center), ..Proposal::manual(Kind::Image, 4.0, 6.0) }];
         let (under, over) = (fake.seed("s.mp4"), fake.seed("o.mp4"));
-        let mut at = |p: &Project, t: f64| paint(&fake, p, t).0.at(320, 180)[1];
+        let at = |p: &Project, t: f64| paint(&fake, p, t).0.at(320, 180)[1];
         assert_eq!((at(&p, 3.9), at(&p, 4.0), at(&p, 5.0)), (under, under, over), "그대로 두면 서서히 나타난다");
         p.proposals[0].fade = Some(0.0);
         assert_eq!((at(&p, 3.99), at(&p, 4.0), at(&p, 5.97), at(&p, 6.0)), (under, over, over, under), "0이면 바로 나타나고 바로 사라진다");

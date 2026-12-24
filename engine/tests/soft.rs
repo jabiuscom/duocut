@@ -269,7 +269,7 @@ fn 말소리_트랙을_바꿔도_맥_엔진과_같다() {
         run::export(ff.clone(), &p, |size| FfSink::open(&ff, &b, size, None).map(|s| Box::new(s) as Box<dyn Sink>), &|_| {}).unwrap();
         for f in [&a, &b] {
             let mut v = vec![];
-            mono16(ff.audio(f, 0).unwrap(), None, |x| v.extend_from_slice(x));
+            mono16(ff.audio(f, 0).unwrap(), None, |x| v.extend_from_slice(x)).unwrap();
             let (voice, computer) = (pitch(&v, 16000.0, hz), pitch(&v, 16000.0, other));
             assert!(voice < 0.002 && (computer > 0.03) == (screen == &two), "{what} {f}: 말소리 {voice}, 컴퓨터 소리 {computer}");
         }
@@ -428,7 +428,7 @@ fn 내보내기를_견준다() {
     let level = |path: &str| -> Vec<f32> {
         let (a, mut all) = (ff.audio(path, 0).unwrap(), vec![]);
         let k = if a.channels() == 1 { 1.0 } else { std::f32::consts::FRAC_1_SQRT_2 };
-        mono16(a, None, |x| all.extend(x.iter().map(|v| v * k)));
+        mono16(a, None, |x| all.extend(x.iter().map(|v| v * k))).unwrap();
         all.chunks(1600).map(|c| (c.iter().map(|v| v * v).sum::<f32>() / c.len() as f32).sqrt()).collect()
     };
     let (la, lb) = (level(&mac), level(&soft));

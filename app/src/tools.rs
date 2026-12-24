@@ -50,7 +50,7 @@ pub fn list() -> Vec<ToolDef> {
         t("list_projects", "저장된 프로젝트 목록을 새것부터 본다. find를 주면 이름에 그 글자가 든 것만.", json!({ "find": s }), &[]),
         t("open_project", "저장된 프로젝트를 연다. list_projects의 id를 쓴다.", json!({ "id": s }), &["id"]),
         t("new_project", "빈 프로젝트를 만들어 연다. 녹화 없이 처음부터 만들 때 쓴다. 놓는 만큼 길이가 저절로 늘어난다.", json!({ "name": s, "shape": shape, "background": color }), &[]),
-        t("set_project", "열린 프로젝트의 이름·모양·배경색을 바꾼다. shape의 original은 첫 영상 크기.", json!({ "name": s, "shape": { "type": "string", "enum": ["wide", "square", "tall", "original"] }, "background": color }), &[]),
+        t("set_project", "열린 프로젝트의 이름·모양·배경색을 바꾼다. shape의 original은 녹화의 원래 크기(4K까지).", json!({ "name": s, "shape": { "type": "string", "enum": ["wide", "square", "tall", "original"] }, "background": color }), &[]),
         t("add_blank", "단색 빈 화면을 끼워 넣는다. at을 생략하면 맨 뒤.", json!({ "seconds": num, "color": color, "at": num }), &["seconds"]),
         t("add_clip", "영상 파일을 이어 붙이거나 at 자리에 끼운다. face는 함께 찍은 얼굴 영상(생략하면 녹화 폴더에서 짝을 찾는다).", json!({ "path": s, "at": num, "face": s }), &["path"]),
         t("split_clip", "그 시간에서 영상을 나눈다.", json!({ "at": num }), &["at"]),
@@ -288,7 +288,7 @@ pub fn run(c: &Arc<Core>, who: Who, name: &str, a: &Value) -> Res<String> {
             let mut p = c.need()?;
             let want: Vec<String> = opt(a, "features")?.unwrap_or(vec!["sync".into(), "layout".into(), "silence".into()]);
             let _b = c.busy("소리 읽는 중…")?;
-            let db = c.db(&p);
+            let db = c.db(&p).or_else(|e| if want == ["sync"] { Ok(vec![0.0]) } else { Err(e) })?;   // 싱크만 맞출 때는 앞부분의 소리만 따로 읽어 견주므로, 끝까지 읽지 못했어도 한다
             if !db.iter().any(|x| *x > -119.0) { return Err("소리가 없는 영상입니다".into()); }
             let has = |k: &str| want.iter().any(|w| w == k);
             let mut notes = vec![];
@@ -317,7 +317,7 @@ pub fn run(c: &Arc<Core>, who: Who, name: &str, a: &Value) -> Res<String> {
             let captions = name == "auto_captions";
             let what = if captions { "자막" } else { "대본" };
             let _b = c.busy(&format!("{what} 만드는 중…"))?;
-            let mut all = analysis::speech_regions(&c.db(&p), &p.settings, p.duration);
+            let mut all = analysis::speech_regions(&c.db(&p)?, &p.settings, p.duration);
             let said = Heard { end: p.duration, words: p.tokens().into_iter().filter(|t| captions && !t.is_pause()).map(|t| (t.start, t.end, t.text)).collect() };
             if said.words.is_empty() {
                 if all.is_empty() { return Err("말소리를 찾지 못했습니다".into()); }
@@ -344,7 +344,7 @@ pub fn run(c: &Arc<Core>, who: Who, name: &str, a: &Value) -> Res<String> {
             if picked.is_empty() { return Err("고른 단어가 없습니다".into()); }
             if name == "cut_words" {
                 if picked.iter().all(|&i| ts[i].cut) { return Err("이미 지운 말입니다".into()); }
-                let db = c.db(&p);
+                let db = c.db(&p).unwrap_or_default();   // 자를 자리를 조용한 데로 조금 옮기는 데만 쓴다. 못 읽었으면 말의 시간 그대로 자른다
                 let mut n = 0;
                 c.edit_same(&p, |q| n = q.cut_tokens(&ts, &picked, &|t, lo, hi| analysis::quiet(&db, t, lo, hi)))?;
                 if n == 0 { return Err("지운 것이 없습니다".into()); }
@@ -471,14 +471,28 @@ fn generate(c: &Arc<Core>, who: Who, name: &str, a: &Value) -> Res<String> {
 
 /// 뒤에서 내보낸다. 같은 이름이 있으면 번호를 붙여 예전 결과를 지우지 않는다. to는 다 되면 영상을 보낼 메신저 방.
 /// 시작한 뒤에는 멈출 수 없다(엔진에 멈추는 길이 없다).
-/// 완성된 영상을 둘 자리. 예전에 만들다 만 것이 남아 있으면 치운다. 10분 안에 바뀐 것은 함께 켜 둔 다른 DuoCut이 쓰는 중일 수 있어서 둔다.
-fn export_path(dir: &std::path::Path, name: &str) -> Res<String> {
+/// 완성된 영상을 둘 자리. 예전에 만들다 만 것이 남아 있으면 치운다. 10분 안에 바뀐 것은 함께 켜 둔 다른 DuoCut이 쓰는 중일 수 있고, 열리는 것은 이름만 붙이지 못한 완성본이라(settle) 둔다.
+fn export_path(c: &Core, name: &str) -> Res<String> {
+    let dir = &c.exports();
     std::fs::create_dir_all(dir).map_err(|e| format!("폴더를 만들지 못했습니다: {e}"))?;
     for f in entries(dir).1.iter().filter(|f| file_name(&f.path().to_string_lossy()).ends_with(".만드는중.mp4")) {
-        if f.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() > 600) { let _ = std::fs::remove_file(f.path()); }
+        let old = f.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() > 600);
+        if old && c.engine.probe(&f.path().to_string_lossy()).is_err() { let _ = std::fs::remove_file(f.path()); }
     }
     let base: String = name.chars().map(|c| if r#"/\:*?"<>|"#.contains(c) || c.is_control() { '-' } else { c }).collect();
-    Ok((1..).map(|n| dir.join(if n == 1 { format!("{base}_edit.mp4") } else { format!("{base}_edit{n}.mp4") })).find(|f| !f.exists()).unwrap().to_string_lossy().to_string())
+    Ok((1..).map(|n| dir.join(if n == 1 { format!("{base}_edit.mp4") } else { format!("{base}_edit{n}.mp4") })).find(|f| !f.exists() && !f.with_extension("만드는중.mp4").exists()).unwrap().to_string_lossy().to_string())
+}
+/// 다 만든 영상에 제 이름을 붙이고 그 자리를 준다. 백신이나 동기화 프로그램이 쥐고 있거나 네트워크 폴더가 받아 주지 않아 이름을 바꾸지 못하면 베낀다.
+/// 베끼지도 못했으면(디스크가 가득 찼을 때) 임시 이름의 것이라도 준다. 그것은 다음에 내보낼 때 지우지 않는다(export_path).
+pub fn settle(c: &Core, part: String, file: String) -> String {
+    if std::fs::rename(&part, &file).is_ok() { return file; }
+    if std::path::Path::new(&file).exists() { return part; }   // 내보내는 사이에 같은 이름으로 생긴 남의 파일은 건드리지 않는다
+    let half = |f: &str| lock(&c.export).part = Some(f.into());   // 이때 앱이 꺼지면 지울 것. 다 베끼기 전에는 베끼던 것, 다 베낀 뒤에는 임시 이름의 것이다
+    half(&file);
+    match std::fs::copy(&part, &file) {
+        Ok(_) => { half(&part); let _ = std::fs::remove_file(&part); file }
+        Err(e) => { let _ = std::fs::remove_file(&file); log(&format!("내보낸 영상에 이름을 붙이지 못했습니다: {e}")); part }
+    }
 }
 pub fn export(c: &Arc<Core>, to: Option<crate::remote::Room>) -> Res<String> {
     let p = c.need()?;
@@ -488,17 +502,16 @@ pub fn export(c: &Arc<Core>, to: Option<crate::remote::Room>) -> Res<String> {
         std::mem::replace(&mut *e, Export { progress: Some(0.0), to: to.clone(), ..Default::default() })
     };
     // 폴더를 만지는 동안에는 자물쇠를 쥐지 않는다. 끊긴 네트워크 드라이브에서는 오래 걸려서, 그동안 창도 닫히지 않는다.
-    let path = export_path(&c.exports(), &name(&p)).inspect_err(|_| *lock(&c.export) = was)?;
+    let path = export_path(c, &name(&p)).inspect_err(|_| *lock(&c.export) = was)?;
     let (c, file) = (c.clone(), path.clone());
     std::thread::spawn(move || {
         let start = Instant::now();
         let _awake = crate::awake::Awake::hold();
         // 다 될 때까지는 다른 이름으로 둔다. 도중에 앱이 꺼지면 열리지 않는 파일이 완성본처럼 남는다.
         let part = std::path::Path::new(&file).with_extension("만드는중.mp4").to_string_lossy().to_string();
-        let _ = std::fs::remove_file(&part);   // 지난번에 그렇게 남은 것이 있으면 맥은 그 자리에 쓰지 못한다
         lock(&c.export).part = Some(part.clone());
         let r = match c.engine.export(&p, &part, &|v| { lock(&c.export).progress = Some(v); (c.emit)("export", json!(v)); }) {
-            Ok(_) => Ok(if std::fs::rename(&part, &file).is_ok() { file } else { part }),
+            Ok(_) => Ok(settle(&c, part, file)),
             Err(e) => { let _ = std::fs::remove_file(&part); log(&format!("내보내기 실패: {e}")); Err(e) }
         };
         *lock(&c.export) = Export { last: r.clone().ok(), error: r.clone().err(), seconds: start.elapsed().as_secs_f64(), ..Default::default() };
