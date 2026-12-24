@@ -147,6 +147,32 @@ pub fn 다른_곳에서_찍은_영상도_장면이_빠지지_않는다(kit: &Kit
     }
 }
 
+/// 앞을 잘라 낸 영상, 조각으로 저장한 영상, 트랙마다 조금씩 늦게 시작하는 영상(tests/samples.py). 화면도 소리도 제때 나와야 한다.
+pub fn 잘라_내거나_늦춘_영상도_제때_나온다(kit: &Kit) {
+    // (파일, 길이, 0초에 보이는 장면, 장면이 시작하는 시간, 소리가 나기 시작하는 시간)
+    for (name, secs, skip, start, sound) in [("clock.mp4", 2.0, 0, 0.0, 1.0), ("cut.mp4", 1.5, 15, 0.0, 0.5), ("pieces.mp4", 2.0, 0, 0.0, 1.0), ("late.mp4", 2.04, 0, 0.04, 1.01)] {
+        let path = format!("{}/tests/{name}", env!("CARGO_MANIFEST_DIR"));
+        let info = kit.media.probe(&path).expect("정보 읽기");
+        assert!((info.duration - secs).abs() < 0.05, "{name}의 길이 {}", info.duration);
+        let mut v = kit.media.video(&path).expect("영상 열기");
+        for n in [0i64, 1, 2, 12, 31, 43, 44, 20, 3].into_iter().filter(|n| skip + n < 60) {
+            let f = v.frame(start + (n as f64 + 0.5) / 30.0, (W, H)).unwrap_or_else(|e| panic!("{name} {n}번째: {e}"));
+            assert_eq!(which(&f), skip + n, "{name}의 장면");
+        }
+        assert_eq!(which(&v.frame(99.0, (W, H)).expect("끝을 넘긴 시간")), 59, "{name}: 끝을 넘긴 시간에는 마지막 장면");
+        // 처음부터 읽을 때와, 옮겨서 읽을 때 모두 소리의 자리가 맞아야 한다.
+        for from in [0.0, sound - 0.2] {
+            let mut a = kit.media.audio(&path, 0).expect("소리 열기");
+            let (rate, ch) = (a.rate(), a.channels());
+            if from > 0.0 { a.seek(from).expect("소리 옮기기"); }
+            let mut on = None;
+            while let Some((t, pcm)) = a.next().expect("소리 읽기") { if let Some(i) = pcm.chunks_exact(ch).position(|s| s[0].abs() > 0.05) { on = Some(t + i as f64 / rate); break; } }
+            let on = on.expect("소리가 나야 한다");
+            assert!((on - sound).abs() < 0.006, "{name}: 소리가 {sound}초가 아니라 {on:.4}초에 난다(읽기 시작한 곳 {from:.2}초)");
+        }
+    }
+}
+
 pub fn 크기를_바꿔도_같은_장면이다(kit: &Kit) {
     let room = Room::new();
     let out = room.film(kit, "size.mp4");
@@ -204,8 +230,8 @@ pub fn 소리가_제때_난다(kit: &Kit) {
     assert!((1.5..=2.1).contains(&t), "2초로 옮겼는데 {t}초가 나왔다");
 }
 
-/// shrink(원본, 사본, 크기)가 정한 크기보다 작으면서 제대로 보이고 들리는 사본을 만드는지.
-pub fn 작은_사본을_만든다(kit: &Kit, shrink: &dyn Fn(&str, &str, u64) -> Res<()>) {
+/// shrink(원본, 사본, 크기)가 정한 크기보다 작으면서 제대로 보이고 들리는 사본을 만드는지. off는 색이 이만큼까지는 달라도 된다는 값.
+pub fn 작은_사본을_만든다(kit: &Kit, shrink: &dyn Fn(&str, &str, u64) -> Res<()>, off: u8) {
     let room = Room::new();
     // 개발용 빌드는 그림 계산이 몇십 배 느려서 짧은 영상으로 한다.
     let secs = if cfg!(debug_assertions) { 6.0 } else { 20.0 };
@@ -223,7 +249,7 @@ pub fn 작은_사본을_만든다(kit: &Kit, shrink: &dyn Fn(&str, &str, u64) ->
     for t in [0.5, secs / 2.0, secs - 0.5] {
         let f = v.frame(t, (W, H)).unwrap_or_else(|e| panic!("{t}초 읽기: {e}"));
         let (r, b) = (f.at(f.w / 4, f.h / 8), f.at(f.w * 3 / 4, f.h / 8));
-        assert!(close(r, RED, 20) && close(b, BLUE, 20), "{t}초의 색 {r:?} {b:?}");
+        assert!(close(r, RED, off) && close(b, BLUE, off), "{t}초의 색 {r:?} {b:?}");
     }
     // 소리도 제때 난다(처음 1초만 조용하다).
     let db = run::envelopes(&*kit.media, &to).expect("사본의 소리").remove(0);

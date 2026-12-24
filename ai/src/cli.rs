@@ -37,7 +37,9 @@ fn installed(name: &str) -> Res<PathBuf> { find(name).ok_or(format!("{name}을(�
 /// 이 프로그램에 로그인되어 있는지. 프로그램에게 물어보기만 하고(사용량이 들지 않는다), 10초 안에 모르면 None.
 pub async fn signed(p: crate::Provider) -> Option<bool> {
     let name = p.program()?;
-    signed_at(&find(name)?, if name == "codex" { &["login", "status"] } else { &["auth", "status"] }, &settings(), Duration::from_secs(10)).await
+    // Claude Code의 설정에 적힌 값(키가 들어 있을 수 있다)은 Claude Code에만 준다.
+    let (ask, user) = if name == "codex" { (["login", "status"], Value::Null) } else { (["auth", "status"], settings()) };
+    signed_at(&find(name)?, &ask, &user, Duration::from_secs(10)).await
 }
 async fn signed_at(bin: &Path, ask: &[&str], user: &Value, wait: Duration) -> Option<bool> {
     let mut cmd = command(bin, &std::env::temp_dir());

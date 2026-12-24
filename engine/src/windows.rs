@@ -6,8 +6,8 @@
 //! - 없는 것: 얼굴 배경 지우기(모델이 있어야 한다). 받아쓰기는 윈도우에 그런 기능이 없어, 말소리만 뽑아 바깥 서비스에 맡긴다.
 //!
 //! 깃허브의 윈도우 컴퓨터(그래픽 카드 없음)에서 시험한다. 그래픽 카드로 풀고 압축하는 길은 아직 해 보지 못했다.
-use crate::{soft::{image::{shrink, Img}, media::{Audio, Media, Sink, Video}, mix::pcm, pick::{Picker, Reel}, run, small, stage::SoftStage}, *};
-use ::windows::{core::*, Win32::{Foundation::{E_FAIL, HMODULE}, Graphics::{Direct3D::D3D_DRIVER_TYPE_HARDWARE, Direct3D11::*}, Media::MediaFoundation::*, System::Com::{StructuredStorage::PROPVARIANT, *}}};
+use crate::{soft::{boxes::{self, boxed}, image::{shrink, Img}, media::{Audio, Media, Sink, Video}, mix::pcm, pick::{Picker, Reel}, run, small, stage::SoftStage}, *};
+use ::windows::{core::*, Win32::{Foundation::{E_FAIL, HMODULE}, Graphics::{Direct3D::D3D_DRIVER_TYPE_HARDWARE, Direct3D11::*}, Media::MediaFoundation::*, System::Com::{StructuredStorage::{CreateStreamOnHGlobal, PROPVARIANT}, *}}};
 use std::{path::PathBuf, ptr::null_mut, sync::{Arc, Mutex, OnceLock}};
 
 fn why(e: Error) -> String {
@@ -78,10 +78,29 @@ unsafe fn streams(r: &IMFSourceReader, path: &str) -> (Vec<u32>, Vec<u32>) {
     if boxed(path) { v.reverse(); a.reverse(); }
     (v, a)
 }
-/// mp4나 mov인지. 이 파일들은 "크기(4바이트) + 이름(4글자)"인 상자로 시작한다.
-fn boxed(path: &str) -> bool {
-    let mut b = [0u8; 8];
-    std::fs::File::open(path).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut b)).is_ok() && [b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip"].iter().any(|k| b[4..] == k[..])
+/// 옛 윈도우(윈도우 10, 서버 2022)는 mp4와 mov에 적힌 "앞에서 건너뛸 시간"을 빼지 않고 더한다. 그대로 두면 OBS나 휴대폰으로 찍은 영상의 화면이 0.13초쯤 늦고 소리도 조금 늦다.
+/// 앞의 0.128초를 건너뛰라고 적힌 아주 작은 소리 파일(edit.m4a)을 읽어 보면, 지금의 윈도우가 그러는지 알 수 있다.
+fn backward() -> bool {
+    static B: OnceLock<bool> = OnceLock::new();
+    *B.get_or_init(|| unsafe { first_of(include_bytes!("edit.m4a")) }.is_ok_and(|t| t > 0.064))
+}
+/// 소리 파일의 첫 묶음이 몇 초에 시작한다고 하는지. 파일을 메모리에서 읽고, 풀지는 않는다.
+unsafe fn first_of(bytes: &[u8]) -> Result<f64> { unsafe {
+    start()?;
+    let s = CreateStreamOnHGlobal(Default::default(), true)?;
+    s.Write(bytes.as_ptr() as _, bytes.len() as u32, None).ok()?;
+    s.Seek(0, STREAM_SEEK_SET, None)?;
+    let b = MFCreateMFByteStreamOnStream(&s)?;
+    b.cast::<IMFAttributes>()?.SetString(&MF_BYTESTREAM_CONTENT_TYPE, w!("audio/mp4"))?;
+    let (mut flags, mut ts, mut sample) = (0u32, 0i64, None);
+    MFCreateSourceReaderFromByteStream(&b, None)?.ReadSample(MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32, 0, None, Some(&mut flags), Some(&mut ts), Some(&mut sample))?;
+    sample.map(|_| ts as f64 / 1e7).ok_or_else(bad)
+} }
+/// index번째 영상(또는 소리) 트랙의 시간을 윈도우가 진짜보다 얼마나 늦게 알려 주는지(초). 비워 두었다가 시작하는 트랙이면 옛 윈도우도 제대로 읽는다(재어 봤다).
+fn late(path: &str, index: usize, sound: bool) -> f64 {
+    if !backward() { return 0.0; }
+    let (v, a) = boxes::edits(path);
+    (if sound { a } else { v }).get(index).map_or(0.0, |e| if e.wait > 0.0 { 0.0 } else { 2.0 * e.skip })
 }
 fn pack(a: usize, b: usize) -> u64 { (a as u64) << 32 | b as u64 }
 unsafe fn size(t: &IMFMediaType) -> (usize, usize) { let s = unsafe { t.GetUINT64(&MF_MT_FRAME_SIZE) }.unwrap_or(0); ((s >> 32) as usize, (s & 0xFFFF_FFFF) as usize) }
@@ -96,9 +115,10 @@ unsafe fn aperture(t: &IMFMediaType, w: usize, h: usize) -> (usize, usize, usize
     (0, 0, w, h)
 }
 
-/// 파일의 길이(초). 모르면 0.
-unsafe fn length(r: &IMFSourceReader) -> f64 {
-    unsafe { r.GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE.0 as u32, &MF_PD_DURATION) }.ok().and_then(|v| u64::try_from(&v).ok()).unwrap_or(0) as f64 / 1e7
+/// 파일의 길이(초). 모르면 0. 조각으로 저장된 파일은 윈도우가 0이라고 하므로 직접 센다.
+unsafe fn length(r: &IMFSourceReader, path: &str) -> f64 {
+    let n = unsafe { r.GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE.0 as u32, &MF_PD_DURATION) }.ok().and_then(|v| u64::try_from(&v).ok()).unwrap_or(0) as f64 / 1e7;
+    if n > 0.0 { n } else { boxes::length(path).unwrap_or(0.0) }
 }
 /// 바로 세우려면 시계 방향으로 90도씩 몇 번 돌려야 하는지. 휴대폰으로 세워 찍은 영상은 누운 채로 저장되고, 얼마나 누웠는지만 적혀 있다.
 unsafe fn turned(t: &IMFMediaType) -> u32 { unsafe { t.GetUINT32(&MF_MT_VIDEO_ROTATION) }.unwrap_or(0) / 90 % 4 }
@@ -113,7 +133,7 @@ fn info(path: &str) -> Result<Probe> {
             (_, _, w, h) = aperture(&t, fw, fh);
             if turned(&t) % 2 == 1 { (w, h) = (h, w); }
         }
-        Ok(Probe { duration: length(&r), width: w as f64, height: h as f64, audio: a.len() })
+        Ok(Probe { duration: length(&r, path), width: w as f64, height: h as f64, audio: a.len() })
     }
 }
 
@@ -138,6 +158,12 @@ struct Shot { sample: IMFSample, shape: Shape }
 /// 영상 파일을 차례로 푸는 곳. 어느 프레임을 보여 줄지는 공통 코드(Picker)가 고른다.
 struct Deck {
     r: IMFSourceReader, s: u32, native: (usize, usize), rate: f64, length: f64,
+    /// 윈도우가 알려 주는 시간이 진짜보다 이만큼 늦다(초)
+    late: f64,
+    /// 앞을 잘라 낸 영상의 첫 장면들의 진짜 시간과, 그다음 키프레임의 시간. 새 윈도우는 잘라 낸 장면의 시간을 모두 0초쯤으로 적어서 어느 것이 첫 장면인지 알 수 없다.
+    head: Option<(Vec<f64>, f64)>,
+    /// 옮긴 뒤로 푼 장면의 수
+    count: usize,
     /// 바로 세우려면 시계 방향으로 90도씩 몇 번 돌려야 하는지
     turn: u32,
     shape: Shape,
@@ -201,7 +227,11 @@ impl Deck {
             self.r.ReadSample(self.s, 0, None, Some(&mut flags), Some(&mut ts), Some(&mut sample))?;
             if flags & MF_SOURCE_READERF_ERROR.0 as u32 != 0 { return Err(bad()); }
             if flags & (MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 | MF_SOURCE_READERF_NATIVEMEDIATYPECHANGED.0) as u32 != 0 { self.shape = self.read_shape()?; }
-            if let Some(sample) = sample { return Ok(Some((ts as f64 / 1e7, Shot { sample, shape: self.shape }))); }
+            if let Some(sample) = sample {
+                let time = self.head.as_ref().and_then(|h| h.0.get(self.count).copied()).unwrap_or(ts as f64 / 1e7 - self.late);
+                self.count = self.count.saturating_add(1);
+                return Ok(Some((time, Shot { sample, shape: self.shape })));
+            }
             if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 { return Ok(None); }
         }
         Err(bad())
@@ -242,7 +272,9 @@ impl Reel for Deck {
     type Error = Error;
     /// 옮기면 그 앞의 키프레임부터 다시 풀린다. 끝을 넘겨 찾으면 끝의 조금 앞으로 간다. 거기부터 풀어 나가면 마지막 프레임이 나온다.
     fn jump(&mut self, time: f64) -> bool {
-        let to = if self.length > 0.0 { time.min(self.length - 1.0 / self.rate) } else { time }.max(0.0);
+        let to = time + self.late;
+        let to = if self.length > 0.0 { to.min(self.length - 1.0 / self.rate) } else { to }.max(0.0);
+        self.count = if self.head.as_ref().is_some_and(|h| to + 1e-4 < h.1) { 0 } else { usize::MAX };
         unsafe { self.r.SetCurrentPosition(&GUID::zeroed(), &PROPVARIANT::from((to * 1e7) as i64)) }.is_ok()
     }
     fn next(&mut self) -> Result<Option<(f64, Shot)>> { unsafe { self.read() } }
@@ -269,7 +301,7 @@ impl MfVideo {
         let t = r.GetNativeMediaType(s, 0)?;
         let fr = t.GetUINT64(&MF_MT_FRAME_RATE).unwrap_or(0);
         let rate = if fr & 0xFFFF_FFFF != 0 { (fr >> 32) as f64 / (fr & 0xFFFF_FFFF) as f64 } else { 0.0 };
-        let deck = Deck { s, native: size(&t), rate: if rate > 1.0 { rate } else { 30.0 }, length: length(&r), turn: turned(&t), shape: Shape::default(), div: 0, r };
+        let deck = Deck { s, native: size(&t), rate: if rate > 1.0 { rate } else { 30.0 }, length: length(&r, path), late: late(path, 0, false), head: if backward() { None } else { boxes::head(path, 0) }, count: 0, turn: turned(&t), shape: Shape::default(), div: 0, r };
         Ok(MfVideo { deck, pick: Picker::default(), cur: None, path: path.to_string(), card })
     } }
     /// time에 보이는 프레임(rough면 그 앞의 키프레임)과 그 프레임의 시간.
@@ -302,7 +334,9 @@ impl Video for MfVideo {
     fn near(&mut self, time: f64, max: (usize, usize)) -> Res<(Arc<Img>, f64)> { self.safe(time, max, true) }
 }
 
-struct MfAudio { r: IMFSourceReader, s: u32, rate: f64, ch: usize, bits: usize, float: bool }
+struct MfAudio { r: IMFSourceReader, s: u32, rate: f64, ch: usize, bits: usize, float: bool,
+    /// 윈도우가 알려 주는 시간이 진짜보다 이만큼 늦다(초)
+    late: f64 }
 unsafe impl Send for MfAudio {}
 impl MfAudio {
     unsafe fn open(path: &str, index: usize) -> Result<MfAudio> { unsafe {
@@ -319,7 +353,7 @@ impl MfAudio {
             if r.SetCurrentMediaType(s, None, &t).is_ok() { ok = true; break; }
         }
         if !ok { return Err(bad()); }
-        let mut a = MfAudio { r, s, rate: 48000.0, ch: 2, bits: 16, float: false };
+        let mut a = MfAudio { r, s, rate: 48000.0, ch: 2, bits: 16, float: false, late: late(path, index, true) };
         a.format()?;
         // 풀기 시작해야 진짜 모양이 나오는 소리가 있다(HE-AAC는 파일에 적힌 것의 두 배 빠르기로 풀린다).
         // 한 덩어리 풀어 모양을 확인하고 처음으로 돌아간다. 읽는 쪽은 열 때 알려 준 모양을 끝까지 믿기 때문이다.
@@ -344,9 +378,13 @@ impl MfAudio {
                 let b = x.ConvertToContiguousBuffer()?;
                 let (mut p, mut n) = (null_mut(), 0u32);
                 b.Lock(&mut p, None, Some(&mut n))?;
-                let out = pcm(std::slice::from_raw_parts(p, n as usize), self.bits, self.float, self.ch);
+                let mut out = pcm(std::slice::from_raw_parts(p, n as usize), self.bits, self.float, self.ch);
                 b.Unlock()?;
-                return Ok(Some((ts as f64 / 1e7, out)));
+                // 0초보다 앞의 소리는 건너뛰라고 적힌 것이다. 새 윈도우는 알아서 버린다.
+                let (time, ch) = (ts as f64 / 1e7 - self.late, self.ch.min(2));
+                let skip = ((-time * self.rate).round().max(0.0) as usize * ch).min(out.len());
+                if skip > 0 { out.drain(..skip); if out.is_empty() { continue; } }
+                return Ok(Some((time + (skip / ch) as f64 / self.rate, out)));
             }
             if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 { return Ok(None); }
         }
@@ -356,7 +394,11 @@ impl MfAudio {
 impl Audio for MfAudio {
     fn rate(&self) -> f64 { self.rate }
     fn channels(&self) -> usize { self.ch.min(2) }
-    fn seek(&mut self, time: f64) -> Res<()> { unsafe { self.r.SetCurrentPosition(&GUID::zeroed(), &PROPVARIANT::from((time.max(0.0) * 1e7) as i64)) }.map_err(why) }
+    fn seek(&mut self, time: f64) -> Res<()> {
+        let go = |t: f64| unsafe { self.r.SetCurrentPosition(&GUID::zeroed(), &PROPVARIANT::from((t.max(0.0) * 1e7) as i64)) };
+        // 고친 자리가 파일의 끝을 넘으면 옮기지 못한다. 그때는 조금 더 앞으로 간다(앞에서부터 읽는 것은 괜찮다).
+        go(time + self.late).or_else(|_| go(time)).map_err(why)
+    }
     fn next(&mut self) -> Res<Option<(f64, Vec<f32>)>> { unsafe { self.read() }.map_err(why) }
 }
 
@@ -574,6 +616,14 @@ mod tests {
     fn 소리가_제때_난다() { round::소리가_제때_난다(&kit()); }
     #[test]
     fn 다른_곳에서_찍은_영상도_장면이_빠지지_않는다() { round::다른_곳에서_찍은_영상도_장면이_빠지지_않는다(&kit()); }
+    #[test]
+    fn 시간을_거꾸로_적는_윈도우인지_알아낸다() {
+        let first = unsafe { first_of(include_bytes!("edit.m4a")) }.expect("아주 작은 소리 파일을 읽는다");
+        assert!(first.abs() < 0.002 || (first - 0.128).abs() < 0.002, "0초도 0.128초도 아니다: {first}");
+        assert_eq!(backward(), first > 0.064);
+    }
+    #[test]
+    fn 잘라_내거나_늦춘_영상도_제때_나온다() { round::잘라_내거나_늦춘_영상도_제때_나온다(&kit()); }
 
     #[test]
     fn 진짜_영상으로_분석하고_다시_내보낸다() {
@@ -616,7 +666,10 @@ mod tests {
     }
 
     #[test]
-    fn 메신저로_보낼_만큼_작게_만든다() { round::작은_사본을_만든다(&kit(), &|path, to, bytes| WinEngine.shrink(path, to, bytes, &|_| {})); }
+    fn 메신저로_보낼_만큼_작게_만든다() {
+        // 옛 윈도우의 압축기는 "HD 표준 색"이라는 표시를 파일에 적지 않는다. 그래서 720줄보다 작은 영상은 색이 조금 다르게 읽힌다.
+        round::작은_사본을_만든다(&kit(), &|path, to, bytes| WinEngine.shrink(path, to, bytes, &|_| {}), if backward() { 40 } else { 20 });
+    }
 
     /// 빈 화면은 앱이 정한 폴더에 만든다. 시험이 진짜 자료 폴더에 쓰지 않게 임시 폴더로 정한다.
     #[test]

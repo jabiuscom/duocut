@@ -54,8 +54,8 @@ The original recordings are never changed.
 
 The app has no paid developer signature yet, so macOS and Windows stop it once. Please download it only from [this repository](https://github.com/jabiuscom/duocut/releases).
 
-- **macOS**: open the DMG, drag DuoCut to the *Applications* folder next to it, and open it from there. Press *Done* in the warning. Then open *System Settings > Privacy & Security*, scroll down to *Security* and press *Open Anyway*, and enter your login password ([Apple's guide](https://support.apple.com/guide/mac-help/mh40616/mac)). The button is there for about an hour after you tried to open the app.
-- **Windows**: run the file. If *Windows protected your PC* appears, press *More info*, then *Run anyway*. Smart App Control in Windows 11 blocks unsigned apps with no exception for a single app; please do not turn it off for this one. On the N editions of Windows, add the *Media Feature Pack* under *Optional features* first.
+- **macOS**: open the DMG, drag DuoCut to the *Applications* folder next to it, and open it from there. Press *Done* in the warning, not *Move to Trash*. Then open *System Settings > Privacy & Security*, scroll down to *Security* and press *Open Anyway*, and enter your login password ([Apple's guide](https://support.apple.com/guide/mac-help/mh40616/mac)). The button is there for about an hour after you tried to open the app.
+- **Windows**: if your browser holds the download back as uncommon, open the `…` menu next to it and choose *Keep* (Chrome: *Download suspicious file*). Then run the file. If *Windows protected your PC* appears, press *More info*, then *Run anyway*. Smart App Control in Windows 11 blocks unsigned apps with no exception for a single app; please do not turn it off for this one. On the N editions of Windows, add the *Media Feature Pack* under *Optional features* first.
 
 The app does not update itself. Download the new version from the same place and replace the old file; your edits and settings stay.
 
@@ -133,9 +133,10 @@ DuoCut adds no conditions of its own to the videos you make, and its built-in so
 - **The voices in macOS**: Apple allows them for personal use only. **Do not use them in a video you publish.**
 - **The voices in Windows**: the Windows licence does not say whether audio made with them may be published. To be safe, record your own voice or use a paid ElevenLabs plan.
 - **ElevenLabs**: audio made on the free plan may not be used in videos that earn money, and needs elevenlabs.io or 11.ai in the title when you publish it. Upgrading later does not change that. Music needs a paid plan, each plan allows a different size of company, and film, TV, radio and commercial games need a separate agreement ([music terms](https://elevenlabs.io/music-terms)). Do not put artist or songwriter names, song or album titles, or lyrics in the music description.
-- **Images and video made with OpenAI or Gemini**: say clearly that they were made with AI ([OpenAI](https://openai.com/policies/sharing-publication-policy/), [Google](https://policies.google.com/terms/generative-ai/use-policy)), and do not make a realistic likeness of a real person without their consent.
+- **Images and video made with OpenAI or Gemini**: say clearly that they were made with AI ([OpenAI](https://openai.com/policies/sharing-publication-policy/), [Google](https://policies.google.com/terms/generative-ai/use-policy)), and do not make a realistic likeness of a real person without their consent. Edits made by asking the AI, ElevenLabs voices and music, and anything from a model on your own computer are AI-made too.
 - **Remotion** (motion graphics): free for individuals, companies of up to three people (founders and contractors count) and non-profits. Schools and public bodies need Remotion's permission first. Others need a [company licence](https://www.remotion.dev/docs/license).
 - **Models on your own computer**: conditions differ per model.
+- **Video compression (H.264)**: DuoCut uses what macOS and Windows provide. The licences of both systems describe that feature as being for personal, non-commercial use. The same is true of every other editor that uses it.
 
 ## What does not work yet
 
@@ -149,4 +150,4 @@ DuoCut adds no conditions of its own to the videos you make, and its built-in so
 
 Issues and pull requests in English are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Made by [jabiuscom](https://github.com/jabiuscom) + you. The code is under the [MIT licence](LICENSE).
 
-This is an independent project and is not affiliated with or endorsed by Anthropic, OpenAI, Google, ElevenLabs, Remotion, OBS, Telegram, Discord, Apple or Microsoft.
+This is an independent project and is not affiliated with or endorsed by Anthropic, OpenAI, Google, ElevenLabs, Remotion, OBS, Telegram, Discord, Apple or Microsoft, nor with other services or apps that share its name. Product and company names belong to their owners.

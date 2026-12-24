@@ -164,7 +164,7 @@ mod tests {
 
     #[test]
     fn 작은_사본을_만든다() {
-        if let Some(k) = kit() { round::작은_사본을_만든다(&k, &|path, to, bytes| MacEngine.shrink(path, to, bytes, &|_| {})) }
+        if let Some(k) = kit() { round::작은_사본을_만든다(&k, &|path, to, bytes| MacEngine.shrink(path, to, bytes, &|_| {}), 20) }
     }
 
     /// 누워 저장된 60장짜리 영상에 소리 트랙이 둘(440, 1000Hz) 있어도, 바로 선 30장짜리 영상에 두 소리가 다 들어간다.

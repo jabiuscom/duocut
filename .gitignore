@@ -44,8 +44,12 @@ out/
 *.heif
 # 시험에 쓰는 것은 녹화가 아니라 만들어 낸 그림과 소리다(engine/tests/sync.py, samples.py)
 !engine/tests/sync.mov
+!engine/src/edit.m4a
 !engine/tests/clock.mp4
 !engine/tests/clock.mkv
+!engine/tests/cut.mp4
+!engine/tests/late.mp4
+!engine/tests/pieces.mp4
 !engine/tests/tracks.mov
 
 # 비밀 값과 서명에 쓰는 파일, 앱의 기록

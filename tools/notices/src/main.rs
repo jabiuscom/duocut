@@ -9,6 +9,8 @@ use std::{collections::BTreeSet, path::{Path, PathBuf}, process::Command};
 const ALLOWED: &[&str] = &["MIT", "MIT-0", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "Unicode-3.0", "Unlicense", "CC0-1.0", "0BSD", "BSL-1.0", "MPL-2.0", "IJG"];
 /// 라이선스 파일에는 없고 소스 맨 앞의 주석에만 적혀 있는 고지. 실행 파일을 나눌 때도 함께 실어야 한다. (부품, 소스)
 const INSIDE: &[(&str, &str)] = &[("color_quant", "src/lib.rs"), ("futures-channel", "src/mpsc/queue.rs"), ("image", "src/codecs/jpeg/transform.rs"), ("jpeg-encoder", "src/fdct.rs")];
+/// 라이선스 글 없이 올라왔고, 부품 정보의 이름이 원본 저장소의 저작권 줄과 다른 것. (부품, 저작권 줄의 이름)
+const OWNERS: &[(&str, &str)] = &[("alloc-stdlib", "2016 Dropbox, Inc."), ("webview2-com", "2021 Bill Avery"), ("webview2-com-sys", "2021 Bill Avery")];
 const LINE: &str = "--------------------------------------------------------------------------------";
 
 struct Part { name: String, version: String, license: String, authors: String, repo: String, dir: PathBuf }
@@ -127,7 +129,7 @@ fn comment(source: &str) -> Option<String> {
 }
 /// 라이선스 글을 함께 싣지 않은 부품에는, 부품 정보에 적힌 라이선스의 표준 글을 만든 사람 이름과 함께 채운다.
 fn standard(p: &Part) -> Result<String, String> {
-    let who = if p.authors.is_empty() { format!("the contributors of {}", if p.repo.is_empty() { &p.name } else { &p.repo }) } else { p.authors.clone() };
+    let who = if let Some((_, owner)) = OWNERS.iter().find(|o| o.0 == p.name) { owner.to_string() } else if p.authors.is_empty() { format!("the contributors of {}", if p.repo.is_empty() { &p.name } else { &p.repo }) } else { p.authors.clone() };
     let known = [("MIT", include_str!("texts/mit.txt")), ("BSD-3-Clause", include_str!("texts/bsd-3-clause.txt"))];
     let (_, text) = known.iter().find(|(id, _)| usable(&p.license, &|x| x == *id)).ok_or(format!("{} {}에는 라이선스 글이 없고, {}의 표준 글도 준비되어 있지 않습니다. tools/notices/src/texts에 더해 주세요.", p.name, p.version, p.license))?;
     Ok(format!("Copyright (c) {who}\n\n{text}"))
@@ -148,7 +150,9 @@ fn rust() -> Result<(String, Vec<(String, String)>), String> {
     let html = std::fs::read_to_string(&path).map_err(|e| format!("Rust 표준 라이브러리의 고지를 읽지 못했습니다({}): {e}\nRust는 https://rustup.rs 로 설치해 주세요.", path.display()))?;
     let (head, texts) = library(&html).ok_or("Rust 표준 라이브러리 고지의 모양이 달라졌습니다. tools/notices의 library()를 고쳐 주세요.")?;
     let own = Part { name: "Rust 표준 라이브러리 / Rust standard library".into(), version: String::new(), license: "MIT OR Apache-2.0".into(), authors: "The Rust Project Developers (see https://thanks.rust-lang.org)".into(), repo: String::new(), dir: PathBuf::new() };
-    Ok((head, [vec![(own.name.clone(), standard(&own)?)], texts].concat()))
+    // Rust가 주는 고지에 이 부품의 글이 빠져 있다. 글은 rust-toolchain.toml에 적힌 판의 library/compiler-builtins/LICENSE.txt다.
+    let built = ("Rust 표준 라이브러리의 compiler-builtins (LICENSE.txt)".to_string(), include_str!("texts/compiler-builtins.txt").to_string());
+    Ok((head, [vec![(own.name.clone(), standard(&own)?), built], texts].concat()))
 }
 fn library(html: &str) -> Option<(String, Vec<(String, String)>)> {
     let (head, rest) = html.split_once("<h2 id=\"in-tree-files\">")?.1.split_once("<h2 id=\"out-of-tree-dependencies\">")?;
@@ -175,7 +179,7 @@ fn page(target: &str, parts: &[Part], marked: &[String], rust: &str, texts: &[Te
     let mut o = format!("DuoCut에 들어 있는 다른 사람의 코드와 라이선스\nThird-party software in DuoCut\n\n\
         DuoCut에는 아래에 적은 공개 코드가 함께 들어 있습니다. 각 코드의 권리는 만든 분들에게 있고, 이 글에 실은 라이선스에 따라 나눕니다.\n\
         DuoCut contains the open-source software listed below. Each component belongs to its authors and is distributed under the licences reproduced in this file.\n\n\
-        대상 / Target: {target}\n\n\n1. 따로 알리는 것 / Special notices\n{LINE}\n");
+        대상 / Target: {target}\n\n\nDuoCut의 라이선스 / Licence of DuoCut itself\n{LINE}\n\n{}\n\n\n1. 따로 알리는 것 / Special notices\n{LINE}\n", include_str!("../../../LICENSE").trim());
     o += &special(parts);
     o += &format!("\n[Rust 표준 라이브러리 / Rust standard library]\nRust로 만든 모든 프로그램에 들어갑니다. 쓰지 않는 부분의 고지도 함께 실었습니다.\nPart of every program written in Rust. Notices of unused parts are included as well.\n\n{rust}\n");
     o += &format!("\n\n2. 들어 있는 코드 / Components\n{LINE}\n이름 / name, 판 / version, 라이선스 / licence, 주소 / repository\n");
@@ -197,6 +201,12 @@ fn special(parts: &[Part]) -> String {
         // image의 라이선스 표기에는 없지만 그 안의 JPEG 코드도 IJG의 것을 옮긴 것이다. 조건 전체는 3번에 실린다(INSIDE).
         if needs("IJG") || p.name == "image" { o += &format!("\n[{} {}]\nThis software is based in part on the work of the Independent JPEG Group.\n", p.name, p.version); }
         if needs("MPL-2.0") { o += &format!("\n[{} {}]\nMozilla Public License 2.0에 따라 나누는 코드이며, 고치지 않고 그대로 썼습니다. 원본은 아래 주소에서 받을 수 있습니다.\nDistributed under the Mozilla Public License 2.0 and used unmodified. The source code form is available at:\n  https://crates.io/crates/{}/{}\n  {}\n", p.name, p.version, p.name, p.version, p.repo); }
+        // 두 부품의 소스 일부는 Deno에서 가져온 것이라고 소스 맨 앞에 적혀 있다. 라이선스 파일에는 그 말이 없다.
+        if ["tauri", "tauri-plugin-fs"].contains(&p.name.as_str()) { o += &format!("\n[{} {}]\nCopyright 2018-2023 the Deno authors. All rights reserved. MIT license.\n\n{}", p.name, p.version, include_str!("texts/mit.txt")); }
+        // 소스 파일 하나의 맨 앞에만 이름이 적혀 있는 분들이다. 조건은 3번에 실린 그 부품의 라이선스 글과 같다.
+        for (name, line) in [("rustls-webpki", "Copyright 2022 Rafael Fernández López. (src/subject_name/mod.rs)\nCopyright 2023 Daniel McCarney. (src/crl/mod.rs)"), ("brotli-decompressor", "Copyright 2013 Google Inc. All Rights Reserved. (src/context.rs)")] {
+            if p.name == name { o += &format!("\n[{} {}]\n{line}\n", p.name, p.version); }
+        }
         // 윈도우에서 화면을 그리는 WebView2를 찾아 주는 마이크로소프트의 코드가 이 부품에 섞여 앱에 들어가는데, 부품에는 그 글이 없다.
         if p.name == "webview2-com-sys" { o += &format!("\n[Microsoft Edge WebView2 Loader ({} {})]\n글의 출처 / Text taken from: https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47/License\n\n{}", p.name, p.version, include_str!("texts/webview2.txt")); }
     }
@@ -245,6 +255,7 @@ mod tests {
         assert!(standard(&part("a", "Zlib OR Apache-2.0 OR MIT", "Kim, Lee")).unwrap().starts_with("Copyright (c) Kim, Lee\n\nPermission is hereby granted"));
         assert!(standard(&part("b", "BSD-3-Clause", "")).unwrap().starts_with("Copyright (c) the contributors of https://example.com/a\n\nRedistribution"));
         assert!(standard(&part("c", "MIT AND ISC", "")).unwrap_err().contains("c 1.0.0"));
+        assert!(standard(&part("alloc-stdlib", "BSD-3-Clause", "Kim")).unwrap().starts_with("Copyright (c) 2016 Dropbox, Inc.\n"));
     }
     #[test]
     fn 줄바꿈만_다른_글은_묶는다() {
@@ -262,7 +273,7 @@ mod tests {
     }
     #[test]
     fn 따로_알릴_것을_빠뜨리지_않는다() {
-        let s = special(&[part("jpeg-encoder", "(MIT OR Apache-2.0) AND IJG", ""), part("option-ext", "MPL-2.0", ""), part("webview2-com-sys", "MIT", ""), part("image", "MIT OR Apache-2.0", ""), part("free", "MIT OR MPL-2.0", "")]);
-        assert!(s.matches("based in part on the work of the Independent JPEG Group").count() == 2 && s.contains("https://crates.io/crates/option-ext/1.0.0") && s.contains("Copyright (C) Microsoft Corporation") && !s.contains("[free"));
+        let s = special(&[part("jpeg-encoder", "(MIT OR Apache-2.0) AND IJG", ""), part("option-ext", "MPL-2.0", ""), part("webview2-com-sys", "MIT", ""), part("image", "MIT OR Apache-2.0", ""), part("free", "MIT OR MPL-2.0", ""), part("tauri", "MIT", "")]);
+        assert!(s.matches("based in part on the work of the Independent JPEG Group").count() == 2 && s.contains("https://crates.io/crates/option-ext/1.0.0") && s.contains("Copyright (C) Microsoft Corporation") && s.contains("the Deno authors") && !s.contains("[free"));
     }
 }

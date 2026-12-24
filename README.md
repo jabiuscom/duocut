@@ -62,14 +62,15 @@
 **맥**
 
 1. 받은 `DuoCut-mac-arm64.dmg`를 열고, DuoCut을 옆의 `Applications` 폴더로 끌어 놓습니다.
-2. 응용 프로그램에서 DuoCut을 엽니다. 경고 창이 뜨면 `완료`를 누릅니다.
+2. 응용 프로그램에서 DuoCut을 엽니다. 경고 창이 뜨면 `완료`를 누릅니다. `휴지통으로 이동`은 누르지 마세요.
 3. `시스템 설정 > 개인정보 보호 및 보안`을 열고, 아래쪽 `보안`에서 `그래도 열기`를 누른 뒤 맥의 로그인 암호를 넣습니다([애플 안내](https://support.apple.com/ko-kr/guide/mac-help/mh40616/mac)). 이 버튼은 2번을 한 뒤 한 시간쯤 보입니다.
 4. 다음부터는 그냥 열립니다. 새 판을 받으면 한 번 더 합니다.
 
 **윈도우**
 
-1. 받은 `DuoCut-windows-x64.exe`를 켭니다. 설치 과정은 없습니다. 원하는 폴더에 두고 쓰면 됩니다.
-2. `Windows의 PC 보호` 창이 뜨면 `추가 정보`, `실행`을 차례로 누릅니다.
+1. `DuoCut-windows-x64.exe`를 받습니다. 브라우저가 잘 알려지지 않은 파일이라며 멈추면, 내려받기 목록에서 그 파일의 `…`을 눌러 `유지`를 고릅니다(크롬은 `의심스러운 파일 다운로드`). 글자는 브라우저마다 조금 다릅니다.
+2. 받은 파일을 켭니다. 설치 과정은 없습니다. 원하는 폴더에 두고 쓰면 됩니다.
+3. `Windows의 PC 보호` 창이 뜨면 `추가 정보`, `실행`을 차례로 누릅니다.
 
 그래도 열리지 않으면 이 가운데 하나일 수 있습니다.
 
@@ -173,9 +174,10 @@ powershell -ExecutionPolicy Bypass -File build-windows.ps1
 - **맥의 기본 목소리**: 애플이 개인적인 용도로만 허락합니다. **공개로 올리는 영상에는 쓸 수 없습니다.** 직접 녹음하거나 ElevenLabs의 유료 요금제를 쓰세요.
 - **윈도우의 기본 목소리**: 윈도우 사용권에는 이 목소리를 공개하는 영상에 써도 되는지가 적혀 있지 않습니다. 확실히 하려면 직접 녹음하거나 ElevenLabs의 유료 요금제를 쓰세요.
 - **ElevenLabs**: 무료 요금제로 만든 것은 수익이 나는 영상에 쓸 수 없고, 공개할 때 제목에 elevenlabs.io나 11.ai를 적어야 합니다. 나중에 유료로 바꿔도 무료일 때 만든 것은 그대로입니다. 음악은 유료 요금제에서만 만들 수 있고, 요금제마다 쓸 수 있는 사람과 회사의 크기가 다릅니다. 영화·TV·라디오·상업 게임에는 따로 계약해야 합니다([음악 약관](https://elevenlabs.io/music-terms)). 음악 설명에 가수·작곡가 이름, 노래·앨범 제목, 가사를 적으면 안 됩니다.
-- **OpenAI, Gemini로 만든 이미지와 영상**: AI로 만든 것임을 보는 사람이 알 수 있게 밝히세요([OpenAI](https://openai.com/policies/sharing-publication-policy/), [구글](https://policies.google.com/terms/generative-ai/use-policy)). 실제 있는 사람의 모습을 허락 없이 진짜처럼 만들면 안 됩니다. 유튜브에 올릴 때는 [AI 사용 표시](https://support.google.com/youtube/answer/14328491?hl=ko)가 필요할 수 있습니다.
+- **OpenAI, Gemini로 만든 이미지와 영상**: AI로 만든 것임을 보는 사람이 알 수 있게 밝히세요([OpenAI](https://openai.com/policies/sharing-publication-policy/), [구글](https://policies.google.com/terms/generative-ai/use-policy)). 실제 있는 사람의 모습을 허락 없이 진짜처럼 만들면 안 됩니다. 말로 시키는 편집, ElevenLabs의 목소리와 음악, 내 컴퓨터의 모델로 만든 것도 AI가 만든 것입니다. 유튜브에 올릴 때는 [AI 사용 표시](https://support.google.com/youtube/answer/14328491?hl=ko)가 필요할 수 있습니다.
 - **Remotion**(움직이는 그래픽): 이 저장소와 라이선스가 다릅니다. 개인, 일하는 사람이 3명 이하인 회사(대표와 외주 인력도 셉니다), 비영리 단체는 무료이고 더 큰 회사는 [유료 이용권](https://www.remotion.dev/docs/license)이 필요합니다. 학교와 공공기관은 먼저 Remotion의 허락을 받아야 합니다.
 - **내 컴퓨터의 모델**: 모델마다 조건이 다릅니다.
+- **영상 압축(H.264)**: 맥과 윈도우에 든 것을 씁니다. 두 운영체제의 사용권은 이 기능을 개인적이고 돈을 벌지 않는 용도로 허락한다고 적고 있습니다. 같은 기능을 쓰는 다른 편집 앱도 마찬가지입니다.
 
 ## Rust로 만든 까닭
 
@@ -234,4 +236,4 @@ DuoCut은 채팅 앱이 아니라 Claude Code와 Codex라는 프로그램을 부
 
 [MIT](LICENSE)입니다. 앱에 함께 들어가는 다른 사람의 공개 코드는 저마다의 라이선스를 따르고, 그 글은 앱을 만들 때 `THIRD-PARTY-NOTICES.txt`로 모입니다(`설정 > 일반 > 쓰인 공개 소프트웨어`).
 
-독립 프로젝트입니다. Anthropic, OpenAI, Google, ElevenLabs, Remotion, OBS, 텔레그램, 디스코드, 애플, 마이크로소프트가 만들거나 보증하지 않습니다.
+독립 프로젝트입니다. Anthropic, OpenAI, Google, ElevenLabs, Remotion, OBS, 텔레그램, 디스코드, 애플, 마이크로소프트가 만들거나 보증하지 않으며, 이름이 같은 다른 서비스나 앱과도 관계가 없습니다. 이 글에 나오는 제품과 회사의 이름은 저마다 그 주인의 상표입니다.

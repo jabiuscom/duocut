@@ -193,12 +193,14 @@ pub mod tests {
     fn 소리가_제때_난다() { with(round::소리가_제때_난다); }
     #[test]
     fn 다른_곳에서_찍은_영상도_장면이_빠지지_않는다() { with(round::다른_곳에서_찍은_영상도_장면이_빠지지_않는다); }
+    #[test]
+    fn 잘라_내거나_늦춘_영상도_제때_나온다() { with(round::잘라_내거나_늦춘_영상도_제때_나온다); }
     /// 윈도우 엔진이 쓰는 길(small::copy)을 그대로 돌린다.
     #[test]
     fn 작은_사본을_만든다() {
         with(|k| round::작은_사본을_만든다(k, &|path, to, bytes| {
             let i = k.media.probe(path)?;
             small::shrink(&i, path, to, bytes, 96_000.0, &|_| {}, &|part, r, f| small::copy(k.media.clone(), &i, path, r.size, (k.open)(part, r.size, Some((r.video, r.audio)))?, f))
-        }));
+        }, 20));
     }
 }

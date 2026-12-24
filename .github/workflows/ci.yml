@@ -141,6 +141,25 @@ jobs:
           path: build/DuoCut/DuoCut.exe
           if-no-files-found: error
 
+  # 윈도우의 영상 기능은 판마다 조금씩 다르게 움직인다. 윈도우 10에 가까운 서버 2022에서 엔진을 한 번 더 시험한다.
+  older:
+    name: 옛 윈도우의 영상 기능
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 영상 기능(Media Foundation) 켜기 - 서버용 윈도우에는 꺼져 있다
+        run: |
+          if (-not (Test-Path "$env:SystemRoot\System32\mfplat.dll")) { Install-WindowsFeature Server-Media-Foundation }
+          if (-not (Test-Path "$env:SystemRoot\System32\mfplat.dll")) { throw "Media Foundation을 켜지 못했습니다." }
+      - name: Rust 준비 (rust-toolchain.toml에 적힌 판)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: 시험 - engine
+        run: cargo test --release --locked -p duocut-engine
+
   # 만든 앱을 다른 판의 운영체제에서도 켜 본다. 여기서는 짓지 않고, 사람이 내려받을 파일을 그대로 받아서 쓴다.
   tried:
     name: 켜 보기 - ${{ matrix.name }}

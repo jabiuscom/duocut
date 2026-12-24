@@ -78,7 +78,17 @@ impl<F> Picker<F> {
     }
     /// time 바로 앞의 키프레임. 정확한 프레임보다 빨리 찾는 것이 먼저일 때 쓴다.
     pub fn near<R: Reel<Frame = F>>(&mut self, r: &mut R, time: f64) -> Result<Option<Shown<'_, F>>, R::Error> {
-        if self.jump(r, time) { match r.next()? { Some(f) => self.put(f), None => self.done = true } }
+        if self.jump(r, time) {
+            // 0초보다 앞의 것은 잘라 내고 파일에만 남은 장면이다. 마지막 것이 0초까지 이어질 때만 쓴다.
+            let mut hidden = None;
+            for _ in 0..MOST {
+                match r.next()? {
+                    Some(f) if f.0 < -EPS => hidden = Some(f),
+                    Some(f) => { self.put(if f.0 > time + EPS { hidden.unwrap_or(f) } else { f }); break; }
+                    None => { self.done = true; if let Some(f) = hidden { self.put(f); } break; }
+                }
+            }
+        }
         self.settle(r, time)?;
         Ok(self.shown())
     }
@@ -187,6 +197,20 @@ mod tests {
         // 프레임이 하나도 없는 영상.
         let (mut t, mut p) = (Tape::new(vec![], 1), Picker::default());
         assert!(at(&mut p, &mut t, 0.0).is_none() && at(&mut p, &mut t, 5.0).is_none());
+    }
+
+    #[test]
+    fn 잘라_내고_파일에만_남은_앞_장면은_보여_주지_않는다() {
+        // 앞의 셋은 잘라 낸 것이라 0초보다 앞에 있다.
+        let (mut t, mut p) = (Tape::new(vec![-0.1, -0.0667, -0.0333, 0.0, 0.0333, 0.0667], 6), Picker::default());
+        assert_eq!(frame(&mut p, &mut t, 0.0), 3);
+        assert_eq!(p.near(&mut t, 0.0).unwrap().map(|s| *s.frame), Some(3));
+        // 멈춰 있는 화면: 앞에서 시작한 장면이 0초를 지나 3초까지 이어진다.
+        let (mut t, mut p) = (Tape::new(vec![-0.5, -0.1, 3.0, 3.1], 4), Picker::default());
+        assert_eq!(frame(&mut p, &mut t, 0.0), 1);
+        assert_eq!(p.near(&mut t, 0.0).unwrap().map(|s| *s.frame), Some(1));
+        let (mut t, mut p) = (Tape::new(vec![-0.5, -0.1], 2), Picker::default());
+        assert_eq!(p.near(&mut t, 0.0).unwrap().map(|s| *s.frame), Some(1));
     }
 
     #[test]
