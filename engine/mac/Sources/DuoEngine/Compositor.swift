@@ -644,9 +644,12 @@ enum Builder {
             if cS.timeRange.end < cursor { cS.insertEmptyTimeRange(CMTimeRange(start: cS.timeRange.end, end: cursor)) }
             try lay(range, m, on: cS, at: cursor)
             key += "\(c.path)|\(range.start.value)|\(range.duration.value)|\(cursor.seconds)|\(c.face ?? "")|\(off)\n"
-            for (i, t) in cA.enumerated() where i < m.audio.count && m.audio[i].end > range.start {
+            // 다듬은 목소리가 있으면 말소리 트랙 자리에 그것을 놓는다. 읽지 못하면 원래 소리를 낸다.
+            var sounds = m.audio
+            if let v = c.voice, v.track == p.settings.voiceTrack(sounds.count), v.track < sounds.count, v.there, let x = try? await load(v.path), let a = x.audio.first { sounds[v.track] = a; key += "voice \(v.path)\n" }
+            for (i, t) in cA.enumerated() where i < sounds.count && sounds[i].end > range.start {
                 if t.timeRange.end < cursor { t.insertEmptyTimeRange(CMTimeRange(start: t.timeRange.end, end: cursor)) }
-                try? t.insertTimeRange(CMTimeRange(start: range.start, end: CMTimeMinimum(range.end, m.audio[i].end)), of: m.audio[i].track, at: cursor)
+                try? t.insertTimeRange(CMTimeRange(start: range.start, end: CMTimeMinimum(range.end, sounds[i].end)), of: sounds[i].track, at: cursor)
             }
             // 크기가 바뀌는 데 0.02초쯤 걸린다. 첫 영상의 크기는 맨 앞에서부터 정해 두어, 인트로 바로 뒤에서 꺼 둔 소리가 새지 않게 한다.
             volumes.append((CMTimeRange(start: i == 0 ? .zero : cursor, end: cursor + range.duration), c.volume ?? 1, m.audio.count))
@@ -712,7 +715,7 @@ enum Builder {
         // 소리 레이어(음성·효과음): 시작한 자리에서 끊지 않고 끝까지 낸다. 겹치면 다른 트랙에 놓는다.
         var lanes: [(track: AVMutableCompositionTrack, param: AVMutableAudioMixInputParameters)] = []
         for q in layers.filter({ $0.kind == .sound }).sorted(by: { $0.start < $1.start }) {
-            guard let path = q.path, let seg = placed.first(where: { $0.end > q.start && $0.start < q.end }),
+            guard let path = q.voice.flatMap({ $0.there ? $0.path : nil }) ?? q.path, let seg = placed.first(where: { $0.end > q.start && $0.start < q.end }),
                   let m = try? await load(path), let a = m.audio.first else { continue }
             let at = time(seg.outStart + max(0, q.start - seg.start))
             let len = CMTimeMinimum(CMTimeMinimum(time(min(m.duration, q.end - q.start)), a.end), cursor - at)
@@ -743,10 +746,23 @@ enum Builder {
                     at = at + len
                 }
                 let mp = AVMutableAudioMixInputParameters(track: cM)
-                let v = Float(p.settings.musicVolume)
-                mp.setVolume(v, at: .zero)
-                let tail = CMTimeMinimum(time(2), cursor)
-                mp.setVolumeRamp(fromStartVolume: v, toEndVolume: 0, timeRange: CMTimeRange(start: cursor - tail, duration: tail))
+                let v = p.settings.musicVolume, tail = CMTimeMinimum(time(2), cursor), out = cursor - tail
+                if let duck = p.duck, !duck.isEmpty {
+                    // 말하는 동안 줄이는 곡선. 구간이 겹치면 맥이 앱을 죽이므로, 꺾이는 점을 차례로 이어 한 줄로 놓는다.
+                    let from = placed.first?.outStart ?? 0
+                    let curve = duck.map { (at: time($0[0] + from), v: $0[1]) }
+                    func low(_ t: CMTime) -> Double {
+                        guard let i = curve.lastIndex(where: { $0.at <= t }) else { return curve[0].v }
+                        guard i + 1 < curve.count, curve[i + 1].at > curve[i].at else { return curve[i].v }
+                        return curve[i].v + (curve[i + 1].v - curve[i].v) * ((t - curve[i].at).seconds / (curve[i + 1].at - curve[i].at).seconds)
+                    }
+                    func loud(_ t: CMTime) -> Float { Float(v * low(t) * (t <= out ? 1 : max(0, (cursor - t).seconds / tail.seconds))) }
+                    let points = ([.zero, out, cursor] + curve.map(\.at).filter { $0 > .zero && $0 < cursor }).sorted()
+                    for (a, b) in zip(points, points.dropFirst()) where b > a { mp.setVolumeRamp(fromStartVolume: loud(a), toEndVolume: loud(b), timeRange: CMTimeRange(start: a, end: b)) }
+                } else {
+                    mp.setVolume(Float(v), at: .zero)
+                    mp.setVolumeRamp(fromStartVolume: Float(v), toEndVolume: 0, timeRange: CMTimeRange(start: out, duration: tail))
+                }
                 params.append(mp)
             }
         }

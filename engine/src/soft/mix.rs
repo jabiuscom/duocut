@@ -131,6 +131,22 @@ pub fn mono16(audio: Box<dyn Audio>, limit: Option<f64>, mut put: impl FnMut(&[f
     v.error.map_or(Ok(()), Err)
 }
 
+/// 소리 트랙을 48kHz로 읽어 차례로 넘겨준다(채널이 번갈아 든다). 채널 수(1이나 2)를 준다. 끝까지 읽지 못했으면 그 까닭을 준다.
+pub fn pcm48(audio: Box<dyn Audio>, mut put: impl FnMut(&[f32]) -> Res<()>) -> Res<usize> {
+    let mut v = Voice::new(audio);
+    let (ch, step) = (v.ch.min(2), v.rate / RATE);
+    let mut out: Vec<f32> = Vec::with_capacity(65536);
+    for k in 0u64.. {
+        let p = k as f64 * step;
+        if v.over(p.floor() as i64) { break; }
+        let f = v.sample(p);
+        out.extend_from_slice(&f[..ch]);
+        if out.len() >= 65536 { put(&out)?; out.clear(); }
+    }
+    if !out.is_empty() { put(&out)?; }
+    v.error.map_or(Ok(ch), Err)
+}
+
 /// 열어 둔 소리 파일. used·until: 마지막으로 쓴 차례와, 그 차례에 어디까지 썼는지.
 struct Slot { path: String, track: usize, voice: Option<Voice>, used: u64, until: i64 }
 
@@ -164,6 +180,7 @@ impl Mixer {
             let Some(v) = self.slots[i].voice.as_mut() else { continue };
             for s in lo..hi {
                 let mut gain = t.volume;
+                if !t.duck.is_empty() { gain *= duocut_core::Project::duck_at(&t.duck, s as f64 / RATE); }
                 if t.fade > 0.0 { gain *= ((t.len - (s as f64 / RATE - t.out)) / t.fade).clamp(0.0, 1.0); }
                 let y = v.sample(place(s) * v.rate);
                 let o = (s - first) as usize * 2;
@@ -298,7 +315,7 @@ mod tests {
         // 열 수 없는 파일은 조용히 건너뛴다.
         std::fs::write(fake.path("x.wav"), b"").unwrap();
         let mut plan = plan;
-        plan.tones.push(Tone { path: fake.path("x.wav"), track: 0, out: 0.0, len: 1.0, at: 0.0, volume: 1.0, repeat: None, fade: 0.0 });
+        plan.tones.push(Tone { path: fake.path("x.wav"), track: 0, out: 0.0, len: 1.0, at: 0.0, volume: 1.0, repeat: None, fade: 0.0, duck: vec![] });
         assert!(Mixer::new(fake.clone(), &plan).read(0, 100).iter().all(|v| *v == 0.0));
     }
 

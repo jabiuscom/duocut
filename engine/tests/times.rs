@@ -47,7 +47,7 @@ fn 조각이_많아도_어긋나지_않는다() {
     let mut p = Project::new(&path, None, 2.0, 0.0);
     // 7장짜리 조각 여든 개. 조각마다 원본의 다른 곳에서 가져온다
     let from = |i: usize| (i * 11 % 50) as i64;
-    p.clips = Some((0..80).map(|i| { let a = from(i); Clip { id: format!("c{i}"), path: path.clone(), face: None, start: a as f64 / 30.0, end: (a + 7) as f64 / 30.0, offset: None, volume: None } }).collect());
+    p.clips = Some((0..80).map(|i| { let a = from(i); Clip { id: format!("c{i}"), path: path.clone(), face: None, start: a as f64 / 30.0, end: (a + 7) as f64 / 30.0, offset: None, volume: None, voice: None } }).collect());
     p.duration = 560.0 / 30.0;
     Native.export(&p, &out, &|_| {}).unwrap();
     let made = Native.probe(&out).unwrap().duration;

@@ -69,7 +69,7 @@ fn tries(i: &Probe, path: &str, part: &str, bytes: u64, low: f64, progress: Prog
 /// 공통 코드로 한 번 압축한다: 장면을 차례로 줄이고, 소리 트랙은 모두 하나로 섞어 sink에 쓴다.
 pub fn copy(media: Arc<dyn Media>, i: &Probe, path: &str, (w, h): (usize, usize), sink: Box<dyn Sink>, progress: Progress) -> Res<()> {
     let mut video = media.video(path)?;
-    let tones = (0..i.audio).map(|track| Tone { path: path.into(), track, out: 0.0, len: i.duration, at: 0.0, volume: 1.0, repeat: None, fade: 0.0 }).collect();
+    let tones = (0..i.audio).map(|track| Tone { path: path.into(), track, out: 0.0, len: i.duration, at: 0.0, volume: 1.0, repeat: None, fade: 0.0, duck: vec![] }).collect();
     run::write(sink, i.duration, Mixer::with(media, tones), progress, |t| -> Res<Img> { video.frame(t, (w, h)).map(|f| f.scaled(w, h)) })
 }
 

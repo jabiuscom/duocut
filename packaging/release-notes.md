@@ -1,11 +1,16 @@
 ## 달라진 점
 
-- 긴 영상을 내보내다 도중에 멈추던 문제를 고쳤습니다(맥). 맥 안에서 멈춰 서도 처음부터 다시 하지 않고 그 자리부터 이어 갑니다.
-- 맥이 풀지 못하는 영상을 검은 영상으로 내보내지 않고, 무엇을 확인해야 하는지 알려 줍니다.
-- 화면 속 작은 글자가 덜 뭉개지게 화질을 조금 올렸습니다(맥). 그만큼 파일이 조금 커집니다.
-- 이번에 고친 것은 모두 맥 쪽입니다. **윈도우용 파일은 0.2.0과 똑같은 파일**이라, 0.2.0을 쓰고 있으면 다시 받지 않아도 됩니다.
+목소리와 올릴 준비를 한곳에 모았습니다.
 
-단축키 바꾸기, 새 편집의 처음 설정, 연동 개선은 [0.2.0](https://github.com/jabiuscom/duocut/releases/tag/v0.2.0)에서 들어갔습니다.
+- **목소리 탭**(새로): 잡음 줄이기, 또렷하게, 크기 맞추기와 목소리 효과 열 가지. 무료이고 이 컴퓨터에서만 계산합니다. 원래 파일은 그대로 있어서 언제든 되돌릴 수 있습니다.
+- 같은 탭에서 내 목소리 녹음, 글과 자막을 목소리로, 소리만 꺼내기를 합니다.
+- **말할 때 배경 음악을 줄입니다.**
+- **올리기 탭**(새로): 유튜브, 쇼츠, 릴스, 틱톡의 규칙에 맞는지 확인하고, 제목과 설명을 적어 두고, 챕터, 자막 파일(SRT), 표지, 세로 사본을 만듭니다. 올리는 것은 직접 합니다.
+- 연결한 AI에게도 시킬 수 있습니다. "잡음 줄이고 음악은 말할 때 작게 해 줘", "쇼츠에 올릴 글 써 줘".
+
+마이크 녹음은 정한 대로 만들었지만 **실제 마이크로는 아직 확인하지 못했습니다.** 이상하면 [알려 주세요](https://github.com/jabiuscom/duocut/issues).
+
+**윈도우용 파일은 0.2.0 그대로라서 위의 기능이 들어 있지 않습니다.**
 
 ## 내려받기
 
@@ -25,7 +30,7 @@
 
 <details><summary>English</summary>
 
-**What changed:** long exports no longer stop halfway on macOS: when the system stalls, the export continues from that point; films macOS cannot decode are reported instead of exported as black; slightly higher picture quality on macOS, so files are a little larger. Every fix in this version is for macOS: the Windows file is the same file as in 0.2.0.
+**What changed:** a new voice tab (noise reduction, clarity, loudness levelling, ten voice effects, voice-over recording, captions read aloud, sound extraction), music that gets quieter while you speak, and a new posting tab (checks against the published limits of YouTube, Shorts, Reels and TikTok, title and description, chapters, SRT, cover, vertical copy). Voice-over recording has not been tried with a real microphone yet. **The Windows file is still 0.2.0 and has none of this.**
 
 Free, no sign-up, no watermark. The app is in Korean only for now. It is not signed yet, so your computer shows a warning the first time.
 

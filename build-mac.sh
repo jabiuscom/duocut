@@ -19,7 +19,7 @@ if LC_ALL=C grep -aqF "$HOME/" "$A/Contents/MacOS/duocut"; then echo "실행 파
 cp app/icons/AppIcon.icns "$A/Contents/Resources/icon.icns"
 cargo run -q --locked -p duocut-notices -- "$T" "$A/Contents/Resources/THIRD-PARTY-NOTICES.txt"
 sed -e "s/__VERSION__/$V/" -e "s/__BUILD__/$(date +%Y%m%d%H%M)/" packaging/Info.plist > "$A/Contents/Info.plist"
-# 강화된 런타임(runtime)은 공증에 꼭 필요하다. 앱에는 실행 파일 하나만 들어 있어 예외 권한은 필요 없다. 시간 도장은 진짜 인증서로 서명할 때만 받는다.
-codesign --force --options runtime ${SIGN_ID:+--timestamp} -s "${SIGN_ID:--}" "$A"
+# 강화된 런타임(runtime)은 공증에 꼭 필요하다. 예외 권한은 마이크 하나다(목소리 녹음). 없으면 허락을 묻지도 못한다. 시간 도장은 진짜 인증서로 서명할 때만 받는다.
+codesign --force --options runtime --entitlements packaging/entitlements.plist ${SIGN_ID:+--timestamp} -s "${SIGN_ID:--}" "$A"
 codesign --verify --strict "$A"
 echo "완성: $PWD/$A (v$V)"

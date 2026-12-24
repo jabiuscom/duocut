@@ -235,7 +235,7 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn clip(path: &str, end: f64) -> Clip { Clip { id: path.into(), path: path.into(), face: None, start: 0.0, end, offset: None, volume: None } }
+    fn clip(path: &str, end: f64) -> Clip { Clip { id: path.into(), path: path.into(), face: None, start: 0.0, end, offset: None, volume: None, voice: None } }
     /// 대본을 만든 뒤에 넣은 영상을 쉼으로 보여 주면, 쉼을 지우다가 말이 가득한 영상을 통째로 지운다.
     #[test]
     fn 아직_듣지_않은_영상은_쉼과_다르다() {

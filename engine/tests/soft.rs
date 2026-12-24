@@ -40,7 +40,7 @@ fn small(dir: &str) -> Project {
     let mut i = Img::new(300, 200);
     for (n, p) in i.px.chunks_exact_mut(4).enumerate() { let (x, y) = (n % 300, n / 300); let a = if (20..280).contains(&x) && (20..180).contains(&y) { 255 } else { 128 }; p.copy_from_slice(&[(x * a / 300) as u8, (y * a / 200) as u8, (90 * a / 255) as u8, a as u8]); }
     std::fs::write(&png, i.png().unwrap()).unwrap();
-    let clip = |id: &str, path: &str, face: Option<&str>, a: f64, b: f64| Clip { id: id.into(), path: path.into(), face: face.map(Into::into), start: a, end: b, offset: None, volume: None };
+    let clip = |id: &str, path: &str, face: Option<&str>, a: f64, b: f64| Clip { id: id.into(), path: path.into(), face: face.map(Into::into), start: a, end: b, offset: None, volume: None, voice: None };
     let mut p = Project::new(&screen, Some(&face), 16.0, 14.0);
     p.clips = Some(vec![clip("a", &screen, Some(&face), 0.0, 14.0), clip("b", &Native.blank("#336699").unwrap(), None, 0.0, 2.0)]);
     let new = |k: Kind, a: f64, b: f64| Proposal::manual(k, a, b);
@@ -125,7 +125,7 @@ fn 색_효과가_맥_엔진과_같다() {
     // 색은 파일 이름으로 정해진다. 하나만 만들고(몇 초 걸린다) 나머지는 이름만 바꿔 복사한다.
     let first = Native.blank(colors[0]).unwrap();
     let named = |c: &str| { let f = first.replace(&colors[0][1..], &c[1..]); if f != first { std::fs::copy(&first, &f).unwrap(); } f };
-    let clips: Vec<Clip> = colors.iter().map(|c| Clip { id: c[1..].into(), path: named(c), face: None, start: 0.0, end: 2.0, offset: None, volume: None }).collect();
+    let clips: Vec<Clip> = colors.iter().map(|c| Clip { id: c[1..].into(), path: named(c), face: None, start: 0.0, end: 2.0, offset: None, volume: None, voice: None }).collect();
     let length = colors.len() as f64 * 2.0;
     // 흑백과 선명하게는 양쪽이 같은 식이다. 따뜻하게는 맥이 애플의 색온도 필터를 쓰고 공통 코드가 공개된 식을 써서, 아주 진한 원색에서만 조금 다르다.
     for (effect, most) in [(None, 1), (Some(Effect::Mono), 2), (Some(Effect::Vivid), 2), (Some(Effect::Warm), 18)] {
@@ -304,7 +304,7 @@ fn 정한_소리_크기는_그_구간에서만_쓴다() {
     };
     let (intro, two, one, ding) = (film("크기-인트로.mp4", &[700]), film("크기-둘.mp4", &[1000, 300]), film("크기-하나.mp4", &[500]), at("크기-딩.wav"));
     make(&["-f", "lavfi", "-i", "aevalsrc=exprs='0.4*sin(2000*2*PI*t)':s=48000:d=1", &ding]);
-    let clip = |n: usize, path: &str, volume| Clip { id: n.to_string(), path: path.into(), face: None, start: 0.0, end: 2.0, offset: None, volume };
+    let clip = |n: usize, path: &str, volume| Clip { id: n.to_string(), path: path.into(), face: None, start: 0.0, end: 2.0, offset: None, volume, voice: None };
     let mut p = Project::new(&two, None, 10.0, 0.0);
     p.clips = Some(vec![clip(0, &one, Some(0.0)), clip(1, &two, None), clip(2, &one, Some(1.5)), clip(3, &two, Some(0.5)), clip(4, &one, Some(0.0))]);
     let ring = |a: f64, volume| Proposal { path: Some(ding.clone()), volume: Some(volume), ..Proposal::manual(Kind::Sound, a, a + 1.0) };

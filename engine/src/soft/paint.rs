@@ -504,8 +504,8 @@ mod tests {
         let mut p = Project::new("project-1", None, 8.0, 0.0);
         p.canvas = Some(vec![640, 360]);
         p.clips = Some(vec![
-            Clip { id: "1".into(), path: "/x/DuoCutRust/blank/빈 화면 14213D.mp4".into(), face: None, start: 0.0, end: 4.0, offset: None, volume: None },
-            Clip { id: "2".into(), path: fake.path("tall.mp4"), face: None, start: 0.0, end: 4.0, offset: None, volume: None },
+            Clip { id: "1".into(), path: "/x/DuoCutRust/blank/빈 화면 14213D.mp4".into(), face: None, start: 0.0, end: 4.0, offset: None, volume: None, voice: None },
+            Clip { id: "2".into(), path: fake.path("tall.mp4"), face: None, start: 0.0, end: 4.0, offset: None, volume: None, voice: None },
         ]);
         p.settings.intro_path = Some(fake.path("intro.mp4"));
         p.settings.cut_style = "fade".into();

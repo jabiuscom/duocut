@@ -45,6 +45,15 @@ pub fn sync(media: &dyn Media, screen: &str, track: usize, face: &str) -> Res<Op
     Ok(sync_offset(&read(face, 0)?, &read(screen, track)?))
 }
 
+/// 소리 트랙 하나를 머리글 없는 48kHz f32로 쓰고 채널 수를 준다.
+pub fn pcm(media: &dyn Media, path: &str, track: usize, to: &str) -> Res<usize> {
+    use std::io::Write;
+    let mut f = std::io::BufWriter::new(std::fs::File::create(to).map_err(|e| e.to_string())?);
+    let ch = super::mix::pcm48(media.audio(path, track)?, |x| x.iter().try_for_each(|v| f.write_all(&v.to_le_bytes())).map_err(|e| format!("임시 파일을 쓰지 못했습니다: {e}")))?;
+    f.flush().map_err(|e| format!("임시 파일을 쓰지 못했습니다: {e}"))?;
+    Ok(ch)
+}
+
 /// 타임라인 순서로 이은 말소리를 파일로 쓴다(16kHz, 한 채널, 16비트, 머리글 없음). 영상마다 말소리 트랙을 쓴다.
 /// 통째로 이어 두면 긴 녹화에서 메모리가 몇 GB씩 들어, 앞에서부터 바로 쓴다.
 /// 소리가 있는데 끝까지 읽지 못한 영상이 있으면 그만둔다. 조용한 것으로 치면 그 뒤에 한 말이 아무 표시 없이 대본에서 빠진다.
@@ -193,7 +202,7 @@ mod tests {
     fn 말소리를_타임라인_순서로_뽑는다() {
         let fake = Fake::new().file("a.mp4", 10.0, (640, 360), 1).file("b.mp4", 6.0, (640, 360), 1);
         let mut p = Project::new(&fake.path("a.mp4"), None, 10.0, 0.0);
-        let clip = |id: &str, file: &str, start: f64, end: f64| Clip { id: id.into(), path: fake.path(file), face: None, start, end, offset: None, volume: None };
+        let clip = |id: &str, file: &str, start: f64, end: f64| Clip { id: id.into(), path: fake.path(file), face: None, start, end, offset: None, volume: None, voice: None };
         // 둘째 조각은 파일(6초)보다 길게, 셋째 조각은 파일이 끝난 뒤에 잡혀 있다.
         p.clips = Some(vec![clip("1", "a.mp4", 2.0, 5.0), clip("2", "b.mp4", 1.0, 9.0), clip("3", "b.mp4", 20.0, 21.0), clip("4", "a.mp4", 6.0, 8.0)]);
         p.duration = 14.0;
@@ -333,8 +342,8 @@ mod tests {
         let fake = Arc::new(fake);
         let mut p = Project::new("project-1", None, 2.0, 0.0);
         p.canvas = Some(vec![320, 180]);
-        p.clips = Some(vec![Clip { id: "1".into(), path: "/x/DuoCutRust/blank/빈 화면 14213D.mp4".into(), face: None, start: 0.0, end: 1.0, offset: None, volume: None },
-            Clip { id: "2".into(), path: fake.path("mute.mp4"), face: None, start: 1.0, end: 2.0, offset: None, volume: None }]);
+        p.clips = Some(vec![Clip { id: "1".into(), path: "/x/DuoCutRust/blank/빈 화면 14213D.mp4".into(), face: None, start: 0.0, end: 1.0, offset: None, volume: None, voice: None },
+            Clip { id: "2".into(), path: fake.path("mute.mp4"), face: None, start: 1.0, end: 2.0, offset: None, volume: None, voice: None }]);
         let tape = Arc::new(Mutex::new(Tape::default()));
         let t2 = tape.clone();
         export(fake.clone(), &p, move |size| { t2.lock().unwrap().size = size; Ok(Box::new(Rec(t2.clone()))) }, &|_| {}).unwrap();
@@ -355,7 +364,7 @@ mod tests {
         assert_eq!(read("odd.mp4").unwrap_err(), BROKEN);
         // 말소리를 뽑을 때는 어느 영상인지 알리고 파일을 만들지 않는다. 그 트랙을 쓰지 않거나 소리가 없는 영상이면 그대로 된다.
         let out = fake.path("voice.pcm");
-        let clip = |f: &str| Clip { id: f.into(), path: fake.path(f), face: None, start: 0.0, end: 6.0, offset: None, volume: None };
+        let clip = |f: &str| Clip { id: f.into(), path: fake.path(f), face: None, start: 0.0, end: 6.0, offset: None, volume: None, voice: None };
         let mut p = Project::new("project-1", None, 12.0, 0.0);
         for f in ["s.mp4", "odd.mp4"] {
             p.clips = Some(vec![clip("phone.mp4"), clip(f)]);

@@ -355,7 +355,7 @@ fn place(c: &Core, r: &Request, path: &str, at: f64) -> Res<String> {
 /// 그림을 본 영상의 한 장면으로 끼운다(at이 없으면 맨 뒤). 영상 위에 얹기만 하면 그 자리의 영상을 가리므로, 빈 화면을 끼우고 꼭 그만큼 위에 놓는다. 끼운 장면의 번호를 준다.
 pub fn scene(c: &Core, path: &str, at: Option<f64>, seconds: Option<f64>, scale: Option<f64>, place: Option<Place>) -> Res<String> {
     let p = c.need()?;
-    let k = Clip { id: duocut_core::new_id(), path: c.engine.blank(&color(&p))?, face: None, start: 0.0, end: seconds.unwrap_or(4.0).clamp(0.2, 600.0), offset: None, volume: None };
+    let k = Clip { id: duocut_core::new_id(), path: c.engine.blank(&color(&p))?, face: None, start: 0.0, end: seconds.unwrap_or(4.0).clamp(0.2, 600.0), offset: None, volume: None, voice: None };
     let (id, mut from) = (k.id.clone(), 0.0);
     c.edit_same(&p, |p| {
         p.insert(vec![k], at.unwrap_or(p.duration).clamp(0.0, p.duration));

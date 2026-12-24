@@ -93,6 +93,7 @@ struct Proposal: Codable, Identifiable, Equatable {
     var volume: Double?          // sound: 소리 크기 0~2 (없으면 1)
     var trim: Double?            // 영상 레이어: 파일의 앞에서 건너뛰는 초
     var fade: Double?            // 나타나고 사라지는 데 걸리는 초 (없으면 종류마다 정해 둔 값, 0이면 바로)
+    var voice: Voiced?           // sound: 다듬거나 바꾼 목소리. 있으면 path 대신 낸다
     /// 거절된 것만 결과에서 빠진다. 대기 중인 제안은 미리보기에 반영된다.
     var active: Bool { status != .rejected }
 }
@@ -135,6 +136,7 @@ struct Settings: Codable, Equatable {
     var micVolume = 1.0              // 화면 영상의 말소리(마이크)
     var keepActiveSilence = true     // 말이 없어도 화면이 움직이는 곳은 자르지 않는다
     var systemVolume = 1.0           // 화면 영상의 나머지 소리(컴퓨터에서 나는 소리)
+    var musicDuck = false            // 말하는 동안 배경 음악을 줄인다. 어디서 얼마나 줄일지는 Rust가 정해 준다(Project.duck)
     var swapAudio = false            // 말소리가 2번 소리 트랙에 들어 있다(보통은 1번)
 
     /// 소리 트랙이 count개인 파일에서 말소리가 든 트랙(0부터). 하나뿐이면 그것이 말소리다.
@@ -170,8 +172,20 @@ struct Clip: Codable, Identifiable, Equatable {
     var end = 0.0
     var offset: Double?          // 얼굴 시간 = 화면 시간 + offset. 없으면 0 (처음 연 녹화는 싱크 제안을 따른다)
     var volume: Double?          // 이 영상의 소리 크기 (없으면 1)
+    var voice: Voiced?           // 다듬거나 바꾼 목소리. 이 파일의 말소리 트랙 대신 낸다
     var length: Double { max(0, end - start) }
     var name: String { Blank.hex(path) != nil ? "빈 화면" : (path as NSString).lastPathComponent }
+}
+
+/// 다듬거나 바꾼 목소리: 만들어 둔 파일(시간은 원래 파일과 같다)과 만든 방법. track은 원래 파일에서 몇 번째 소리 트랙이었는지다.
+struct Voiced: Codable, Equatable {
+    var path: String
+    var track = 0
+    var denoise = false
+    var clear = false
+    var even = false
+    var effect: String?
+    var there: Bool { FileManager.default.fileExists(atPath: path) }   // 없으면 원래 소리를 낸다
 }
 
 /// 영상을 옮기고 나눌 때 쓰는 조각. base는 이 영상의 첫 장면이 예전 타임라인에서 있던 시간, lo~hi는 따라올 항목의 범위.
@@ -324,6 +338,7 @@ struct Project: Codable, Equatable {
     var canvas: [Int]?           // 화면 크기 [가로, 세로]. 없으면 처음 연 영상을 따른다
     var background: String?      // 빈 화면의 색
     var words: [String: [Spoken]]?   // 대본: 파일마다 알아들은 낱말
+    var duck: [[Double]]?        // 음악을 줄이는 곡선 [[결과 시간, 배율]]. 저장하지 않고 Rust가 그때그때 셈해서 준다
 
     /// 예전 버전이 저장한 파일도 읽는다.
     static func load(_ data: Data) -> Project? {
@@ -348,7 +363,8 @@ struct Project: Codable, Equatable {
         guard let d = try? JSONSerialization.data(withJSONObject: o), let sh = try? JSONDecoder().decode(Shell.self, from: d) else { return nil }
         return Project(screenPath: sh.screenPath, facePath: sh.facePath, duration: clips.isEmpty ? sh.duration : clips.reduce(0) { $0 + $1.length },
                        faceDuration: sh.faceDuration, settings: settings, proposals: items, clips: clips.isEmpty ? nil : clips, title: sh.title,
-                       canvas: sh.canvas.flatMap { $0.count == 2 && $0.allSatisfy { (64...8192).contains($0) } ? $0 : nil }, background: sh.background, words: words)
+                       canvas: sh.canvas.flatMap { $0.count == 2 && $0.allSatisfy { (64...8192).contains($0) } ? $0 : nil }, background: sh.background, words: words,
+                       duck: (o["duck"] as? [[Double]])?.filter { $0.count == 2 })
     }
 
     /// 타임라인 레이어(자막·제목·효과·이미지) 가운데 쓰이는 것.

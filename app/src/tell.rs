@@ -47,7 +47,7 @@ fn parts(c: &Core) -> Parts {
     }
     slim(&mut v);
     let mut clips = take(Some(&mut v), "clips");
-    for x in clips.iter_mut().filter_map(Value::as_object_mut) { if !x.contains_key("blank") { x.remove("name"); } x.retain(|k, x| !(k == "volume" && *x == 1.0 || k == "faceOffset" && *x == 0.0)); }
+    for x in clips.iter_mut().filter_map(Value::as_object_mut) { if !x.contains_key("blank") { x.remove("name"); } x.retain(|k, x| !(k == "volume" && *x == 1.0 || k == "voice" && x.is_null() || k == "voiceOff" && *x == false || k == "faceOffset" && *x == 0.0)); }
     let mut items = take(v.get_mut("project"), "proposals");
     for x in items.iter_mut().filter_map(Value::as_object_mut) { x.retain(|k, x| !(k == "status" && x == "accepted" || k == "origin" && x == "manual" || k == "note" && x == "")); }
     items.sort_by(|a, b| a["start"].as_f64().unwrap_or(0.0).total_cmp(&b["start"].as_f64().unwrap_or(0.0)));

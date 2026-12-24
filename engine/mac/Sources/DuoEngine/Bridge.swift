@@ -131,6 +131,15 @@ private func run(_ op: String, _ data: Data, _ hook: Hook) async throws -> Any {
             try file.write(contentsOf: pcm.withUnsafeBufferPointer { Data(buffer: $0) })
         }
         return NSNull()
+    case "pcm":
+        return try await Mic.pcm(try url("path"), track: o["track"] as? Int ?? 0, to: try url("to"))
+    case "record":
+        try await Mic.start(try url("path"))
+        return NSNull()
+    case "recording":
+        return Mic.now().map { [$0.0, $0.1] as Any } ?? NSNull()
+    case "recordStop":
+        return try Mic.stop()
     case "snapshot":
         let b = try await Builder.build(try project(), maxHeight: (o["height"] as? Double).map { CGFloat($0) }, highQuality: false)
         // 맨 끝 시간에는 그릴 장면이 없다(재생 막대를 끝에 두고 장면을 저장할 때). 마지막 장면을 준다.

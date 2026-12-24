@@ -29,7 +29,7 @@ pub fn check(c: &Core, path: &str) -> Res<duocut_engine::Probe> {
 /// 파일로 영상 하나를 만들고 얼굴이 있으면 붙여 싱크를 맞춘다. face는 정해 준 얼굴(빈 글자면 얼굴 없이), 말하지 않았으면 pair(녹화 폴더에서 찾은 짝)를 쓴다.
 fn make(c: &Core, path: &str, face: Option<&str>, pair: Option<String>) -> Res<Clip> {
     let x = check(c, path)?;
-    let mut k = Clip { id: duocut_core::new_id(), path: path.into(), face: None, start: 0.0, end: x.duration, offset: None, volume: None };
+    let mut k = Clip { id: duocut_core::new_id(), path: path.into(), face: None, start: 0.0, end: x.duration, offset: None, volume: None, voice: None };
     let p = c.need()?;
     // 처음 연 녹화를 제 얼굴과 함께 또 넣으면, 맞춰 둔 싱크를 따르게 값을 적지 않는다.
     if path == p.screen_path && face.is_none_or(|f| p.face_path.as_deref() == Some(f)) { k.face = p.face_path; return Ok(k); }
@@ -57,7 +57,7 @@ pub fn add(c: &Core, paths: &[String], at: Option<f64>, face: Option<&str>) -> R
 pub fn add_blank(c: &Core, seconds: f64, color: Option<&str>, at: Option<f64>) -> Res<String> {
     let p = c.need()?;
     let path = c.engine.blank(&crate::projects::check_color(&color.map_or_else(|| crate::state::color(&p), String::from))?)?;
-    let k = Clip { id: duocut_core::new_id(), path, face: None, start: 0.0, end: seconds.clamp(0.2, 600.0), offset: None, volume: None };
+    let k = Clip { id: duocut_core::new_id(), path, face: None, start: 0.0, end: seconds.clamp(0.2, 600.0), offset: None, volume: None, voice: None };
     let id = k.id.clone();
     c.edit_same(&p, |p| { let t = at.unwrap_or(p.duration).clamp(0.0, p.duration); p.insert(vec![k], t) })?;
     reveal(c, &id);

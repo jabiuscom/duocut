@@ -12,10 +12,12 @@ mod prefs;
 mod projects;
 mod remote;
 mod shell;
+mod social;
 mod state;
 mod talk;
 mod tell;
 mod tools;
+mod voices;
 #[cfg(all(test, target_os = "macos"))]
 mod tests;
 
@@ -71,6 +73,12 @@ async fn make_options(c: S<'_>) -> Res<Value> { let c = c.inner().clone(); work(
 fn make_cost(c: S, r: make::Request) -> Res<Option<String>> { make::cost(&c, r) }
 #[tauri::command]
 async fn paid_voices(provider: Provider) -> Res<Vec<(String, String)>> { if provider == Provider::Gemini { Ok(duocut_ai::gen::GEMINI_VOICES.map(|v| (v.into(), v.into())).to_vec()) } else { duocut_ai::gen::voices().await } }
+/// 목소리 탭과 올리기 탭이 고를 것들
+#[tauri::command]
+async fn voice_options(c: S<'_>) -> Res<Value> { let c = c.inner().clone(); work(move || Ok(json!({ "voice": voices::options(&c), "social": social::options() }))).await }
+/// 녹음한 시간과 소리 크기. 녹음하고 있지 않으면 null.
+#[tauri::command]
+async fn recording(c: S<'_>) -> Res<Option<(f64, f64)>> { Ok(c.engine.recording()) }
 /// 화면(웹)에서 난 오류나 알림(미리보기 방식 등)을 기록에 남긴다.
 #[tauri::command]
 fn note(text: String) { log::add(&format!("화면: {text}")); }
@@ -99,7 +107,7 @@ async fn visit(c: S<'_>, what: String) -> Res<()> {
         "releases" => concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest").into(), "connect" => concat!(env!("CARGO_PKG_REPOSITORY"), "/blob/main/docs/connect.md").into(),
         "claudeInstall" => "https://code.claude.com/docs/ko/terminal-guide".into(), "codexInstall" => "https://learn.chatgpt.com/ko-KR/docs/codex/cli".into(),
         "anthropicKey" => "https://platform.claude.com/keys/api-keys".into(), "openaiKey" => "https://platform.openai.com/api-keys".into(), "geminiKey" => "https://aistudio.google.com/apikey".into(), "elevenlabsKey" => "https://elevenlabs.io/app/developers/api-keys".into(),
-        "ollama" => "https://ollama.com/download".into(), "lmstudio" => "https://lmstudio.ai/download".into(), "node" => "https://nodejs.org/ko/download".into(), "connectors" => "https://claude.ai/customize/connectors".into(), _ => return Err("모르는 주소입니다".into()) };
+        "ollama" => "https://ollama.com/download".into(), "lmstudio" => "https://lmstudio.ai/download".into(), "node" => "https://nodejs.org/ko/download".into(), "youtubeUpload" => "https://www.youtube.com/upload".into(), "instagram" => "https://www.instagram.com/".into(), "tiktokUpload" => "https://www.tiktok.com/upload".into(), "mic" if cfg!(target_os = "macos") => "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone".into(), "connectors" => "https://claude.ai/customize/connectors".into(), _ => return Err("모르는 주소입니다".into()) };
     #[cfg(target_os = "macos")] let r = std::process::Command::new("/usr/bin/open").arg(url).spawn();
     #[cfg(windows)] let r = std::process::Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", &url]).spawn();
     r.map(|_| ()).map_err(|e| e.to_string())
@@ -339,7 +347,7 @@ fn main() {
                         // 편집이 정말 바뀌었을 때만 미리보기를 다시 만든다.
                         "state" => { let _ = h.run_on_main_thread(move || {
                             let c = h2.state::<Arc<Core>>();
-                            let p = c.project();
+                            let p = c.project().map(|mut p| { p.post = None; p });   // 올릴 글을 적는 동안 미리보기를 다시 만들지 않는다
                             let mut s = lock(&shown);
                             if *s == p { return; }
                             // 다른 편집은 처음부터 본다. 닫는 동안에도 예전 영상이 재생되고 있어서, now가 그 시각을 여기에 적어 놓았다.
@@ -357,7 +365,8 @@ fn main() {
                 app.manage(core.clone());
                 #[cfg(target_os = "macos")]
                 ask_before_quit(app.handle());
-                std::thread::spawn(|| connect::sweep(&std::env::temp_dir()));
+                let data = core.data.clone();
+                std::thread::spawn(move || { connect::sweep(&std::env::temp_dir()); voices::sweep(&data); });
                 let (c, h) = (core.clone(), app.handle().clone());
                 tauri::async_runtime::spawn(async move { if let Err(e) = mcp::serve(c).await { log::add(&format!("MCP: {e}")); let _ = h.emit("error", json!(format!("Claude Code와 Codex가 붙을 연결 서버를 열지 못했습니다: {e}"))); } });
                 // 봇의 키를 보관함에서 읽느라 운영체제가 허락을 물을 수 있다. 그동안에도 창은 떠야 한다.
@@ -374,7 +383,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![tool, view, media, pick, pick_folder, home, recordings, assets, thumb, picture, make_options, make_cost, paid_voices, note, answer, reveal, visit, general, set_folder, set_language, set_outside, habits, set_pref, set_start, start_here, newest,
+        .invoke_handler(tauri::generate_handler![tool, view, media, pick, pick_folder, home, recordings, assets, thumb, picture, make_options, make_cost, paid_voices, voice_options, recording, note, answer, reveal, visit, general, set_folder, set_language, set_outside, habits, set_pref, set_start, start_here, newest,
             remote_view, remote_connect, remote_disconnect, remote_code, remote_set, remote_test, makers, makers_save, maker_ping, read_flow, links, links_save, link_key, find_links,
             place, play, play_out, mark, seek, now, stage_frame, stage_audio, picked, ai_view, ai_choose, ai_edit, ai_key, ai_models, ai_check, ai_signed, ai_send, ai_stop, ai_new])
         .build(tauri::generate_context!())
@@ -382,6 +391,7 @@ fn main() {
         .run(|app, e| if let tauri::RunEvent::Exit = e { if let Some(c) = app.try_state::<Arc<Core>>() {
             let _ = c.flush();   // Dock의 종료와 로그아웃까지, 끝나는 길은 모두 여기를 지난다
             talk::quit(&c);
+            if lock(&c.taking).is_some() { let _ = voices::stop(&c, None, true); }   // 녹음하다 끄면 여기까지를 보관함에 남긴다
             if let Some(f) = lock(&c.export).part.take() { let _ = std::fs::remove_file(f); }
         } });
 }

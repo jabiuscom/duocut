@@ -41,10 +41,12 @@ const VOICE_RULE = () => MAC ? '맥에 들어 있는 목소리로 읽습니다. 
 const REMOTION_RULE = 'Remotion은 개인과 3명 이하 회사(대표와 외주 인력도 셉니다), 비영리 단체는 무료이고, 더 큰 회사는 유료 이용권이 필요합니다. 학교와 공공기관은 먼저 Remotion의 허락을 받아야 합니다 (remotion.dev/docs/license).';
 const ELEVEN_RULE = k => k === 'music' ? '음악은 유료 요금제에서만 만들 수 있고, 요금제에 따라 회사에서 쓰는 것이 제한되며, 영화·TV·라디오·상업 게임에는 쓸 수 없습니다 (elevenlabs.io/music-terms). 설명에 가수나 작곡가의 이름, 노래나 앨범의 제목, 가사를 적지 마세요.' : 'ElevenLabs의 무료 요금제로 만든 것은 수익이 나는 영상에 쓸 수 없고, 공개할 때 출처를 밝혀야 합니다.';
 const AI_RULE = '공개할 때는 AI로 만든 것임을 밝히고, 실제 있는 사람의 모습을 허락 없이 진짜처럼 만들지 마세요.';
-const loadMake = () => invoke('make_options').then(o => { makeInfo = o; if (st.open && tab === 'make') { leftKey = ''; calm(drawLeft); } }).catch(e => toast(String(e)));
-function makePanel() {
-  const box = el('div', {}), k = made.kind, again = () => box.replaceWith(makePanel());
-  box.append(chips(MAKES, k, v => { made.kind = v; again(); }));
+const loadMake = () => invoke('make_options').then(o => { makeInfo = o; if (st.open && ['make', 'voice'].includes(tab)) { leftKey = ''; calm(drawLeft); } }).catch(e => toast(String(e)));
+/** only: 그것만 만들게 한다(목소리 탭). 없으면 무엇을 만들지 고르는 단추부터 보인다 */
+function makePanel(only) {
+  if (only) made.kind = only;
+  const box = el('div', {}), k = made.kind, again = () => box.replaceWith(makePanel(only));
+  if (!only) box.append(chips(MAKES, k, v => { made.kind = v; again(); }));
   if (!makeInfo) { loadMake(); box.append(hint('불러오는 중…')); return box; }
   const info = makeInfo.kinds.find(x => x.id === k), local = makeInfo.engines.filter(e => e.makes === k), src = { ...Object.fromEntries(info.providers.map(p => [p.id, p.label])), ...Object.fromEntries(local.map(e => ['engine:' + e.id, e.name + ' (직접 연결)'])) };
   const cur = src[made.provider[k]] ? made.provider[k] : local.length && !info.providers.some(p => p.id === 'system') ? 'engine:' + local[0].id : info.chosen in src ? info.chosen : Object.keys(src)[0], free = cur === 'system', prov = info.providers.find(p => p.id === cur), { square, ...long } = SHAPES;

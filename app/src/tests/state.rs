@@ -29,7 +29,7 @@ fn saves(d: &Path) -> Vec<String> { let mut v: Vec<String> = fs::read_dir(d.join
 fn film(c: &Core, to: &Path, seconds: f64, sound: Option<&Path>) {
     fs::create_dir_all(to.parent().unwrap()).unwrap();
     let mut p = Project::new("project-film", None, seconds, 0.0);
-    p.clips = Some(vec![Clip { id: "a".into(), path: c.engine.blank("#336699").unwrap(), face: None, start: 0.0, end: seconds, offset: None, volume: None }]);
+    p.clips = Some(vec![Clip { id: "a".into(), path: c.engine.blank("#336699").unwrap(), face: None, start: 0.0, end: seconds, offset: None, volume: None, voice: None }]);
     p.canvas = Some(vec![128, 72]);
     if let Some(s) = sound { let mut q = Proposal::manual(Kind::Sound, 0.0, seconds); q.path = Some(text(s)); p.proposals.push(q); }
     let part = to.with_extension("tmp.mp4");

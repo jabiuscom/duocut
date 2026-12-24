@@ -60,19 +60,35 @@ pub struct Proposal {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub trim: Option<f64>,
     /// 레이어가 나타나고 사라지는 데 걸리는 초. 없으면 종류마다 정해 둔 값을 쓰고, 0이면 바로 나타난다.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub fade: Option<f64>,
+    /// 다듬거나 바꾼 목소리. 원래 파일은 그대로 두고 이것을 대신 낸다. 파일이 없으면 원래 소리가 난다.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub voice: Option<Voiced>,
 }
 impl Proposal {
     pub fn new(kind: Kind, start: f64, end: f64) -> Self {
         Proposal { id: new_id(), kind, status: Status::Pending, origin: "auto".into(), start, end, layout: None, offset: None, note: String::new(),
-            text: None, effect: None, path: None, place: None, scale: None, style: None, x: None, y: None, volume: None, trim: None, fade: None }
+            text: None, effect: None, path: None, place: None, scale: None, style: None, x: None, y: None, volume: None, trim: None, fade: None, voice: None }
     }
     pub fn manual(kind: Kind, start: f64, end: f64) -> Self {
         Proposal { status: Status::Accepted, origin: "manual".into(), ..Self::new(kind, start, end) }
     }
     pub fn note(mut self, n: impl Into<String>) -> Self { self.note = n.into(); self }
+    /// 소리 레이어에서 실제로 낼 파일
+    pub fn sound(&self) -> Option<&String> { self.voice.as_ref().map(|v| &v.path).filter(|f| std::path::Path::new(f).is_file()).or(self.path.as_ref()) }
+    /// 말하는 소리인가. 앱이 만들거나 녹음한 음성은 이름으로 안다.
+    pub fn speaks(&self) -> bool { self.kind == Kind::Sound && (self.voice.is_some() || self.path.as_deref().and_then(|p| p.rsplit(['/', '\\']).next()).is_some_and(|n| n.starts_with("음성_") || n.starts_with("녹음_"))) }
     /// 거절된 것만 결과에서 빠진다.
     pub fn active(&self) -> bool { self.status != Status::Rejected }
 }
+
+/// 다듬거나 바꾼 목소리: 만들어 둔 파일(시간은 원래 파일과 같다)과 그렇게 만든 방법. track은 원래 파일에서 몇 번째 소리 트랙이었는지다.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Voiced { pub path: String, pub track: usize, pub denoise: bool, pub clear: bool, pub even: bool, #[serde(skip_serializing_if = "Option::is_none")] pub effect: Option<String> }
+
+/// 올릴 곳마다 적어 둔 글
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Post { pub title: String, pub text: String, pub tags: String }
 
 /// 이름으로 고르는 값들. 두 엔진과 화면이 같은 이름을 쓴다. 엔진은 모르는 이름을 기본 모양으로 그리므로, 받을 때 걸러야 한다.
 pub const LOOKS: [&str; 9] = ["box", "plain", "outline", "color", "bar", "neon", "karaoke", "word", "pop"];
@@ -108,13 +124,15 @@ pub struct Settings {
     pub system_volume: f64,
     /// 화면 영상의 2번 소리 트랙이 말소리인가. 보통은 1번이 말소리(마이크), 2번부터가 컴퓨터 소리다.
     pub swap_audio: bool,
+    /// 말하는 동안 배경 음악을 줄인다.
+    pub music_duck: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
         Settings { remove_background: true, silence_min: 1.0, silence_pad: 0.2, silence_threshold_db: None, default_layout: Layout::Pip, pip_scale: 0.36,
             pip_left: false, face_flip: false, pip_x: None, pip_y: None, layout_transition: 0.35, cut_style: "none".into(), caption_size: 1.0, caption_box: true,
             caption_style: None, caption_accent: "yellow".into(), caption_place: Place::Bottom, music_path: None, intro_path: None, outro_path: None,
-            music_volume: 0.15, mic_volume: 1.0, keep_active_silence: true, system_volume: 1.0, swap_audio: false }
+            music_volume: 0.15, mic_volume: 1.0, keep_active_silence: true, system_volume: 1.0, swap_audio: false, music_duck: false }
     }
 }
 impl Settings {
@@ -133,6 +151,8 @@ pub struct Clip {
     pub end: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")] pub offset: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")] pub volume: Option<f64>,
+    /// 다듬거나 바꾼 목소리. 원래 파일은 그대로 두고 이것을 대신 낸다. 파일이 없으면 원래 소리가 난다.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub voice: Option<Voiced>,
 }
 impl Clip {
     pub fn length(&self) -> f64 { (self.end - self.start).max(0.0) }
@@ -172,6 +192,10 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub words: Option<BTreeMap<String, Vec<Spoken>>>,
     /// 처음 연 녹화 파일의 길이. 영상을 잘라 낸 뒤에는 편집만 보고 알 수 없어서, 이름이 같은 다른 녹화와 가리려고 적어 둔다.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub screen_duration: Option<f64>,
+    /// 파일마다 말하는 구간(그 파일 안의 시간). 음악을 줄일 자리를 정하는 데 쓴다.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub speech: Option<BTreeMap<String, Vec<(f64, f64)>>>,
+    /// 올릴 곳(youtube, shorts …)마다 적어 둔 글
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub post: Option<BTreeMap<String, Post>>,
 }
 
 const STANDALONE: &str = "project-";
@@ -181,7 +205,7 @@ pub const DAY: f64 = 86400.0;
 impl Project {
     pub fn new(screen: &str, face: Option<&str>, duration: f64, face_duration: f64) -> Self {
         Project { screen_path: screen.into(), face_path: face.map(Into::into), duration, face_duration, settings: Settings::default(), proposals: vec![],
-            clips: None, title: None, canvas: None, background: None, words: None, screen_duration: None }
+            clips: None, title: None, canvas: None, background: None, words: None, screen_duration: None, speech: None, post: None }
     }
 
     /// 하나가 깨졌다고 편집 전체를 버리지 않게, 항목마다 따로 읽는다.
@@ -205,6 +229,7 @@ impl Project {
             face_duration: o.get("faceDuration").and_then(Value::as_f64).unwrap_or(0.0),
             settings, proposals, clips: Some(clips), title: s("title"), canvas, background: s("background"), words,
             screen_duration: o.get("screenDuration").and_then(Value::as_f64).map(|x| x.clamp(0.0, DAY)),
+            speech: o.get("speech").and_then(|x| serde_json::from_value(x.clone()).ok()), post: o.get("post").and_then(|x| serde_json::from_value(x.clone()).ok()),
         };
         p.tidy();
         // 영상이 있으면 길이는 다시 셀 수 있다. 없으면 적힌 길이 말고는 알 길이 없다.
@@ -242,6 +267,7 @@ impl Project {
         fit(&mut s.layout_transition, 0.0, 10.0); fit(&mut s.caption_size, 0.1, 10.0);
         for v in [&mut s.music_volume, &mut s.mic_volume, &mut s.system_volume] { fit(v, 0.0, 2.0); }
         for w in self.words.iter_mut().flat_map(|m| m.values_mut()) { w.retain(|w| w.s.abs() <= DAY && w.e.abs() <= DAY); }
+        for v in self.speech.iter_mut().flat_map(|m| m.values_mut()) { v.retain(|r| r.0 >= 0.0 && r.0 < r.1 && r.1 <= DAY); }
     }
 
     /// 계산이 잘못돼 숫자가 아닌 값이 섞였는가. 저장하면 빈칸(null)이 되어, 다음에 열 때 그 항목이나 편집 전체를 잃는다.
@@ -254,6 +280,43 @@ impl Project {
             .chain(some).chain(self.words.iter().flat_map(|m| m.values()).flatten().flat_map(|w| [w.s, w.e])).any(|x| !x.is_finite())
     }
 
+    /// 타임라인 시간이 결과 영상(인트로는 빼고)에서 몇 초인지. 잘린 곳이면 그 뒤에 이어지는 자리다.
+    pub fn out_time(segs: &[Segment], t: f64) -> f64 {
+        segs.iter().find(|s| t < s.end).or(segs.last()).map_or(0.0, |s| s.out_start + (t - s.start).clamp(0.0, s.end - s.start))
+    }
+    /// 말하는 동안 음악을 줄이는 곡선: (결과 시간, 배율)의 꺾이는 점들. 점과 점 사이는 곧게 잇는다. 줄이지 않으면 비어 있다.
+    /// 두 엔진이 이것을 그대로 쓴다. 맥 엔진에는 편집과 함께 넘겨준다(engine/src/mac.rs).
+    pub fn duck_curve(&self) -> Vec<(f64, f64)> {
+        const LOW: f64 = 0.3; const DOWN: f64 = 0.25; const UP: f64 = 0.6;
+        let s = &self.settings;
+        if !s.music_duck || s.music_path.is_none() { return vec![]; }
+        let (segs, track, starts) = (self.segments(), self.track(), self.clip_starts());
+        let mut v: Vec<(f64, f64)> = vec![];
+        for g in &segs {
+            let c = &track[g.clip];
+            if s.mic_volume * c.volume.unwrap_or(1.0) <= 0.01 { continue; }   // 꺼 둔 말에는 줄이지 않는다
+            let shift = c.start - starts[g.clip];
+            for r in self.speech.iter().filter_map(|m| m.get(&c.path)).flatten() {
+                let (a, b) = (r.0.max(g.start + shift), r.1.min(g.end + shift));
+                if b - a > 0.05 { v.push((g.out_start + a - g.start - shift, g.out_start + b - g.start - shift)); }
+            }
+        }
+        let end = segs.last().map_or(0.0, |g| g.out_start + g.end - g.start);
+        for q in self.proposals.iter().filter(|q| q.active() && q.speaks() && q.volume.unwrap_or(1.0) > 0.01) {
+            let a = Self::out_time(&segs, q.start);
+            if a < end { v.push((a, end.min(a + q.end - q.start))); }
+        }
+        v.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut all: Vec<(f64, f64)> = vec![];
+        for r in v { match all.last_mut() { Some(l) if r.0 - l.1 < DOWN + UP + 0.4 => l.1 = l.1.max(r.1), _ => all.push(r) } }   // 짧게 쉬는 동안에는 올리지 않는다. 음악이 출렁거린다
+        all.into_iter().flat_map(|(a, b)| [((a - DOWN).max(0.0), if a < DOWN { LOW } else { 1.0 }), (a, LOW), (b, LOW), (b + UP, 1.0)]).collect()
+    }
+    /// 곡선에서 그 시간의 배율
+    pub fn duck_at(curve: &[(f64, f64)], t: f64) -> f64 {
+        let i = curve.partition_point(|p| p.0 <= t);
+        match (i.checked_sub(1).map(|i| curve[i]), curve.get(i)) { (Some(a), Some(b)) if b.0 > a.0 => a.1 + (b.1 - a.1) * (t - a.0) / (b.0 - a.0), (Some(a), _) => a.1, (None, Some(b)) => b.1, _ => 1.0 }
+    }
+
     pub fn standalone(&self) -> bool { self.screen_path.starts_with(STANDALONE) }
 
     /// 이어 붙인 영상들. 하나만 연 프로젝트는 녹화 전체가 유일한 영상이다.
@@ -261,7 +324,7 @@ impl Project {
         match &self.clips {
             Some(c) if !c.is_empty() => c.clone(),
             _ if self.standalone() => vec![],
-            _ => vec![Clip { id: "main".into(), path: self.screen_path.clone(), face: self.face_path.clone(), start: 0.0, end: self.duration, offset: None, volume: None }],
+            _ => vec![Clip { id: "main".into(), path: self.screen_path.clone(), face: self.face_path.clone(), start: 0.0, end: self.duration, offset: None, volume: None, voice: None }],
         }
     }
     pub fn has_face(&self) -> bool { self.track().iter().any(|c| c.face.is_some()) }
@@ -475,7 +538,7 @@ impl Project {
         }
         while need > 0.001 {
             let n = need.min(BLANK_LENGTH);
-            track.push(Clip { id: new_id(), path: blank.into(), face: None, start: 0.0, end: n, offset: None, volume: None });
+            track.push(Clip { id: new_id(), path: blank.into(), face: None, start: 0.0, end: n, offset: None, volume: None, voice: None });
             need -= n;
         }
         self.duration = track.iter().map(Clip::length).sum();
@@ -548,8 +611,8 @@ mod tests {
         let v = |a: f64, b: f64| if lo { a } else { b };
         let mut p = Project::new("/a/화면.mov", Some("/a/얼굴.mov"), 0.0, 3600.5);
         p.clips = Some(vec![
-            Clip { id: "a".into(), path: "/a/화면.mov".into(), face: Some("/a/얼굴.mov".into()), start: 0.0, end: 1800.25, offset: None, volume: None },
-            Clip { id: "b".into(), path: "/a/둘.mp4".into(), face: None, start: 12.5, end: 12.7, offset: Some(v(-10.0, 10.0)), volume: Some(v(0.0, 2.0)) }]);
+            Clip { id: "a".into(), path: "/a/화면.mov".into(), face: Some("/a/얼굴.mov".into()), start: 0.0, end: 1800.25, offset: None, volume: None, voice: None },
+            Clip { id: "b".into(), path: "/a/둘.mp4".into(), face: None, start: 12.5, end: 12.7, offset: Some(v(-10.0, 10.0)), volume: Some(v(0.0, 2.0)), voice: None }]);
         p.duration = p.track().iter().map(Clip::length).sum();
         for (i, k) in [Kind::Cut, Kind::Layout, Kind::Caption, Kind::Text, Kind::Effect, Kind::Image, Kind::Sound].into_iter().enumerate() {
             let mut q = Proposal::manual(k, i as f64, i as f64 + 0.05).note("메모");
@@ -562,10 +625,32 @@ mod tests {
         let s = &mut p.settings;
         (s.silence_min, s.silence_pad, s.silence_threshold_db, s.pip_scale, s.pip_x, s.pip_y) = (v(0.3, 10.0), v(0.0, 1.0), Some(v(-100.0, 0.0)), v(0.1, 0.9), Some(v(0.0, 1.0)), Some(v(0.0, 1.0)));
         (s.layout_transition, s.caption_size, s.music_volume, s.mic_volume, s.system_volume, s.swap_audio) = (v(0.0, 1.5), v(0.5, 2.5), v(0.0, 1.0), v(0.0, 2.0), v(0.0, 2.0), !lo);
+        let voice = Voiced { path: "/a/목소리.wav".into(), track: 1, denoise: true, clear: lo, even: true, effect: Some("robot".into()) };
+        (p.clips.as_mut().unwrap()[0].voice, p.proposals[6].voice, p.settings.music_duck) = (Some(voice.clone()), Some(voice), lo);
+        p.speech = Some([("/a/화면.mov".to_string(), vec![(0.0, 1.5), (2.0, 3600.0)])].into());
+        p.post = Some([("shorts".to_string(), Post { title: "제목".into(), text: "글".into(), tags: "#가 #나".into() })].into());
         p.canvas = Some(vec![1080, 1920]);
         p.screen_duration = Some(3600.25);
         p.words = Some([("/a/화면.mov".to_string(), vec![Spoken { s: -0.02, e: 0.4, t: "안녕".into() }, Spoken { s: 0.4, e: 0.4, t: "네".into() }])].into());
         p
+    }
+    #[test]
+    fn 말하는_동안_음악을_줄인다() {
+        let mut p = Project::new("/a/b.mov", None, 20.0, 0.0);
+        p.speech = Some([("/a/b.mov".to_string(), vec![(2.0, 4.0), (4.5, 6.0), (12.0, 13.0)])].into());
+        assert!(p.duck_curve().is_empty(), "켜지 않았으면 그대로다");
+        (p.settings.music_duck, p.settings.music_path) = (true, Some("/a/m.mp3".into()));
+        p.proposals.push(Proposal::manual(Kind::Cut, 8.0, 10.0));
+        let c = p.duck_curve();
+        assert_eq!(c.len(), 8, "가까운 말은 하나로 본다: {c:?}");
+        let at = |t| Project::duck_at(&c, t);
+        assert!(at(1.0) == 1.0 && at(4.2) == 0.3 && at(8.0) == 1.0 && (at(10.5) - 0.3).abs() < 1e-9, "자른 만큼 당겨진 자리에서 줄인다: {c:?}");
+        assert!(at(1.9) < 1.0 && at(1.9) > 0.3 && at(99.0) == 1.0);
+        let mut q = Proposal::manual(Kind::Sound, 16.0, 18.0); q.path = Some("/a/음성_안녕_12345678.wav".into());
+        p.proposals.push(q);
+        assert_eq!(Project::duck_at(&p.duck_curve(), 15.0), 0.3, "만든 음성에도 줄인다");
+        p.settings.mic_volume = 0.0;
+        assert_eq!(p.duck_curve().len(), 4, "꺼 둔 마이크에는 줄이지 않는다");
     }
     #[test]
     fn 정상_파일은_그대로_읽는다() {

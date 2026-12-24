@@ -69,6 +69,8 @@ pub struct Core {
     pub talk: crate::talk::Talk,
     /// 메신저(텔레그램, 디스코드) 연결
     pub remote: crate::remote::Remote,
+    /// 녹음하고 있는 파일과, 시작할 때 열려 있던 편집
+    pub taking: Mutex<Option<(PathBuf, String)>>,
     /// 바뀐 것을 알린다: ("state" | "seek" | "ai" | …, 내용)
     pub emit: Box<dyn Fn(&str, Value) + Send + Sync>,
 }
@@ -97,7 +99,7 @@ impl Core {
         let remote = crate::remote::Remote::load(&data);
         Core { engine, hist: Default::default(), files: Default::default(), strips: Default::default(), drawing: Default::default(), thumbs: Default::default(), probes: Default::default(),
             board: Default::default(), jobs: Default::default(), asks: Default::default(), before_ai: Default::default(), export: Default::default(), ai: Mutex::new(ai), seen: Default::default(), at: Mutex::new((0.0, Value::Null)), busy: Default::default(),
-            files_of: Default::default(), prefs: Mutex::new(prefs), door, talk: Default::default(), remote, data, emit }
+            files_of: Default::default(), prefs: Mutex::new(prefs), door, talk: Default::default(), remote, taking: Default::default(), data, emit }
     }
     pub fn busy(&self, what: &str) -> Res<Busy<'_>> {
         let mut b = lock(&self.busy);
@@ -166,6 +168,17 @@ impl Core {
         if done { self.talk.also(); self.changed(); }
         Ok(done)
     }
+    /// 편집에서 셈해 낸 것을 적어 넣는다. 사람이 바꾼 것이 아니라서 되돌리기 단계는 만들지 않는다. 그 사이에 다른 편집을 열었으면 하지 않는다.
+    pub fn amend(&self, was: &Project, f: impl FnOnce(&mut Project)) {
+        let mut h = lock(&self.hist);
+        let Some(p) = h.project.as_mut().filter(|p| p.screen_path == was.screen_path) else { return };
+        f(p);
+        let _ = self.hold(p);
+        drop(h);
+        self.changed();
+    }
+    /// 읽어 둔 소리 크기(트랙마다)
+    pub fn loud(&self, path: &str) -> Option<Vec<Vec<f32>>> { lock(&self.files).db.get(path).cloned() }
     /// 오래 걸린 일을 마치고 바꿀 때. 그 사이에 다른 영상을 열었거나 순서를 바꿨으면 그만둔다.
     pub fn edit_same(&self, was: &Project, f: impl FnOnce(&mut Project)) -> Res<bool> {
         if self.project().is_none_or(|p| p.screen_path != was.screen_path || p.track() != was.track()) { return Err("그 사이에 영상이 바뀌어서 적용하지 않았습니다".into()); }
@@ -468,11 +481,11 @@ impl Core {
             let size = self.canvas(&p);
             o["canvas"] = json!([size.0, size.1]);
             o["clips"] = json!(p.track().iter().zip(p.clip_starts()).enumerate().map(|(i, (c, a))| json!({ "index": i, "id": c.id, "path": c.path, "name": if blank_color(&c.path).is_some() { "빈 화면".into() } else { file_name(&c.path) },
-                "blank": blank_color(&c.path), "face": c.face, "start": a, "end": a + c.length(), "fileStart": c.start, "fileEnd": c.end, "fileLength": self.known(&c.path).map_or(c.end, |x| x.duration.max(c.end)), "volume": c.volume.unwrap_or(1.0), "faceOffset": p.face_offset(c) })).collect::<Vec<_>>());
+                "blank": blank_color(&c.path), "face": c.face, "start": a, "end": a + c.length(), "fileStart": c.start, "fileEnd": c.end, "fileLength": self.known(&c.path).map_or(c.end, |x| x.duration.max(c.end)), "volume": c.volume.unwrap_or(1.0), "voice": c.voice, "voiceOff": crate::voices::off(&p, c.voice.as_ref(), self.known(&c.path).ok().map(|x| x.audio)), "faceOffset": p.face_offset(c) })).collect::<Vec<_>>());
             o["syncOffset"] = json!(p.sync_offset());
             o["playhead"] = json!(lock(&self.at).0);
             let mut v = json!(p);
-            v.as_object_mut().unwrap().remove("words");
+            for k in ["words", "speech"] { v.as_object_mut().unwrap().remove(k); }
             // 대본에서 지운 말은 자막 목록에도 안 보인다(영상에 나오는 그대로). 통째로 지워진 자막은 글을 두고 표시만 한다.
             for q in v["proposals"].as_array_mut().into_iter().flatten().filter(|q| q["kind"] == "caption") {
                 match said.iter().find(|x| q["id"] == x.id.as_str()) { Some(x) => q["text"] = json!(x.text), None => q["gone"] = json!(true) }

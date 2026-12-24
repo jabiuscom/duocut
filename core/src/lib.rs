@@ -6,6 +6,7 @@ pub mod history;
 pub mod model;
 pub mod sound;
 pub mod transcript;
+pub mod voice;
 
 pub use history::History;
 pub use model::*;

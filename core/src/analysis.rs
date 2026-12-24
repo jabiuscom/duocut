@@ -260,7 +260,7 @@ mod tests {
     #[test]
     fn 말소리_트랙을_바꿔_읽는다() {
         let mut p = Project::new("둘", None, 0.0, 0.0);
-        let clip = |path: &str| Clip { id: path.into(), path: path.into(), face: None, start: 0.0, end: 0.3, offset: None, volume: None };
+        let clip = |path: &str| Clip { id: path.into(), path: path.into(), face: None, start: 0.0, end: 0.3, offset: None, volume: None, voice: None };
         p.clips = Some(vec![clip("둘"), clip("하나"), clip("없음")]);
         p.duration = 0.9;
         let files = Files { db: [("둘".to_string(), vec![vec![-1.0; 20], vec![-2.0; 20]]), ("하나".into(), vec![vec![-3.0; 20]]), ("없음".into(), vec![])].into(), ..Default::default() };

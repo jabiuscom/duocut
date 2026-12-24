@@ -60,7 +60,7 @@ fn red(path: &str) -> (usize, usize) {
     assert_eq!(r.len(), b - a + 1, "{path}: 사이에 빠진 장면이 있다");
     (a, b)
 }
-fn clip(path: &str, start: f64, end: f64) -> Clip { Clip { id: format!("{start}-{end}"), path: path.into(), face: None, start, end, offset: None, volume: None } }
+fn clip(path: &str, start: f64, end: f64) -> Clip { Clip { id: format!("{start}-{end}"), path: path.into(), face: None, start, end, offset: None, volume: None, voice: None } }
 fn joined(clips: Vec<Clip>) -> Project { let mut p = Project::new(&clips[0].path, None, clips.iter().map(|c| c.end - c.start).sum(), 0.0); p.clips = Some(clips); p }
 fn over(path: &str, start: f64, end: f64) -> Proposal { Proposal { path: Some(path.into()), place: Some(Place::Center), scale: Some(0.8), ..Proposal::manual(Kind::Image, start, end) } }
 
@@ -514,4 +514,53 @@ fn 화면보다_큰_그림도_옮긴_자리에_놓인다() {
     // 작은 그림은 지금처럼 화면을 벗어나지 않는다.
     let i = see(&dot, 0.2, Some(0.0), Some(1.0));
     assert!(red(i.at(3, 356)) && red(i.at(68, 292)) && !red(i.at(76, 356)) && !red(i.at(3, 284)));
+}
+
+/// 다듬은 목소리와 말할 때 줄어드는 음악이 맥 엔진과 공통 엔진에서 똑같이 나온다.
+#[test]
+fn 목소리와_음악_줄이기가_두_엔진에서_같다() {
+    use duocut_core::{voice, Voiced};
+    let Some(room) = Room::new("voiced") else { return };
+    let ff = Ff::find().unwrap();
+    let dir = std::path::PathBuf::from(&room.dir);
+    let at = |n: &str| room.path(n);
+    let e = Native;
+    let tone = |n: &str, hz: f64, amp: f64| { let mut w = voice::Wav::new(&dir.join(n), 1, voice::RATE * 8).unwrap(); for i in 0..voice::RATE * 8 { w.put(((i as f64 * hz * std::f64::consts::TAU / 48000.0).sin() * amp) as f32).unwrap(); } w.done().unwrap(); };
+    tone("mic.wav", 440.0, 0.2); tone("new.wav", 880.0, 0.2); tone("music.wav", 200.0, 0.4);
+    // 440Hz가 말소리로 든 영상
+    let mut p = Project::new("project-a", None, 8.0, 0.0);
+    p.canvas = Some(vec![128, 72]);
+    p.clips = Some(vec![Clip { id: "a".into(), path: room.blank("#336699"), face: None, start: 0.0, end: 8.0, offset: None, volume: None, voice: None }]);
+    let mut q = Proposal::manual(Kind::Sound, 0.0, 8.0); q.path = Some(at("mic.wav")); p.proposals.push(q);
+    e.export(&p, &at("film.mp4"), &|_| {}).unwrap();
+    // 그 영상의 목소리를 880Hz로 바꾸고, 2~4초에 말한 것으로 하고, 200Hz 음악을 깐다. 앞 1초는 잘라 낸다.
+    let mut p = Project::new("project-b", None, 8.0, 0.0);
+    p.canvas = Some(vec![128, 72]);
+    p.clips = Some(vec![Clip { id: "a".into(), path: at("film.mp4"), face: None, start: 0.0, end: 8.0, offset: None, volume: None, voice: Some(Voiced { path: at("new.wav"), even: true, ..Default::default() }) }]);
+    p.proposals = vec![Proposal::manual(Kind::Cut, 0.0, 1.0)];
+    p.speech = Some([(at("film.mp4"), vec![(3.0, 4.0)])].into());
+    (p.settings.music_path, p.settings.music_volume, p.settings.music_duck) = (Some(at("music.wav")), 0.5, true);
+    let hear = |f: &str| -> Vec<f32> { let ch = e.pcm(f, 0, &at("x.raw")).unwrap(); std::fs::read(dir.join("x.raw")).unwrap().chunks_exact(4 * ch).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect() };
+    let has = |x: &[f32], hz: f64, t: f64| { let x = &x[(t * 48000.0) as usize..][..9600]; let (mut a, mut b) = (0.0, 0.0); for (i, v) in x.iter().enumerate() { let w = std::f64::consts::TAU * hz * i as f64 / 48000.0; a += *v as f64 * w.cos(); b += *v as f64 * w.sin(); } 2.0 * (a * a + b * b).sqrt() / x.len() as f64 };
+    e.export(&p, &at("mac.mp4"), &|_| {}).unwrap();
+    let mac = hear(&at("mac.mp4"));
+    let media: std::sync::Arc<dyn duocut_engine::soft::media::Media> = std::sync::Arc::new(ff);
+    let plan = duocut_engine::soft::plan::Plan::new(&p, &*media, None).unwrap();
+    let soft: Vec<f32> = duocut_engine::soft::mix::Mixer::new(media, &plan).read(0, 48000 * 7).chunks_exact(2).map(|f| f[0]).collect();
+    for (name, x) in [("맥", &mac), ("공통", &soft)] {
+        assert!((has(x, 880.0, 0.3) - 0.2).abs() < 0.03 && has(x, 440.0, 0.3) < 0.01, "{name}: 새 목소리가 나온다 {} {}", has(x, 880.0, 0.3), has(x, 440.0, 0.3));
+        assert!((has(x, 200.0, 0.3) - 0.2).abs() < 0.02 && (has(x, 200.0, 2.4) - 0.06).abs() < 0.01 && (has(x, 200.0, 4.5) - 0.2).abs() < 0.02, "{name}: 말하는 동안만 음악이 준다 {} {} {}", has(x, 200.0, 0.3), has(x, 200.0, 2.4), has(x, 200.0, 4.5));
+        assert!((has(x, 200.0, 5.9) - 0.1).abs() < 0.03, "{name}: 끝에서 줄어든다 {}", has(x, 200.0, 5.9));
+    }
+    // 만들어 둔 목소리 파일이 없어지면 원래 소리가 난다.
+    std::fs::remove_file(dir.join("new.wav")).unwrap();
+    e.export(&p, &at("lost.mp4"), &|_| {}).unwrap();
+    assert!((has(&hear(&at("lost.mp4")), 440.0, 0.3) - 0.2).abs() < 0.03);
+    // 소리 꺼내기: 길이와 높이가 그대로다. 두 엔진이 같은 값을 준다.
+    let a = hear(&at("film.mp4"));
+    let ch = duocut_engine::soft::run::pcm(&duocut_engine::soft::ff::Ff::find().unwrap(), &at("film.mp4"), 0, &at("y.raw")).unwrap();
+    let b: Vec<f32> = std::fs::read(dir.join("y.raw")).unwrap().chunks_exact(4 * ch).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+    for x in [&a, &b] { assert!((x.len() as f64 / 48000.0 - 8.0).abs() < 0.1 && (has(x, 440.0, 4.0) - 0.2).abs() < 0.02, "{} {}", x.len(), has(x, 440.0, 4.0)); }
+    assert_eq!(e.recording(), None);
+    assert!(e.record_stop().is_err());
 }

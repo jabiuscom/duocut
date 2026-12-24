@@ -26,6 +26,12 @@ extern "C" fn hook(ctx: *mut c_void, v: f64) {
     f(v)
 }
 
+/// 맥 엔진에 줄 편집. 음악을 줄이는 곡선은 여기서 셈해 함께 준다. 같은 셈을 Swift로 한 번 더 짜지 않으려는 것이다.
+fn full(p: &Project) -> Value {
+    let (mut v, duck) = (json!(p), p.duck_curve());
+    if !duck.is_empty() { v["duck"] = json!(duck); }
+    v
+}
 /// 맥 엔진에 일을 시키고 답을 기다린다.
 pub fn call(op: &str, args: Value, progress: Option<Progress>) -> Res<Value> {
     let (op, args) = (CString::new(op).unwrap(), CString::new(args.to_string()).map_err(|e| e.to_string())?);
@@ -53,9 +59,13 @@ impl Engine for MacEngine {
     }
     fn voice(&self, p: &Project, path: &str) -> Res<()> { call("voice", json!({ "project": p, "path": path }), None).map(|_| ()) }
     fn snapshot(&self, p: &Project, time: f64, height: Option<f64>, path: &str) -> Res<()> {
-        call("snapshot", json!({ "project": p, "time": time, "height": height, "path": path }), None).map(|_| ())
+        call("snapshot", json!({ "project": full(p), "time": time, "height": height, "path": path }), None).map(|_| ())
     }
-    fn export(&self, p: &Project, path: &str, progress: Progress) -> Res<()> { call("export", json!({ "project": p, "path": path }), Some(progress)).map(|_| ()) }
+    fn export(&self, p: &Project, path: &str, progress: Progress) -> Res<()> { call("export", json!({ "project": full(p), "path": path }), Some(progress)).map(|_| ()) }
+    fn pcm(&self, path: &str, track: usize, to: &str) -> Res<usize> { get("pcm", json!({ "path": path, "track": track, "to": to }), None) }
+    fn record(&self, path: &str) -> Res<()> { call("record", json!({ "path": path }), None).map(|_| ()) }
+    fn recording(&self) -> Option<(f64, f64)> { get("recording", json!({}), None).ok()? }
+    fn record_stop(&self) -> Res<f64> { get("recordStop", json!({}), None) }
     fn shrink(&self, path: &str, to: &str, bytes: u64, progress: Progress) -> Res<()> {
         soft::small::shrink(&self.probe(path)?, path, to, bytes, 64_000.0, progress, &|part, r, f| {
             let _ = std::fs::remove_file(part);   // 맥은 있는 파일에 덮어쓰지 않는다
@@ -91,7 +101,7 @@ pub struct MacStage;
 impl Stage for MacStage {
     fn place(&self, parent: *mut c_void, x: f64, y: f64, w: f64, h: f64) { unsafe { duo_stage_place(parent, x, y, w, h) } }
     fn load(&self, p: Option<&Project>, at: f64) {
-        let j = p.and_then(|p| serde_json::to_string(p).ok()).unwrap_or("{}".into());
+        let j = p.map_or("{}".into(), |p| full(p).to_string());
         if let Ok(j) = CString::new(j) { unsafe { duo_stage_load(j.as_ptr(), at) } }
     }
     fn mark(&self, m: Option<&Mark>) {

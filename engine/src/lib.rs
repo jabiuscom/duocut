@@ -46,7 +46,7 @@ impl Probe {
 /// 오래 걸리는 일들. 화면 줄기(main)가 아닌 곳에서 부른다.
 pub trait Engine: Send + Sync {
     fn name(&self) -> &'static str;
-    /// 이 운영체제에서 아직 못 하는 것. "matte" = 얼굴 배경 지우기. 화면이 보고 그 단추를 감춘다.
+    /// 이 운영체제에서 아직 못 하는 것. "matte" = 얼굴 배경 지우기, "record" = 마이크 녹음. 화면이 보고 그 단추를 감춘다.
     fn lacks(&self) -> &'static [&'static str] { &[] }
     /// 열 수 있는 그림 파일의 확장자(소문자).
     fn pictures(&self) -> &'static [&'static str] { soft::media::PICTURES }
@@ -62,6 +62,14 @@ pub trait Engine: Send + Sync {
     fn transcribe(&self, p: &Project, regions: &[(f64, f64)], language: &str, progress: Progress) -> Res<Vec<Heard>>;
     /// 타임라인 순서로 이은 말소리를 파일로 쓴다(16kHz, 한 채널, 16비트, 머리글 없음). 바깥 받아쓰기 서비스에 보낼 때 쓴다.
     fn voice(&self, _p: &Project, _path: &str) -> Res<()> { Err("이 컴퓨터에서는 말소리를 뽑아내지 못합니다".into()) }
+    /// 소리 트랙 하나를 머리글 없는 48kHz f32(채널이 번갈아)로 쓰고 채널 수(1이나 2)를 준다. 목소리를 다듬거나 소리만 꺼낼 때 쓴다.
+    fn pcm(&self, path: &str, track: usize, to: &str) -> Res<usize>;
+    /// 마이크로 녹음을 시작한다. 처음에는 운영체제가 허락을 묻는다. path는 wav.
+    fn record(&self, _path: &str) -> Res<()> { Err("이 컴퓨터에서는 아직 앱에서 바로 녹음하지 못합니다".into()) }
+    /// 녹음한 시간(초)과 지금 소리 크기(0~1). 녹음하고 있지 않으면 None.
+    fn recording(&self) -> Option<(f64, f64)> { None }
+    /// 녹음을 마치고 길이(초)를 준다.
+    fn record_stop(&self) -> Res<f64> { Err("녹음하고 있지 않습니다".into()) }
     fn snapshot(&self, p: &Project, time: f64, height: Option<f64>, path: &str) -> Res<()>;
     fn export(&self, p: &Project, path: &str, progress: Progress) -> Res<()>;
     /// 다 만든 mp4를 bytes보다 작은 사본으로 만든다(메신저로 보낼 때). 화면을 줄이고 화질을 낮춘다.

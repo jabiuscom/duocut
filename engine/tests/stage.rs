@@ -16,7 +16,7 @@ fn until(ok: impl Fn() -> bool) { for _ in 0..500 { if ok() { break; } pump(0.02
 /// 다시 만드는 데는 0.05초쯤 걸리고, 앱은 영상을 끼워 넣자마자 그 자리로 옮긴다. 예전에는 그 옮김이 사라져서 옛 자리에 서 있었다.
 fn 새로_만드는_동안_옮긴_자리로_간다(files: &[String; 2]) {
     let one = Project::new(&files[0], None, 20.0, 0.0);
-    let clip = |path: &str, end: f64| Clip { id: path.into(), path: path.into(), face: None, start: 0.0, end, offset: None, volume: None };
+    let clip = |path: &str, end: f64| Clip { id: path.into(), path: path.into(), face: None, start: 0.0, end, offset: None, volume: None, voice: None };
     let mut two = one.clone();
     (two.duration, two.clips) = (24.0, Some(vec![clip(&files[0], 20.0), clip(&files[1], 4.0)]));
     let at = |t: f64| (NativeStage.state().time - t).abs() < 0.05;

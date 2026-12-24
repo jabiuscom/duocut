@@ -113,7 +113,7 @@ function tell() {
   const what = Object.keys(o).length ? o : null, s = JSON.stringify(what);
   if (s !== told) { told = s; invoke('picked', { what }); }
 }
-function setMark(a, b) { mark = [a, b]; tell(); drawTools(); tl(); drawLayouts(); }
+function setMark(a, b) { mark = [a, b]; tell(); drawTools(); tl(); drawLayouts(); if (tab === 'post' && st.open) drawLeft(); }
 
 // sought: 상태를 읽는 사이에 다른 곳(AI, 메신저)이 옮긴 재생 위치
 let reading = null, again = false, lastPath = null, sought = null;

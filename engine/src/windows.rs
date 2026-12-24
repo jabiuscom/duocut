@@ -541,7 +541,7 @@ fn sink(path: &str, size: (usize, usize), rate: Option<(u32, u32)>, hard: bool) 
 pub struct WinEngine;
 impl Engine for WinEngine {
     fn name(&self) -> &'static str { "윈도우 (Media Foundation · CPU 합성)" }
-    fn lacks(&self) -> &'static [&'static str] { &["matte", "clear"] }
+    fn lacks(&self) -> &'static [&'static str] { &["matte", "clear", "record"] }
     fn home(&self, dir: &str) { *HOME.lock().unwrap_or_else(|e| e.into_inner()) = Some(dir.into()); }
     fn probe(&self, path: &str) -> Res<Probe> { run::probe(&Mf, path) }
     fn envelopes(&self, path: &str) -> Res<Vec<Vec<f32>>> { run::envelopes(&Mf, path) }
@@ -551,6 +551,7 @@ impl Engine for WinEngine {
         Err("윈도우에는 녹화 파일을 받아쓰는 기능이 들어 있지 않습니다. 설정의 AI에서 \"말소리를 글자로\"를 ElevenLabs로 골라 주세요.".into())
     }
     fn voice(&self, p: &Project, path: &str) -> Res<()> { run::voice(&Mf, p, path) }
+    fn pcm(&self, path: &str, track: usize, to: &str) -> Res<usize> { run::pcm(&Mf, path, track, to) }
     fn snapshot(&self, p: &Project, time: f64, height: Option<f64>, path: &str) -> Res<()> { run::snapshot(media(), p, time, height, path) }
     fn export(&self, p: &Project, path: &str, progress: Progress) -> Res<()> { encode(path, |hard| run::export(media(), p, |size| sink(path, size, None, hard), progress)) }
     fn shrink(&self, path: &str, to: &str, bytes: u64, progress: Progress) -> Res<()> {

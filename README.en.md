@@ -22,6 +22,8 @@ DuoCut edits a screen recording and a face recording together. No subscription, 
 - **Tell it what to do.** Type "take out the parts where I stumble" and AI makes the edit. Use the Claude Code or Codex you installed and signed in to yourself, your own API key, or a model on your own computer. Usage is billed under your own agreement with that provider, not by DuoCut, and you can edit without AI too.
 - **Delete the text, cut the video.** Remove a word from the transcript and that moment is gone from the video. Syncing the two recordings and cutting the silences are automatic.
 - **Make what you don't have.** The app makes sound effects and music for free, and motion graphics on your own computer. Images, video and speech cost whatever your AI provider charges.
+- **Fix and change the voice.** Noise reduction, clarity, loudness levelling and ten voice effects run on your own computer for free. Record a voice-over (macOS), have captions read aloud, and lower the music while you speak.
+- **Get ready to post.** Checks the video against the published limits of YouTube, Shorts, Reels and TikTok, keeps your title and description, and makes chapters, an SRT file, a cover and a vertical copy. You do the uploading yourself.
 - **Let your AI tools drive it.** There is an MCP server inside. Turn it on in the settings, and tools like Claude Code can edit in DuoCut directly.
 
 I take code, too: a one-letter typo fix is fine, and English is welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). [한국어](README.md) is the main language of this project.
@@ -29,7 +31,7 @@ I take code, too: a one-letter typo fix is fine, and English is welcome. See [CO
 | | Now |
 |---|---|
 | macOS | Works. Needs an Apple silicon Mac. Built and used on macOS 27.3; on macOS 15 it is started and tested automatically. It is set to open on macOS 13 and later, but 13 and 14 have not been tried yet |
-| Windows | A trial version. GitHub's Windows machines start it, edit and export with it on every change, but **nobody has tried it on their own PC yet**. Reports are very welcome |
+| Windows | A trial version. The file on offer is still 0.2.0, so it has no voice or posting tab yet. That version was started, used to edit and used to export on GitHub's Windows machines, but **nobody has tried it on their own PC yet**. Reports are very welcome |
 
 ## What it does
 

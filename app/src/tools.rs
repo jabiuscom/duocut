@@ -1,8 +1,8 @@
 //! 편집 도구 모음. 화면의 단추, MCP로 붙은 바깥 AI, 앱 안의 AI가 모두 같은 도구를 쓴다.
-use crate::{asks::{self, Keep, Who}, clips, connect, make, projects, state::*, talk, tell};
+use crate::{asks::{self, Keep, Who}, clips, connect, make, projects, social, state::*, talk, tell, voices};
 use base64::Engine as _;
 use duocut_ai::{ToolDef, ToolOut, Tools};
-use duocut_core::{analysis, model::{ACCENTS, CUTS, LOOKS}, captions::Heard, transcript::Picked, Effect, Kind, Layout, Place, Project, Proposal, Settings, Shape, Status};
+use duocut_core::{analysis, voice, model::{ACCENTS, CUTS, LOOKS}, captions::Heard, transcript::Picked, Effect, Kind, Layout, Place, Project, Proposal, Settings, Shape, Status};
 use duocut_engine::Engine;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Map, Value};
@@ -11,7 +11,7 @@ use std::{future::Future, path::Path, pin::Pin, sync::Arc, time::Instant};
 /// 앱이 시작한 Claude Code가 바깥 도구를 쓰기 전에 부르는 문
 pub const GATE: &str = "approve_tool";
 /// 바꾼 뒤의 상태를 덧붙이지 않는 도구들.
-pub const READS: [&str; 9] = ["get_state", "list_recordings", "list_projects", "list_assets", "get_transcript", "snapshot", "wait_job", GATE, "play"];
+pub const READS: [&str; 11] = ["get_state", "check_post", "get_chapters", "list_recordings", "list_projects", "list_assets", "get_transcript", "snapshot", "wait_job", GATE, "play"];
 
 pub fn list() -> Vec<ToolDef> {
     let t = |name: &str, description: &str, props: Value, required: &[&str]| ToolDef { name: name.into(), description: description.into(), schema: json!({ "type": "object", "properties": props, "required": required }) };
@@ -24,6 +24,7 @@ pub fn list() -> Vec<ToolDef> {
     let (int, bool) = (json!({ "type": "integer" }), json!({ "type": "boolean" }));
     let put = json!({ "type": "string", "enum": ["layer", "clip", "none"], "description": "layer=타임라인 위에 얹기(기본), clip=본 영상으로 이어 붙이기(그림은 seconds초짜리 장면이 된다), none=보관함에만. clip은 다 된 차례로 맨 뒤에 붙으니, 장면을 여럿 만들 때는 wait_job으로 앞의 것이 끝난 것을 본 다음에 다음 것을 시작한다" });
     let color = json!({ "type": "string", "description": "#RRGGBB" });
+    let site = json!({ "type": "string", "enum": social::PLACES.iter().map(|p| p.id).collect::<Vec<_>>() });
     let ranges = json!({ "type": "array", "description": "[[처음 번호, 끝 번호], …] 끝 번호도 포함. 한 단어면 [5,5]", "items": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 } });
     vec![
         t("get_state", "지금 열린 편집의 상태(길이, 설정, 영상들, 제안과 레이어, 재생 위치, 내보내기 진행)를 본다. project.proposals는 시간 차례이고, status가 없으면 적용된 것, origin이 없으면 직접 넣은 것이다. segments는 결과에 남는 구간 [시작, 끝, 결과 영상에서의 시작]. 긴 편집은 앞부분만 나오고 more에 남은 수가 적힌다. start, end(초)를 주면 그 사이만, kind를 주면 그 종류만 본다.",
@@ -46,7 +47,7 @@ pub fn list() -> Vec<ToolDef> {
         t("update_settings", "설정을 바꾼다. get_state의 project.settings에 있는 이름을 그대로 쓴다. 무음 관련 값(silenceMin, silencePad)을 바꾼 뒤에는 auto_improve를 다시 해야 반영된다.",
             json!({ "removeBackground": { "type": "boolean" }, "defaultLayout": layout, "pipScale": num, "pipX": num, "pipY": num, "faceFlip": { "type": "boolean" }, "silenceMin": num, "silencePad": num, "keepActiveSilence": { "type": "boolean" },
                 "pipLeft": bool, "silenceThresholdDB": { "type": "number", "description": "0이면 자동" }, "cutStyle": { "type": "string", "enum": CUTS }, "introPath": { "type": "string", "description": "앞에 붙일 영상. 빈 글자면 뺀다" }, "outroPath": { "type": "string", "description": "뒤에 붙일 영상. 빈 글자면 뺀다" },
-                "captionSize": num, "captionPlace": place, "captionStyle": style, "captionAccent": { "type": "string", "enum": ACCENTS, "description": "강조 색" }, "micVolume": num, "systemVolume": num, "swapAudio": { "type": "boolean", "description": "화면 녹화의 소리 트랙 순서가 반대일 때(1번이 컴퓨터 소리, 2번이 마이크) true" }, "musicVolume": num, "layoutTransition": num }), &[]),
+                "captionSize": num, "captionPlace": place, "captionStyle": style, "captionAccent": { "type": "string", "enum": ACCENTS, "description": "강조 색" }, "micVolume": num, "systemVolume": num, "swapAudio": { "type": "boolean", "description": "화면 녹화의 소리 트랙 순서가 반대일 때(1번이 컴퓨터 소리, 2번이 마이크) true" }, "musicVolume": num, "musicDuck": { "type": "boolean", "description": "말하는 동안 배경 음악을 줄인다" }, "layoutTransition": num }), &[]),
         t("list_projects", "저장된 프로젝트 목록을 새것부터 본다. find를 주면 이름에 그 글자가 든 것만.", json!({ "find": s }), &[]),
         t("open_project", "저장된 프로젝트를 연다. list_projects의 id를 쓴다.", json!({ "id": s }), &["id"]),
         t("new_project", "빈 프로젝트를 만들어 연다. 녹화 없이 처음부터 만들 때 쓴다. 놓는 만큼 길이가 저절로 늘어난다.", json!({ "name": s, "shape": shape, "background": color }), &[]),
@@ -78,6 +79,15 @@ pub fn list() -> Vec<ToolDef> {
         t("generate_voice", "글을 읽어 음성을 만든다. provider system=무료(이 컴퓨터 목소리. 맥의 목소리는 개인적으로만 쓸 수 있고 공개하는 영상에는 못 쓴다), gemini와 elevenlabs=유료(공개하는 영상용. speed는 gemini에서 듣지 않는다). 생략하면 설정에서 고른 것.", json!({ "text": s, "at": num, "provider": { "type": "string", "enum": ["system", "gemini", "elevenlabs"] }, "engine": s, "voice": s, "speed": num, "volume": num, "put": put }), &["text"]),
         t("generate_sound_effect", "효과음을 넣는다. system(무료)은 whoosh, pop, click, ding, success, error, boom, riser, typing 가운데. elevenlabs(유료)는 설명으로.", json!({ "sound": s, "at": num, "provider": { "type": "string", "enum": ["system", "elevenlabs"] }, "engine": s, "seconds": num, "volume": num, "put": put }), &["sound"]),
         t("generate_music", "배경 음악을 만들어 깐다. system(무료)은 calm, bright, lofi, tense 가운데. elevenlabs(유료)는 설명으로. 설명에 가수·작곡가 이름, 노래·앨범 제목, 가사를 넣지 않는다.", json!({ "mood": s, "seconds": num, "provider": { "type": "string", "enum": ["system", "elevenlabs"] }, "engine": s, "volume": num, "put": put }), &["mood"]),
+        t("voice_effect", "녹화나 소리 레이어의 목소리를 다듬거나 바꾼다(무료, 이 컴퓨터에서). denoise=잡음 줄이기, clear=또렷하게, even=크기를 고르게 맞추기, effect=목소리 효과(deep=낮게, high=높게, chipmunk=다람쥐, monster=괴물, robot=로봇, whisper=속삭임, phone=전화기, megaphone=확성기, echo=메아리, cave=동굴). 준 값이 그대로 전부가 된다. 아무것도 주지 않으면 원래 목소리로 돌아간다. id는 영상이나 소리 레이어(생략하면 모두). 다른 사람인 척 속이는 데 쓰지 않는다.", json!({ "id": s, "denoise": bool, "clear": bool, "even": bool, "effect": { "type": "string", "enum": voice::EFFECTS.map(|e| e.0) } }), &[]),
+        t("captions_to_voice", "자막을 이 컴퓨터의 목소리로 읽어 자막 자리마다 넣는다(무료). 맥의 목소리는 개인적으로만 쓸 수 있고 공개하는 영상에는 못 쓴다. mute면 원래 말소리를 끈다. 다시 부르면 전에 읽은 것을 바꾼다.", json!({ "voice": s, "speed": num, "mute": bool }), &[]),
+        t("extract_sound", "영상의 말소리를 소리 파일로 꺼내 보관함에 넣는다.", json!({ "id": s }), &["id"]),
+        t("check_post", "올리기 전에 그곳의 규칙(길이, 화면 모양, 글자 수, 해시태그)에 맞는지 본다. loudness면 마지막으로 내보낸 영상의 소리 크기도 잰다.", json!({ "place": site, "loudness": bool }), &["place"]),
+        t("set_post", "올릴 때 쓸 제목, 설명, 해시태그를 적어 둔다. 준 것만 바뀐다. 올리지는 않는다. 영상에 없는 내용을 지어내지 않는다. 릴스와 틱톡은 제목 칸이 없다.", json!({ "place": site, "title": s, "text": s, "tags": { "type": "string", "description": "#말 #말 처럼 띄어 적는다" } }), &["place"]),
+        t("get_chapters", "제목 레이어로 유튜브 설명에 넣을 챕터 글을 만든다.", json!({}), &[]),
+        t("export_captions", "자막을 자막 파일(SRT)로 저장한다. 완성 영상의 시간에 맞는다.", json!({}), &[]),
+        t("save_cover", "그 시간의 장면을 표지 그림(jpg)으로 저장한다.", json!({ "time": num }), &["time"]),
+        t("make_short", "구간만 남긴 세로(9:16) 사본을 만들어 연다. 원래 편집은 그대로 있다. 쇼츠는 3분까지.", json!({ "start": num, "end": num }), &["start", "end"]),
         t("wait_job", "만들기 작업이 끝날 때까지 기다린다(한 번에 45초까지). 아직 running이면 다시 부른다.", json!({ "id": s }), &["id"]),
         t(GATE, "바깥 도구를 쓰기 전에 사용자의 허락을 받는다. 직접 부르지 않는다.", json!({ "tool_name": s, "input": { "type": "object" }, "tool_use_id": s }), &["tool_name"]),
         t("undo", "마지막 변경을 되돌린다.", json!({}), &[]),
@@ -121,7 +131,7 @@ pub fn merge(st: &Settings, a: &Map<String, Value>) -> Res<Settings> {
         if k == "pipLeft" { v["pipX"] = Value::Null; v["pipY"] = Value::Null; }
         if k == "captionBox" { v["captionStyle"] = Value::Null; }
         if k == "silenceThresholdDB" && x.as_f64().unwrap_or(0.0) == 0.0 { v[k] = Value::Null; continue; }
-        let known = ["removeBackground", "defaultLayout", "pipScale", "pipX", "pipY", "pipLeft", "faceFlip", "silenceMin", "silencePad", "silenceThresholdDB", "keepActiveSilence", "captionSize", "captionPlace", "captionStyle", "captionAccent", "captionBox", "micVolume", "systemVolume", "swapAudio", "musicVolume", "layoutTransition", "cutStyle"];
+        let known = ["removeBackground", "defaultLayout", "pipScale", "pipX", "pipY", "pipLeft", "faceFlip", "silenceMin", "silencePad", "silenceThresholdDB", "keepActiveSilence", "captionSize", "captionPlace", "captionStyle", "captionAccent", "captionBox", "micVolume", "systemVolume", "swapAudio", "musicVolume", "musicDuck", "layoutTransition", "cutStyle"];
         if !known.contains(&k.as_str()) { return Err(format!("모르는 설정입니다: {k}")); }
         let r = match k.as_str() { "pipScale" => (0.1, 0.9), "pipX" | "pipY" | "musicVolume" => (0.0, 1.0), "silenceMin" => (0.3, 10.0), "silencePad" => (0.0, 1.0), "captionSize" => (0.5, 2.5), "micVolume" | "systemVolume" => (0.0, 2.0), "layoutTransition" => (0.0, 1.5), _ => (-100.0, 0.0) };
         v[k] = match x.as_f64() { Some(n) => json!(n.clamp(r.0, r.1)), None => x.clone() };
@@ -165,6 +175,11 @@ fn outside(c: &Core, who: Who, p: &Project, regions: &[(f64, f64)], lang: &str, 
 }
 
 pub fn run(c: &Arc<Core>, who: Who, name: &str, a: &Value) -> Res<String> {
+    let r = act(c, who, name, a)?;
+    if !READS.contains(&name) { voices::listen(c); }   // 영상을 새로 넣었거나 '말할 때 음악 줄이기'를 켰으면 말하는 곳을 찾아 둔다
+    Ok(r)
+}
+fn act(c: &Arc<Core>, who: Who, name: &str, a: &Value) -> Res<String> {
     Ok(match name {
         "get_state" => tell::state(c, opt(a, "start")?.unwrap_or(f64::MIN), opt(a, "end")?.unwrap_or(f64::MAX), opt(a, "kind")?).to_string(),
         "list_recordings" => tell::rows(c.scan(), opt(a, "find")?),
@@ -257,8 +272,24 @@ pub fn run(c: &Arc<Core>, who: Who, name: &str, a: &Value) -> Res<String> {
                 std::thread::sleep(std::time::Duration::from_millis(300));
             }
         }
+        "voice_effect" => {
+            let on = |k: &str| opt::<bool>(a, k).map(|v| v.unwrap_or(false));
+            let how = voice::How { denoise: on("denoise")?, clear: on("clear")?, even: on("even")?, effect: opt::<String>(a, "effect")?.filter(|e| !e.is_empty()) };
+            let _b = c.busy("목소리 바꾸는 중…")?;
+            voices::apply(c, opt::<String>(a, "id")?.as_deref(), &how)?
+        }
+        "captions_to_voice" => { let _b = c.busy("자막 읽는 중…")?; voices::captions(c, &opt::<String>(a, "voice")?.unwrap_or_default(), opt(a, "speed")?.unwrap_or(1.0), opt(a, "mute")?.unwrap_or(false))? }
+        "extract_sound" => { let _b = c.busy("소리 꺼내는 중…")?; voices::extract(c, &get::<String>(a, "id")?)? }
+        "check_post" => social::check(c, &get::<String>(a, "place")?, opt(a, "loudness")?.unwrap_or(false))?.to_string(),
+        "set_post" => { social::write(c, &get::<String>(a, "place")?, opt(a, "title")?, opt(a, "text")?, opt(a, "tags")?)?; "올릴 글을 적어 두었습니다".into() }
+        "get_chapters" => social::chapter_text(c, &c.need()?)?,
+        "export_captions" => format!("자막 파일을 저장했습니다: {}", social::save_srt(c)?),
+        "save_cover" => format!("표지 그림을 저장했습니다: {}", social::cover(c, get(a, "time")?)?),
+        "make_short" => { let (s, e) = span(a, &c.need()?)?; let _b = c.busy("쇼츠 만드는 중…")?; social::short(c, s, e)? }
         GATE => connect::approve(c, who, a),
         // 여기부터는 화면에서만 쓴다(AI 도구 목록에는 없다).
+        "record" => { voices::record(c)?; String::new() }
+        "record_stop" => voices::stop(c, opt(a, "at")?, opt(a, "keep")?.unwrap_or(true))?,
         "make" => { let id = make::start(c, who, serde_json::from_value(a.clone()).map_err(|e| format!("만들기 값이 올바르지 않습니다: {e}"))?)?; json!({ "id": id }).to_string() }
         "start_videos" => { let _b = c.busy("영상 여는 중…")?; projects::from_videos(c, &get::<Vec<String>>(a, "paths")?)?; "영상으로 새 프로젝트를 만들었습니다".into() }
         "close_project" => { c.close(opt(a, "discard")?.unwrap_or(false))?; String::new() }
@@ -407,7 +438,7 @@ pub fn run(c: &Arc<Core>, who: Who, name: &str, a: &Value) -> Res<String> {
         }
         "update_settings" => {
             let st = merge(&c.need()?.settings, a.as_object().ok_or("설정 값이 없습니다")?)?;
-            c.edit(|p| p.settings = st)?;
+            c.edit(|p| { if p.settings.swap_audio != st.swap_audio { p.speech = None; } p.settings = st })?;   // 말소리 트랙이 바뀌면 말하는 곳도 다시 찾는다
             "설정을 바꿨습니다".into()
         }
         "undo" => { c.undo(true)?; "되돌렸습니다".into() }

@@ -40,6 +40,8 @@ pub struct Tone {
     pub repeat: Option<f64>,
     /// 끝에서 이만큼(초) 동안 줄어든다
     pub fade: f64,
+    /// 음악을 줄이는 곡선: (결과 시간, 배율)의 꺾이는 점들. 비어 있으면 그대로
+    pub duck: Vec<(f64, f64)>,
 }
 
 /// 영상으로 된 레이어: (레이어, 파일 길이)
@@ -129,7 +131,7 @@ impl Plan {
             if i.width < 1.0 || i.duration <= 0.1 { return; }
             let seg = Segment { start: -100_000.0, end: -100_000.0 + i.duration, layout: Layout::ScreenOnly, out_start: *cursor, after_cut: false, before_cut: false, clip: 0, run: 0 };
             shots.push(Shot { out: *cursor, len: i.duration, path: path.clone(), at: 0.0, seg, previous: None, face: None, blank: None, plain: true });
-            if i.audio > 0 { tones.push(Tone { path: path.clone(), track: 0, out: *cursor, len: i.duration, at: 0.0, volume: 1.0, repeat: None, fade: 0.0 }); }
+            if i.audio > 0 { tones.push(Tone { path: path.clone(), track: 0, out: *cursor, len: i.duration, at: 0.0, volume: 1.0, repeat: None, fade: 0.0, duck: vec![] }); }
             *key += &format!("{path}|{cursor}\n");
             *cursor += i.duration;
         };
@@ -140,10 +142,14 @@ impl Plan {
             let (m, shift, off, len) = (info(&c.path)?, c.start - starts[s.clip], p.face_offset(c), s.end - s.start);
             let (s0, s1) = (s.start + shift, s.end + shift);
             key += &format!("{}|{s0}|{len}|{cursor}|{}|{off}\n", c.path, c.face.as_deref().unwrap_or(""));
+            // 다듬은 목소리가 있으면 말소리 트랙 대신 그것을 낸다. 읽지 못하면 원래 소리를 낸다.
+            let spoken = c.voice.as_ref().filter(|v| v.track == p.settings.voice_track(m.audio) && exists(&v.path)).filter(|v| info(&v.path).is_ok_and(|i| i.audio > 0));
+            if let Some(v) = spoken { key += &format!("voice {}\n", v.path); }
             for t in 0..m.audio {
                 // 말소리 트랙과 나머지(컴퓨터 소리)는 크기를 따로 정한다.
                 let base = if t == p.settings.voice_track(m.audio) { p.settings.mic_volume } else { p.settings.system_volume };
-                tones.push(Tone { path: c.path.clone(), track: t, out: cursor, len, at: s0, volume: base * c.volume.unwrap_or(1.0), repeat: None, fade: 0.0 });
+                let (path, track) = match spoken { Some(v) if v.track == t => (v.path.clone(), 0), _ => (c.path.clone(), t) };
+                tones.push(Tone { path, track, out: cursor, len, at: s0, volume: base * c.volume.unwrap_or(1.0), repeat: None, fade: 0.0, duck: vec![] });
             }
             let mut seg = s.clone();
             seg.out_start = cursor;
@@ -165,20 +171,22 @@ impl Plan {
         let mut sounds: Vec<&Proposal> = layers.iter().filter(|l| l.kind == Kind::Sound).collect();
         sounds.sort_by(|a, b| a.start.total_cmp(&b.start));
         for q in sounds {
-            let (Some(path), Some(seg)) = (&q.path, placed.iter().find(|s| s.end > q.start && s.start < q.end)) else { continue };
+            let (Some(path), Some(seg)) = (q.sound(), placed.iter().find(|s| s.end > q.start && s.start < q.end)) else { continue };
             let Ok(m) = info(path) else { continue };
             if m.audio == 0 { continue; }
             let at = seg.out_start + (q.start - seg.start).max(0.0);
             let len = m.duration.min(q.end - q.start).min(cursor - at);
             if len <= 0.02 { continue; }
-            tones.push(Tone { path: path.clone(), track: 0, out: at, len, at: 0.0, volume: q.volume.unwrap_or(1.0), repeat: None, fade: 0.0 });
+            tones.push(Tone { path: path.clone(), track: 0, out: at, len, at: 0.0, volume: q.volume.unwrap_or(1.0), repeat: None, fade: 0.0, duck: vec![] });
             key += &format!("{path}|{at}|{len}\n");
         }
         // 배경 음악: 작게 깔고, 영상보다 짧으면 되풀이하고, 끝 2초에서 줄인다.
         if let Some(mp) = p.settings.music_path.as_ref().filter(|m| exists(m)) {
             if let Ok(m) = info(mp) {
                 if m.audio > 0 && m.duration > 0.5 {
-                    tones.push(Tone { path: mp.clone(), track: 0, out: 0.0, len: cursor, at: 0.0, volume: p.settings.music_volume, repeat: Some(m.duration), fade: cursor.min(2.0) });
+                    let from = placed.first().map_or(0.0, |s| s.out_start);
+                    let duck = p.duck_curve().into_iter().map(|(t, k)| (t + from, k)).collect();
+                    tones.push(Tone { path: mp.clone(), track: 0, out: 0.0, len: cursor, at: 0.0, volume: p.settings.music_volume, repeat: Some(m.duration), fade: cursor.min(2.0), duck });
                     key += &format!("music {mp}\n");
                 }
             }
@@ -237,7 +245,7 @@ mod tests {
         assert!(b.previous.is_none() && b.seg.after_cut && a.seg.before_cut);
         // 소리: 조각마다 마이크와 컴퓨터 소리.
         assert_eq!(plan.tones.len(), 4);
-        assert_eq!(plan.tones[1], Tone { path: fake.path("s.mp4"), track: 1, out: 0.0, len: 7.0, at: 3.0, volume: 1.0, repeat: None, fade: 0.0 });
+        assert_eq!(plan.tones[1], Tone { path: fake.path("s.mp4"), track: 1, out: 0.0, len: 7.0, at: 3.0, volume: 1.0, repeat: None, fade: 0.0, duck: vec![] });
         // 시간 바꾸기.
         assert_eq!(plan.output(5.0), 2.0);
         assert_eq!(plan.output(11.0), 7.0);
@@ -288,8 +296,8 @@ mod tests {
             .file("outro.mp4", 1.5, (640, 360), 0).file("bgm.wav", 4.0, (0, 0), 1).file("ding.wav", 0.5, (0, 0), 1).file("over.mp4", 3.0, (320, 180), 1).file("pic.png", 0.0, (100, 100), 0);
         let mut p = Project::new(&fake.path("a.mp4"), None, 9.0, 0.0);
         p.clips = Some(vec![
-            Clip { id: "1".into(), path: fake.path("a.mp4"), face: None, start: 2.0, end: 6.0, offset: None, volume: Some(0.5) },
-            Clip { id: "2".into(), path: fake.path("b.mp4"), face: None, start: 1.0, end: 6.0, offset: None, volume: None },
+            Clip { id: "1".into(), path: fake.path("a.mp4"), face: None, start: 2.0, end: 6.0, offset: None, volume: Some(0.5), voice: None },
+            Clip { id: "2".into(), path: fake.path("b.mp4"), face: None, start: 1.0, end: 6.0, offset: None, volume: None, voice: None },
         ]);
         p.settings.intro_path = Some(fake.path("intro.mp4"));
         p.settings.outro_path = Some(fake.path("outro.mp4"));
@@ -335,7 +343,7 @@ mod tests {
         let blank = "/x/DuoCutRust/blank/빈 화면 14213D.mp4".to_string();
         let mut p = Project::new("project-1", None, 5.0, 0.0);
         assert_eq!(Plan::new(&p, &fake, None).unwrap_err(), "아직 넣은 것이 없습니다");
-        p.clips = Some(vec![Clip { id: "1".into(), path: blank.clone(), face: None, start: 0.0, end: 5.0, offset: None, volume: None }]);
+        p.clips = Some(vec![Clip { id: "1".into(), path: blank.clone(), face: None, start: 0.0, end: 5.0, offset: None, volume: None, voice: None }]);
         p.canvas = Some(vec![1080, 1920]);
         let plan = Plan::new(&p, &fake, Some(540.0)).unwrap();
         assert_eq!(plan.size, (540, 960), "세로 영상은 짧은 쪽을 기준으로 줄인다");
@@ -354,7 +362,7 @@ mod tests {
     #[test]
     fn 모양을_정하지_않으면_녹화의_크기를_따른다() {
         let fake = Fake::new().file("rec.mp4", 10.0, (640, 360), 1).file("tall.mp4", 10.0, (180, 320), 0).file("wide.mp4", 10.0, (1280, 720), 0);
-        let clip = |path: &str| Clip { id: path.into(), path: if path == "blank" { "/x/blank/빈 화면 14213D.mp4".into() } else { fake.path(path) }, face: None, start: 0.0, end: 5.0, offset: None, volume: None };
+        let clip = |path: &str| Clip { id: path.into(), path: if path == "blank" { "/x/blank/빈 화면 14213D.mp4".into() } else { fake.path(path) }, face: None, start: 0.0, end: 5.0, offset: None, volume: None, voice: None };
         let size = |screen: &str, clips: &[&str]| {
             let mut p = Project::new(screen, None, 10.0, 0.0);
             p.clips = Some(clips.iter().map(|c| clip(c)).collect());

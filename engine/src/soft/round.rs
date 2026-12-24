@@ -86,7 +86,7 @@ impl Room {
             } }
             i
         }).collect();
-        let (tone, mut turn) = (Tone { path: String::new(), track: 0, out: 0.0, len: secs, at: 0.0, volume: 1.0, repeat: None, fade: 0.0 }, shots.iter().cycle());
+        let (tone, mut turn) = (Tone { path: String::new(), track: 0, out: 0.0, len: secs, at: 0.0, volume: 1.0, repeat: None, fade: 0.0, duck: vec![] }, shots.iter().cycle());
         run::write((kit.open)(&out, (w, h), None).expect("mp4 열기"), secs, Mixer::with(Arc::new(Clock { secs }), vec![tone]), &|_| {}, |_| Ok(turn.next().unwrap().clone())).expect("mp4 쓰기");
         out
     }
