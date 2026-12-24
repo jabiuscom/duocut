@@ -11,12 +11,13 @@ private struct Hook: @unchecked Sendable {
     func callAsFunction(_ v: Double) { f?(ctx, v) }
 }
 private final class Slot: @unchecked Sendable { var value: Any = NSNull(); var error: String? }
-/// 멈춰 선 일을 알아챈다. 맥은 오류도 내지 않고 영영 기다릴 때가 있다: 파일의 없는 곳을 읽을 때(도중에 빈 파일), 드물게는 다른 앱들과 해독기를 함께 쓸 때(멀쩡한 두 시간짜리 시험 영상을 내보내다 몇 번 겪었다).
+/// 멈춰 선 일을 알아챈다. 맥은 오류도 내지 않고 영영 기다릴 때가 있다: 파일의 없는 곳을 읽을 때(도중에 빈 파일), 멀쩡한 영상을 내보낼 때(길수록 자주, Export의 설명).
 /// step초마다 불러 mark가 그대로인 시간만 센다. 시계가 아니라 부른 횟수로 세므로 컴퓨터가 잠들었던 시간은 들어가지 않는다.
 /// 그동안 앱이 계산을 하고 있었으면 멈춘 것이 아니라 오래 걸리는 것이기 쉬워(긴 녹화의 먼 곳까지 해독하기) 열에 하나로만 센다.
-private struct Idle {
+struct Idle {
     static let step = 0.3
-    let limit: Double
+    static let why = DuoError("내보내기가 도중에 멈춰 서서 그만두었습니다. 넣은 영상과 소리가 끝까지 재생되는지 확인해 주세요. 멀쩡하면 영상을 쓰는 다른 앱을 닫고 다시 내보내 주세요.")
+    var limit: Double
     private var last = -1.0, used = 0.0, still = 0.0
     init(_ limit: Double) { self.limit = limit }
     mutating func over(_ mark: Double) -> Bool {
@@ -154,41 +155,9 @@ private func run(_ op: String, _ data: Data, _ hook: Hook) async throws -> Any {
         // 창이 가려져 있어도 맥이 속도를 낮추지 않게 한다. (낮추면 두 배쯤 걸린다)
         let act = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "영상 내보내기")
         defer { ProcessInfo.processInfo.endActivity(act) }
-        let b = try await Builder.build(try project(), maxHeight: nil, highQuality: true), patience = o["patience"] as? Double ?? 60   // 시험에서만 줄인다
-        func once(_ to: URL) async throws -> (error: Error?, missed: Int, stuck: Double?) {   // stuck: 멈춰 선 자리(진행률)
-            guard let s = AVAssetExportSession(asset: b.composition, presetName: AVAssetExportPresetHighestQuality) else { throw DuoError("내보내기를 시작하지 못했습니다") }
-            s.videoComposition = b.video
-            s.audioMix = b.audioMix
-            s.outputURL = to
-            s.outputFileType = .mp4
-            let watch = Task { () -> Double? in
-                var idle = Idle(patience)
-                while !Task.isCancelled {
-                    hook(Double(s.progress))
-                    if idle.over(Double(s.progress) + Double((s.customVideoCompositor as? DuoCompositor)?.drawn ?? 0)) { let at = Double(s.progress); s.cancelExport(); return at }
-                    try? await Task.sleep(nanoseconds: UInt64(Idle.step * 1e9))
-                }
-                return nil
-            }
-            await s.export()
-            watch.cancel()
-            let at = await watch.value, stuck = s.status == .completed ? nil : at   // 끝난 뒤에 진행률을 부르지 않게 기다린다
-            let why = stuck != nil ? DuoError("내보내기가 도중에 멈춰 서서 그만두었습니다. 넣은 영상과 소리가 끝까지 재생되는지 확인해 주세요. 멀쩡하면 영상을 쓰는 다른 앱을 닫고 다시 내보내 주세요.") : s.error ?? DuoError("내보내지 못했습니다")
-            return (s.status == .completed ? nil : why, (s.customVideoCompositor as? DuoCompositor)?.missed ?? 0, stuck)
-        }
-        let to = try url("path")
-        var r = try await once(to)
-        // 맥의 영상 해독기가 도중에 죽었다 살아났거나 멈춰 섰으면 처음부터 한 번 더 한다. 상한 파일이라면 두 번째도 같은 자리에서 그치므로 거기서 멈춘다.
-        // 멈춰 선 자리가 달라졌으면 파일이 아니라 해독기 탓이므로 다섯 번까지 해 본다. 긴 영상일수록 한 번에 끝까지 가기 어렵다.
-        for _ in 1..<5 where r.stuck != nil || r.missed > 2 || [.decodeFailed, .decoderTemporarilyUnavailable].contains((r.error as? AVError)?.code) {
-            NSLog("내보내기: 장면 %d개가 오지 않아 다시 합니다 (%@)", r.missed, r.error.map { "\($0)" } ?? "오류 없음")
-            try? FileManager.default.removeItem(at: to)
-            let was = r.stuck
-            r = try await once(to)
-            guard let was, let now = r.stuck, abs(now - was) > 0.02 else { break }
-        }
-        if let e = r.error { throw e }
-        if r.missed > 0 { NSLog("내보내기: 읽지 못한 장면 %d개는 바로 앞 장면으로 채웠습니다", r.missed) }
+        let b = try await Builder.build(try project(), maxHeight: nil, highQuality: true)
+        do { try await Export.run(b, to: try url("path"), patience: o["patience"] as? Double ?? 60) { hook($0) } }   // patience는 시험에서만 정한다
+        catch { throw error is DuoError ? error : DuoError("\(Export.fail). (까닭: \(error.localizedDescription))") }
         return try str("path")
     case "shrink":
         let act = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "작은 영상 만들기")

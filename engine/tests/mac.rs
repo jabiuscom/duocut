@@ -220,37 +220,29 @@ fn 멈춰_선_내보내기와_장면은_그만둔다() {
     let mid = at + n / 2 * 4;
     w[mid..mid + 4].copy_from_slice(&far.to_be_bytes());
     std::fs::write(&hole, w).unwrap();
-    // 결과와, 처음부터 다시 하기 전에 멈춰 선 자리들(진행률이 뒤로 간 것), 마지막 진행률
-    let ask = |op: &'static str, p: &Project, to: &str| -> (Res<()>, Vec<f64>, f64) {
-        let (args, seen) = (json!({ "project": p, "path": to, "time": 7.0, "height": 180.0, "patience": 4.0 }), std::sync::Arc::new(Mutex::new((vec![], 0.0))));
-        let s = seen.clone();
-        let r = within(60, op, move || call(op, args, Some(&|v| { let mut s = s.lock().unwrap(); if v < s.1 { let at = s.1; s.0.push(at); } s.1 = v; }))).map(|_| ());
-        let s = seen.lock().unwrap().clone();
-        (r, s.0, s.1)
+    let ask = |op: &'static str, p: &Project, to: &str| -> Res<()> {
+        let args = json!({ "project": p, "path": to, "time": 7.0, "height": 180.0, "patience": 4.0 });
+        within(60, op, move || call(op, args, None)).map(|_| ())
     };
     let mut p = Project::new(&whole, Some(&hole), 10.0, 10.0);
     p.settings.remove_background = false;
-    let (r, stops, last) = ask("export", &p, &out);
-    assert!(r.unwrap_err().starts_with("내보내기가 도중에 멈춰 서서"));
-    assert!((stops.last().expect("한 번 더 해 본다") - last).abs() < 0.03, "같은 자리에서 두 번 그쳐야 그만둔다: {stops:?} {last}");
+    assert!(ask("export", &p, &out).unwrap_err().starts_with("내보내기가 도중에 멈춰 서서"));
     assert!(!Path::new(&out).exists(), "만들다 만 파일이 남았다");
-    assert!(ask("snapshot", &p, &room.path("장면.png")).0.unwrap_err().starts_with("장면이 나오지 않아"));
-    // 멀쩡한 것도 아주 드물게 맥 안에서 멈춰 서므로 세 번까지 본다.
-    assert!((0..3).any(|_| { let _ = std::fs::remove_file(&out); let (r, stops, _) = ask("export", &Project::new(&whole, None, 10.0, 0.0), &out); r.unwrap(); stops.is_empty() }), "잘 나아가는데 그만두었다");
-    assert_eq!(ask("snapshot", &Project::new(&whole, None, 10.0, 0.0), &room.path("장면.png")).0, Ok(()));
+    assert!(ask("snapshot", &p, &room.path("장면.png")).unwrap_err().starts_with("장면이 나오지 않아"));
+    for op in ["export", "snapshot"] { assert_eq!(ask(op, &Project::new(&whole, None, 10.0, 0.0), &room.path(&format!("온전 {op}"))), Ok(()), "잘 나아가는데 그만두었다"); }
 }
 
-/// 멀쩡한 영상의 내보내기도 드물게 맥 안에서 멈춰 선다. 상한 파일은 늘 같은 자리에서 그치지만 이것은 할 때마다 다르므로, 자리가 달라지면 더 해 본다.
-/// 뒤늦게 도착하는 파일로 흉내 낸다: 첫 번째는 1/4쯤에서, 두 번째는 3/5쯤에서 멈추고, 세 번째에는 다 와 있다.
+/// 멀쩡한 영상도 드물게 맥 안에서 멈춰 선다. 긴 녹화일수록 그러기 쉬우므로 처음부터 다시 하지 않고 그 자리부터 이어 가야 하고, 이은 자리에서 장면이 빠지거나 두 번 나오면 안 된다.
+/// 뒤늦게 도착하는 파일로 흉내 낸다: 1/4쯤과 3/5쯤이 비어 있다가, 멈춰 선 다음에 하나씩 도착한다.
 #[test]
-fn 멈춰_선_자리가_달라지면_더_해_본다() {
-    let Some(room) = Room::new("다른 자리") else { return };
-    let (whole, late, out) = (room.path("온전.mp4"), room.path("오는 중.mp4"), room.path("결과.mp4"));
+fn 멈춰_서면_그_자리부터_이어_간다() {
+    let Some(room) = Room::new("이어 가기") else { return };
+    let (whole, late, want, out) = (room.path("온전.mp4"), room.path("오는 중.mp4"), room.path("바라는 것.mp4"), room.path("결과.mp4"));
     pattern(10.0, 10.0, &whole);
     let mut w = std::fs::read(&whole).unwrap();
     let (at, n) = table(&w);
     let spot = |w: &[u8], k: usize| u32::from_be_bytes(w[at + k * 4..at + k * 4 + 4].try_into().unwrap()) as usize;
-    // 두 칸이 가리키는 것을 파일 끝의 뒤로 보내고, 다시 할 때마다 하나씩 이어 적는다.
+    // 두 칸이 가리키는 것을 파일 끝의 뒤로 보내고, 멈춰 설 때마다 하나씩 이어 적는다.
     let (mut end, mut rest) = (w.len(), vec![]);
     for k in [n / 4, n * 3 / 5] {
         rest.push(w[spot(&w, k)..spot(&w, k + 1)].to_vec());
@@ -258,16 +250,67 @@ fn 멈춰_선_자리가_달라지면_더_해_본다() {
         end += rest.last().unwrap().len();
     }
     std::fs::write(&late, w).unwrap();
-    let mut p = Project::new(&whole, Some(&late), 10.0, 10.0);
-    p.settings.remove_background = false;
-    let (args, state) = (json!({ "project": p, "path": out, "patience": 4.0 }), Mutex::new((0.0, rest.into_iter())));
-    let r = within(90, "내보내기", move || call("export", args, Some(&|v| {
-        let mut s = state.lock().unwrap();
-        if v < s.0 { if let Some(x) = s.1.next() { use std::io::Write; std::fs::OpenOptions::new().append(true).open(&late).unwrap().write_all(&x).unwrap(); } }
-        s.0 = v;
+    let edit = |f: &str| { let mut p = Project::new(&whole, Some(f), 10.0, 10.0); (p.settings.default_layout, p.settings.remove_background) = (Layout::FaceFull, false); p };
+    export("온전한 것", &edit(&whole), &want);
+    let (args, seen) = (json!({ "project": edit(&late), "path": out, "patience": 6.0 }), std::sync::Arc::new(Mutex::new((vec![0.0], 0, rest.into_iter()))));
+    let s = seen.clone();
+    let r = within(60, "내보내기", move || call("export", args, Some(&|v| {
+        let mut s = s.lock().unwrap();
+        s.1 = if v > 0.0 && v == *s.0.last().unwrap() { s.1 + 1 } else { 0 };
+        if s.1 == 2 { if let Some(x) = s.2.next() { use std::io::Write; std::fs::OpenOptions::new().append(true).open(&late).unwrap().write_all(&x).unwrap(); } }
+        s.0.push(v);
     })));
     assert_eq!(r.map(|_| ()), Ok(()));
-    assert_eq!((frames(&out, 16, 9).len(), black(&out)), (300, vec![]));
+    let s = seen.lock().unwrap();
+    assert!(s.2.len() == 0 && s.0.is_sorted(), "두 번 멈춰 서고, 진행률은 뒤로 가지 않는다: {:?}", s.0);
+    let (a, b) = (frames(&want, 64, 36), frames(&out, 64, 36));
+    assert_eq!((a.len(), b.len()), (300, 300));
+    for i in 0..300 {
+        assert!(apart(&a[i], &b[i]) < 1.5, "{i}번째 장면이 다르다: {:.2}", apart(&a[i], &b[i]));
+        assert!(i == 0 || apart(&a[i - 1], &a[i]) > 2.0, "한 장이 밀려도 모를 영상이다: {i} {:.2}", apart(&a[i - 1], &a[i]));
+    }
+}
+
+/// 1초마다 0.2초씩 하얗게 번쩍이면서 왼쪽 채널에서만 삐 소리가 나는 영상. 잘라 내고 이어 붙여도 번쩍임과 소리가 함께 나와야 하고, 소리의 크기와 방향도 그대로여야 한다.
+#[test]
+fn 소리와_장면이_함께_간다() {
+    let Some(room) = Room::new("함께") else { return };
+    let (src, out) = (room.path("번쩍.mp4"), room.path("결과.mp4"));
+    film(&["-f", "lavfi", "-i", "color=black:s=640x360:r=30:d=8,drawbox=c=white:t=fill:enable='lt(mod(t,1),0.2)'", "-f", "lavfi", "-i", "aevalsrc='0.5*sin(2*PI*1000*t)*lt(mod(t,1),0.2)|0':s=48000:d=8"], "", &["-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "192k"], &src);
+    let mut p = joined(vec![clip(&src, 0.5, 4.5), clip(&src, 4.8, 8.0)]);
+    p.proposals = vec![Proposal::manual(Kind::Cut, 1.0, 1.8)];
+    export("번쩍", &p, &out);
+    let loud = |c: usize| -> Vec<f64> {   // 0.01초마다 소리의 크기
+        let o = Command::new("ffmpeg").args(["-v", "error", "-i", &out, "-af", &format!("pan=mono|c0=c{c}"), "-ar", "48000", "-f", "f32le", "-"]).output().unwrap().stdout;
+        o.chunks_exact(4).map(|x| f32::from_le_bytes(x.try_into().unwrap()) as f64).collect::<Vec<_>>().chunks(480).map(|c| (c.iter().map(|v| v * v).sum::<f64>() / c.len() as f64).sqrt()).collect()
+    };
+    let starts = |on: Vec<bool>, step: f64| -> Vec<f64> { (1..on.len()).filter(|&i| on[i] && !on[i - 1]).map(|i| i as f64 * step).collect() };
+    let (left, right) = (loud(0), loud(1));
+    let (flash, beep) = (starts(frames(&out, 1, 1).iter().map(|f| f[0] > 128).collect(), 1.0 / 30.0), starts(left.iter().map(|v| *v > 0.17).collect(), 0.01));
+    assert_eq!((flash.len(), beep.len()), (6, 6), "{flash:?} {beep:?}");
+    for (a, b) in flash.iter().zip(&beep) { assert!((a - b).abs() < 0.045, "번쩍임 {a:.3}초, 소리 {b:.3}초"); }
+    let most = left.iter().fold(0.0f64, |a, b| a.max(*b));
+    assert!((most - 0.354).abs() < 0.02 && right.iter().all(|v| *v < 0.01), "왼쪽 {most:.3}, 오른쪽 {:.3}", right.iter().fold(0.0f64, |a, b| a.max(*b)));
+}
+
+/// 맥이 풀지 못하는 영상(모르는 형식, 몇 점짜리)은 오류로 알린다. 검은 영상을 만들어 놓고 완성했다고 하면 안 된다.
+#[test]
+fn 풀지_못하는_영상을_검게_내보내지_않는다() {
+    let Some(room) = Room::new("모르는 영상") else { return };
+    let (src, odd, dot, out) = (room.path("원본.mp4"), room.path("모르는 형식.mp4"), room.path("8x8.mp4"), room.path("결과.mp4"));
+    plain("red", "640x360", 2.0, &src);
+    let mut w = std::fs::read(&src).unwrap();
+    let i = w.windows(4).rposition(|x| x == b"avc1").unwrap();   // 목차에 적힌 형식의 이름
+    w[i..i + 4].copy_from_slice(b"zzz1");
+    std::fs::write(&odd, w).unwrap();
+    plain("red", "8x8", 2.0, &dot);
+    for f in [&odd, &dot] {
+        let args = json!({ "project": Project::new(f, None, 2.0, 0.0), "path": out });
+        match within(60, f, move || call("export", args, None)) {
+            Err(e) => assert!(e.contains("재생되는지") && !Path::new(&out).exists(), "{f}: {e}"),
+            Ok(_) => { let c = frames(&out, 1, 1)[30].clone(); assert!(c[0] > 150 && c[1] < 100, "{f}: {c:?}"); std::fs::remove_file(&out).unwrap(); }   // 푸는 맥도 있을 수 있다
+        }
+    }
 }
 
 /// 읽다가 탈이 난 소리를 거기서 끝난 것으로 돌려주면, 그 뒤의 말이 모두 무음이 되어 잘려 나간다.
@@ -370,21 +413,13 @@ fn 장면이_소리보다_짧아도_검은_장면이_없다() {
         let p = Project::new(&f, None, sound, 0.0);
         assert!(apart(&shot(&room, &p, 2.98, Some(180.0)).px, &shot(&room, &p, sound - 0.05, Some(180.0)).px) < 1.0, "마지막 장면이 아니다");
     }
-    // 늦게 시작하는 영상. 없는 앞부분을 해독기 탓으로 여겨 처음부터 다시 내보내지도 않는다(진행률이 뒤로 가지 않는다).
+    // 늦게 시작하는 영상.
     let (base, late, parts) = (room.path("장면.mp4"), room.path("늦음.mov"), room.path("조각.mp4"));
     pattern(20.0, 20.0, &base);
     make(&["-itsoffset", "0.4", "-i", &base, "-i", &base, "-map", "0:v", "-map", "1:a", "-c", "copy", &late]);
     make(&["-i", &base, "-t", "5", "-c", "copy", "-movflags", "+empty_moov+default_base_moof", "-frag_duration", "1000000", &parts]);
     for (f, len) in [(&late, 20.0), (&parts, 5.0)] {
-        let at_once = || {
-            let last = std::sync::Arc::new(Mutex::new((0.0, false)));
-            let (args, l) = (json!({ "project": Project::new(f, None, len, 0.0), "path": out, "patience": 8.0 }), last.clone());
-            let _ = std::fs::remove_file(&out);
-            within(60, f, move || call("export", args, Some(&|v| { let mut l = l.lock().unwrap(); *l = (v, l.1 || v < l.0); }))).unwrap();
-            let again = last.lock().unwrap().1;
-            !again
-        };
-        assert!((0..3).any(|_| at_once()), "{f}: 늘 두 번 내보낸다");   // 맥이 멈춰 서서 다시 하는 일도 드물게 있다
+        export(f, &Project::new(f, None, len, 0.0), &out);
         assert!(black(&out).is_empty(), "{f}: 검은 장면 {:?}", black(&out));
     }
 }

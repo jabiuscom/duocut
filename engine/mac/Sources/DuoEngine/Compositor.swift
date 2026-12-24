@@ -104,22 +104,25 @@ final class DuoCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
     }
     private var imageCache: [String: CIImage] = [:]
     /// 있어야 하는데 해독기에서 오지 않은 장면의 수. 이 값이 0이 아니면 저장한 장면이나 내보낸 영상을 믿을 수 없다.
-    var missed: Int { queue.sync { lost } }
+    var missed: Int { Self.recentLock.withLock { lost } }
     private var lost = 0
-    /// 지금까지 그린 장면 수. 내보내기가 나아가고 있는지 볼 때 쓴다(그리는 줄을 기다리지 않고 바로 답한다).
-    var drawn: Int { Self.recentLock.withLock { count } }
-    private var count = 0
+    /// 그런 장면이 이어지는데 채울 앞 장면도 없어 비운 것이 가장 길게는 몇 장이었는지. 길면 맥이 풀지 못하는 영상이다.
+    var bare: Int { Self.recentLock.withLock { gap } }
+    private var gap = 0, empty: [CMPersistentTrackID: Int] = [:]
     private var held: [CMPersistentTrackID: (frame: CVPixelBuffer, time: CMTime)] = [:]
     /// 이 트랙의 지금 장면. 와야 할 장면이 오지 않으면 적어 두고 바로 앞 장면을 다시 쓴다. 비워 두면 검은 장면이 번쩍인다.
     private func take(_ id: CMPersistentTrackID, _ r: AVAsynchronousVideoCompositionRequest, _ ins: DuoInstruction) -> CVPixelBuffer? {
         let now = r.compositionTime, here = ins.sure[id]?.first { $0.laid.containsTime(now) }
         // 얼굴과 레이어는 놓은 구간이 끝나면 사라진다. 내보낼 때 맥은 트랙이 다 끝난 뒤에도 마지막 장면을 계속 준다(미리보기에서는 주지 않는다).
         if here == nil, id != ins.screenID { return nil }
-        if let pb = r.sourceFrame(byTrackID: id) { held[id] = (pb, now); return pb }
+        if let pb = r.sourceFrame(byTrackID: id) { (held[id], empty[id]) = ((pb, now), 0); return pb }
         let sure = here?.sure.containsTime(now) == true
-        if sure { lost += 1 }
+        if sure { Self.recentLock.withLock { lost += 1 } }
         // 화면은 꼭 있어야 하는 구간 밖에서도 비워 두지 않는다.
-        guard sure || id == ins.screenID, let h = held[id], ins.timeRange.containsTime(h.time), abs((now - h.time).seconds) < 1 else { return nil }
+        guard sure || id == ins.screenID, let h = held[id], ins.timeRange.containsTime(h.time), abs((now - h.time).seconds) < 1 else {
+            if sure { empty[id, default: 0] += 1; Self.recentLock.withLock { gap = max(gap, empty[id]!) } }
+            return nil
+        }
         return h.frame
     }
     /// 마지막으로 그린 장면에서 글자·그림·얼굴이 놓인 자리. 미리보기에서 끌어 옮길 때 쓴다. (가운데 x,y와 w,h, 화면에 대한 비율, y는 위에서부터)
@@ -143,7 +146,6 @@ final class DuoCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
             let t0 = CFAbsoluteTimeGetCurrent()
             defer {
                 Self.record((CFAbsoluteTimeGetCurrent() - t0) * 1000)
-                Self.recentLock.withLock { self.count += 1 }
             }
             if let pb = self.render(request) {
                 request.finish(withComposedVideoFrame: pb)
