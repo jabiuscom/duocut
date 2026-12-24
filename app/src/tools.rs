@@ -40,7 +40,7 @@ pub fn list() -> Vec<ToolDef> {
         t("add_cut", "구간을 잘라낸다.", json!({ "start": num, "end": num }), &["start", "end"]),
         t("set_layout", "구간의 화면 구성을 정한다. 자동 제안보다 우선한다.", json!({ "start": num, "end": num, "layout": layout }), &["start", "end", "layout"]),
         t("add_text", "글자를 넣는다. caption=아래 자막, title=큰 제목. *별표*로 감싼 말은 강조 색이 된다. 제목은 style이 없으면 그림자만 있는 흰 글자라 밝은 화면 위에서 잘 안 읽힌다.", json!({ "kind": { "type": "string", "enum": ["caption", "title"] }, "text": s, "start": num, "end": num, "place": place, "scale": num, "style": style }), &["text", "start", "end"]),
-        t("update_layer", "자막·제목 같은 레이어 하나를 고친다. 준 값만 바뀐다. x,y는 화면 비율 0~1.", json!({ "id": s, "text": s, "start": num, "end": num, "place": place, "x": num, "y": num, "scale": num, "style": style, "volume": num, "effect": effect, "resetPosition": bool }), &["id"]),
+        t("update_layer", "자막·제목 같은 레이어 하나를 고친다. 준 값만 바뀐다. x,y는 화면 비율 0~1. fade는 나타나고 사라지는 데 걸리는 초(0~3, 0이면 바로 나타난다).", json!({ "id": s, "text": s, "start": num, "end": num, "place": place, "x": num, "y": num, "scale": num, "style": style, "volume": num, "fade": num, "effect": effect, "resetPosition": bool }), &["id"]),
         t("remove_proposal", "제안이나 레이어 하나를 지운다.", json!({ "id": s }), &["id"]),
         t("review_proposals", "제안을 승인하거나 거절하거나 대기로 되돌린다. ids를 생략하면 대기 중인 제안 전부.", json!({ "action": { "type": "string", "enum": ["accept", "reject", "pending"] }, "kind": { "type": "string", "enum": ["sync", "cut", "layout"] }, "ids": { "type": "array", "items": s } }), &["action"]),
         t("update_settings", "설정을 바꾼다. get_state의 project.settings에 있는 이름을 그대로 쓴다. 무음 관련 값(silenceMin, silencePad)을 바꾼 뒤에는 auto_improve를 다시 해야 반영된다.",
@@ -378,8 +378,9 @@ pub fn run(c: &Arc<Core>, who: Who, name: &str, a: &Value) -> Res<String> {
         "update_layer" => {
             let (p, id) = (c.need()?, get::<String>(a, "id")?);
             let mut q = p.proposals.iter().find(|q| q.id == id).cloned().ok_or("그런 레이어가 없습니다")?;
-            if let Some(t) = opt::<String>(a, "text")? { q.text = Some(t); }
-            if q.kind.reviewable() && ["text", "place", "x", "y", "scale", "style"].iter().any(|k| !a[*k].is_null()) { return Err("글자나 그림에만 쓸 수 있는 값입니다".into()); }
+            if let Some(t) = opt::<String>(a, "text")? { q.text = Some(p.rewrite(&q, &t)); }
+            if q.kind.reviewable() && ["text", "place", "x", "y", "scale", "style", "fade"].iter().any(|k| !a[*k].is_null()) { return Err("글자나 그림에만 쓸 수 있는 값입니다".into()); }
+            if q.kind == Kind::Sound && !a["fade"].is_null() { return Err("소리에는 쓸 수 없는 값입니다: fade".into()); }
             let (s0, e0) = (opt::<f64>(a, "start")?, opt::<f64>(a, "end")?);
             if s0.is_some() || e0.is_some() {
                 q.start = s0.unwrap_or(q.start).max(0.0);
@@ -391,7 +392,7 @@ pub fn run(c: &Arc<Core>, who: Who, name: &str, a: &Value) -> Res<String> {
             if let Some(x) = opt::<String>(a, "path")? { if !(is_image(&x) || is_video(&x) || is_sound(&x)) { return Err("쓸 수 없는 파일입니다".into()); } q.path = Some(x); }
             if let Some(x) = opt::<Place>(a, "place")? { q.place = Some(x); q.x = None; q.y = None; }
             if let Some(x) = look(a)? { q.style = Some(x).filter(|x| !x.is_empty()); }
-            put_num(&mut q.x, a, "x", 0.0, 1.0)?; put_num(&mut q.y, a, "y", 0.0, 1.0)?; put_num(&mut q.scale, a, "scale", 0.05, 5.0)?; put_num(&mut q.volume, a, "volume", 0.0, 2.0)?;
+            put_num(&mut q.x, a, "x", 0.0, 1.0)?; put_num(&mut q.y, a, "y", 0.0, 1.0)?; put_num(&mut q.scale, a, "scale", 0.05, 5.0)?; put_num(&mut q.volume, a, "volume", 0.0, 2.0)?; put_num(&mut q.fade, a, "fade", 0.0, 3.0)?;
             c.edit_grow(q.end, |p| if let Some(old) = p.proposals.iter_mut().find(|x| x.id == id) { *old = q })?;
             "고쳤습니다".into()
         }

@@ -58,11 +58,13 @@ pub struct Proposal {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub y: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")] pub volume: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")] pub trim: Option<f64>,
+    /// 레이어가 나타나고 사라지는 데 걸리는 초. 없으면 종류마다 정해 둔 값을 쓰고, 0이면 바로 나타난다.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub fade: Option<f64>,
 }
 impl Proposal {
     pub fn new(kind: Kind, start: f64, end: f64) -> Self {
         Proposal { id: new_id(), kind, status: Status::Pending, origin: "auto".into(), start, end, layout: None, offset: None, note: String::new(),
-            text: None, effect: None, path: None, place: None, scale: None, style: None, x: None, y: None, volume: None, trim: None }
+            text: None, effect: None, path: None, place: None, scale: None, style: None, x: None, y: None, volume: None, trim: None, fade: None }
     }
     pub fn manual(kind: Kind, start: f64, end: f64) -> Self {
         Proposal { status: Status::Accepted, origin: "manual".into(), ..Self::new(kind, start, end) }
@@ -230,7 +232,7 @@ impl Project {
         fit(&mut self.face_duration, 0.0, DAY);
         self.proposals.retain_mut(|p| {
             fit(&mut p.start, 0.0, DAY); fit(&mut p.end, 0.0, DAY);
-            opt(&mut p.offset, -DAY, DAY); opt(&mut p.trim, 0.0, DAY); opt(&mut p.volume, 0.0, 2.0);
+            opt(&mut p.offset, -DAY, DAY); opt(&mut p.trim, 0.0, DAY); opt(&mut p.volume, 0.0, 2.0); opt(&mut p.fade, 0.0, 10.0);
             opt(&mut p.scale, 0.01, 10.0); opt(&mut p.x, -1.0, 2.0); opt(&mut p.y, -1.0, 2.0);
             p.kind == Kind::Sync || p.start < p.end   // 싱크는 시간이 없는 제안이다
         });
@@ -247,7 +249,7 @@ impl Project {
         let s = &self.settings;
         let some = [s.silence_threshold_db, s.pip_x, s.pip_y].into_iter()
             .chain(self.clips.iter().flatten().flat_map(|c| [Some(c.start), Some(c.end), c.offset, c.volume]))
-            .chain(self.proposals.iter().flat_map(|p| [Some(p.start), Some(p.end), p.offset, p.scale, p.x, p.y, p.volume, p.trim])).flatten();
+            .chain(self.proposals.iter().flat_map(|p| [Some(p.start), Some(p.end), p.offset, p.scale, p.x, p.y, p.volume, p.trim, p.fade])).flatten();
         [self.duration, self.face_duration, s.silence_min, s.silence_pad, s.pip_scale, s.layout_transition, s.caption_size, s.music_volume, s.mic_volume, s.system_volume].into_iter()
             .chain(some).chain(self.words.iter().flat_map(|m| m.values()).flatten().flat_map(|w| [w.s, w.e])).any(|x| !x.is_finite())
     }
@@ -551,7 +553,7 @@ mod tests {
         p.duration = p.track().iter().map(Clip::length).sum();
         for (i, k) in [Kind::Cut, Kind::Layout, Kind::Caption, Kind::Text, Kind::Effect, Kind::Image, Kind::Sound].into_iter().enumerate() {
             let mut q = Proposal::manual(k, i as f64, i as f64 + 0.05).note("메모");
-            (q.scale, q.x, q.y, q.volume, q.trim, q.text, q.path) = (Some(v(0.05, 5.0)), Some(v(0.02, 0.98)), Some(v(0.02, 0.98)), Some(v(0.0, 2.0)), Some(v(0.0, 7200.0)), Some("글".into()), Some("/a/b.png".into()));
+            (q.scale, q.x, q.y, q.volume, q.trim, q.fade, q.text, q.path) = (Some(v(0.05, 5.0)), Some(v(0.02, 0.98)), Some(v(0.02, 0.98)), Some(v(0.0, 2.0)), Some(v(0.0, 7200.0)), Some(v(0.0, 3.0)), Some("글".into()), Some("/a/b.png".into()));
             p.proposals.push(q);
         }
         let mut q = Proposal::new(Kind::Sync, 0.0, 0.0);

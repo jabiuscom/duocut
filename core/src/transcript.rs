@@ -2,7 +2,7 @@
 use crate::captions::{join, parse, Heard, Word};
 use crate::model::*;
 use serde::Serialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 use unicode_normalization::UnicodeNormalization;
 
@@ -30,13 +30,30 @@ pub fn runs(p: &Picked) -> Vec<RangeInclusive<usize>> {
 }
 pub fn bare(s: &str) -> String { s.nfc().collect::<String>().to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect() }
 
-fn matches(ts: &[Token], parts: &[Word]) -> Vec<(usize, usize)> {
-    if ts.len() == parts.len() { return (0..ts.len()).map(|i| (i, i)).collect(); }
-    let (mut out, mut from) = (vec![], 0);
-    for (i, t) in ts.iter().enumerate() {
-        if let Some(j) = parts[from..].iter().position(|p| bare(&p.text) == bare(&t.text)) { out.push((i, from + j)); from += j + 1; }
+/// 두 글의 낱말을 짝짓는다. 같은 글자끼리 차례를 지켜 가장 많이 짝짓고, 그 사이에 남은 낱말의 수가 서로 같으면 고친 글자로 보고 순서대로 짝짓는다.
+fn pairs(a: &[String], b: &[String]) -> Vec<(usize, usize)> {
+    let (n, m) = (a.len(), b.len());
+    let mut most = vec![vec![0u32; m + 1]; n + 1];   // most[i][j]: a는 i번째부터, b는 j번째부터 볼 때 짝지을 수 있는 가장 많은 수
+    for i in (0..n).rev() { for j in (0..m).rev() { most[i][j] = if a[i] == b[j] { most[i + 1][j + 1] + 1 } else { most[i + 1][j].max(most[i][j + 1]) }; } }
+    let (mut out, mut i, mut j, mut from) = (vec![], 0, 0, (0, 0));
+    loop {
+        let end = i == n || j == m;
+        if end { (i, j) = (n, m); }
+        if end || a[i] == b[j] {
+            if i - from.0 == j - from.1 { out.extend((from.0..i).zip(from.1..j)); }
+            if end { return out; }
+            out.push((i, j)); i += 1; j += 1; from = (i, j);
+        } else if most[i + 1][j] >= most[i][j + 1] { i += 1 } else { j += 1 }
     }
-    out
+}
+fn matches(ts: &[Token], parts: &[Word]) -> Vec<(usize, usize)> {
+    pairs(&ts.iter().map(|t| bare(&t.text)).collect::<Vec<_>>(), &parts.iter().map(|p| bare(&p.text)).collect::<Vec<_>>())
+}
+/// 자막의 글자 가운데 대본에서 지운 말인 것들.
+fn unsaid(ts: &[Token], q: &Proposal, parts: &[Word]) -> BTreeSet<usize> {
+    let mine = within(ts, q);
+    if !mine.iter().any(|t| t.cut) { return BTreeSet::new(); }
+    matches(mine, parts).into_iter().filter(|&(w, _)| mine[w].cut).map(|(_, p)| p).collect()
 }
 fn within<'a>(ts: &'a [Token], q: &Proposal) -> &'a [Token] {
     let a = ts.partition_point(|t| t.mid() < q.start);
@@ -153,15 +170,36 @@ impl Project {
         let any = ts.iter().any(|t| t.cut);
         self.proposals.iter().filter(|p| !p.kind.reviewable() && p.active() && p.end > p.start).filter_map(|q| {
             if !any || q.kind != Kind::Caption || q.origin != "auto" { return Some(q.clone()); }
-            let mine = within(&ts, q);
             let mut parts = parse(q.text.as_deref()?);
-            let drop: BTreeSet<usize> = matches(mine, &parts).into_iter().filter(|&(w, _)| mine[w].cut).map(|(_, p)| p).collect();
+            let (drop, n) = (unsaid(&ts, q, &parts), parts.len());
             if drop.is_empty() { return Some(q.clone()); }
             let mut i = 0;
             parts.retain(|_| { i += 1; !drop.contains(&(i - 1)) });
             if parts.is_empty() { return None; }
-            Some(Proposal { text: Some(join(&parts)), ..q.clone() })
+            let mut text = join(&parts);
+            if drop.contains(&(n - 1)) { text.truncate(text.trim_end_matches(['.', ',']).len()); }   // 끝의 말이 빠져서 남은 쉼표는, 자막을 처음 만들 때처럼 뗀다
+            Some(Proposal { text: Some(text), ..q.clone() })
         }).collect()
+    }
+
+    /// 보이는 자막의 글을 text로 고쳤을 때 담아 둘 글. 대본에서 지워서 안 보이던 말은 제자리에 남겨, 되살리면 자막에도 돌아온다.
+    pub fn rewrite(&self, q: &Proposal, text: &str) -> String {
+        if q.kind != Kind::Caption || q.origin != "auto" { return text.into(); }
+        let ts: Vec<Token> = self.tokens().into_iter().filter(|t| !t.is_pause()).collect();
+        let (old, new) = (parse(q.text.as_deref().unwrap_or("")), parse(text));
+        let gone = unsaid(&ts, q, &old);
+        if gone.is_empty() || gone.len() == old.len() { return text.into(); }   // 통째로 지워진 자막은 글이 다 보인다
+        let seen: Vec<usize> = (0..old.len()).filter(|i| !gone.contains(i)).collect();
+        let to: BTreeMap<usize, usize> = pairs(&seen.iter().map(|&i| bare(&old[i].text)).collect::<Vec<_>>(), &new.iter().map(|w| bare(&w.text)).collect::<Vec<_>>()).into_iter().map(|(i, j)| (seen[i], j)).collect();
+        // 안 보이던 말의 자리: 바로 앞의 말이 남아 있으면 그 뒤, 바뀌었으면 뒤에 남아 있는 말의 앞
+        let (mut out, mut next) = (vec![], 0);
+        for &i in &gone {
+            let at = match seen.iter().rev().find(|&&k| k < i) { None => 0, Some(k) => to.get(k).map(|j| j + 1).or_else(|| to.range(i..).next().map(|x| *x.1)).unwrap_or(new.len()) };
+            out.extend_from_slice(&new[next..at]); next = at;
+            out.push(old[i].clone());
+        }
+        out.extend_from_slice(&new[next..]);
+        join(&out)
     }
 
     /// 잘못 알아들은 낱말을 고친다. 자동 자막의 같은 글자도 고친다.
@@ -217,5 +255,38 @@ mod tests {
         // 들어 보니 말이 없었으면 쉼이다
         p.words.as_mut().unwrap().insert("/b.mov".into(), vec![]);
         assert!(said(&p).iter().filter(|x| x.0 == n).count() == 1);
+    }
+    /// 지운 말은 자막에서도 빠지고, 그 자막을 고친 뒤에 되살려도 돌아온다.
+    #[test]
+    fn 지운_말은_자막에서도_빠진다() {
+        let mut p = Project::new("/a.mov", None, 12.0, 0.0);
+        let w = |s: f64, t: &str| Spoken { s, e: s + 0.4, t: t.into() };
+        p.words = Some([("/a.mov".to_string(), vec![w(1.0, "사진이"), w(1.5, "쌓이면,"), w(2.0, "찾기,"), w(2.5, "그러니까,"), w(3.0, "찾기가"), w(3.5, "어렵죠."), w(6.0, "끝."), w(6.5, "정리암"), w(7.0, "좋아요.")])].into());
+        let mut line = |a, b, t: &str| { let mut q = Proposal::new(Kind::Caption, a, b); q.status = Status::Accepted; q.text = Some(t.into()); p.proposals.push(q); };
+        line(1.0, 2.45, "사진이 쌓이면, 찾기"); line(2.5, 4.0, "그러니까, 찾기가 어렵죠"); line(6.0, 8.0, "끝. 정리함 좋아요");
+        let shown = |p: &Project| p.spoken_layers().iter().map(|q| q.text.clone().unwrap()).collect::<Vec<_>>();
+        let pick = |p: &mut Project, cut: bool, l: &[&str]| { let ts = p.tokens(); let i = (0..ts.len()).filter(|&i| l.contains(&ts[i].text.as_str())).collect(); if cut { p.cut_tokens(&ts, &i, &|t, _, _| t); } else { p.restore_tokens(&ts, &i); } };
+        let old = shown(&p);
+        pick(&mut p, true, &["찾기,", "그러니까,"]);
+        assert_eq!(shown(&p), ["사진이 쌓이면", "찾기가 어렵죠", "끝. 정리함 좋아요"]);
+        // 보이는 글을 고쳐도 안 보이는 말은 그대로 있고, 새로 쓴 말이 대신 빠지지 않는다
+        let q = p.proposals[0].clone();
+        for (new, kept) in [("사진이 쌓이면", "사진이 쌓이면 찾기"), ("사진이 많이 쌓이면", "사진이 많이 쌓이면 찾기"), ("사진이 쌓이면 힘들죠", "사진이 쌓이면 찾기 힘들죠"), ("*사진*", "*사진* 찾기"), ("파일이 쌓이면", "파일이 쌓이면 찾기")] {
+            assert_eq!(p.rewrite(&q, new), kept);
+            p.proposals[0].text = Some(kept.into());
+            assert_eq!(shown(&p)[0], new);
+        }
+        p.proposals[0].text = q.text.clone();
+        assert_eq!(p.rewrite(&p.proposals[1], "찾기가 정말 어렵죠"), "그러니까, 찾기가 정말 어렵죠");
+        assert_eq!(p.rewrite(&p.proposals[2], "끝"), "끝", "지운 말이 없는 자막은 쓴 그대로 담는다");
+        // 자막에서만 고친 낱말도, 대본에서 그 말을 지우면 빠진다
+        pick(&mut p, true, &["정리암"]);
+        assert_eq!(shown(&p)[2], "끝. 좋아요");
+        pick(&mut p, false, &["찾기,", "그러니까,", "정리암"]);
+        assert_eq!(shown(&p), old);
+        // 통째로 지워진 자막은 나오지 않는다
+        pick(&mut p, true, &["끝.", "정리암", "좋아요."]);
+        assert_eq!(shown(&p).len(), 2);
+        assert_eq!(p.rewrite(&p.proposals[2], "다른 말"), "다른 말");
     }
 }

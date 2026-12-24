@@ -88,7 +88,8 @@ fn 빈_프로젝트에서_끝까지() {
     assert!(i.contains("한 장면.jpg"), "{i}");
     let q = c.project().unwrap().proposals.last().unwrap().clone();
     ok(&c, "update_layer", json!({ "id": q.id, "x": 0.3, "y": 0.4, "scale": 0.5, "end": 5 }));
-    ok(&c, "update_layer", json!({ "id": q.id, "resetPosition": true }));
+    ok(&c, "update_layer", json!({ "id": q.id, "resetPosition": true, "fade": 0 }));
+    assert_eq!(c.project().unwrap().proposals.last().unwrap().fade, Some(0.0));
     assert_eq!(c.project().unwrap().proposals.last().unwrap().x, None);
     // 영상 조각
     let track = |c: &Arc<Core>| c.project().unwrap().track();

@@ -139,10 +139,12 @@ extension Project {
             var parts = CaptionText.parse(text), drop: Set<Int> = []
             for (w, p) in Self.match(mine, parts) where mine[w].cut { drop.insert(p) }
             guard !drop.isEmpty else { return q }
+            let last = drop.contains(parts.count - 1)
             parts = parts.enumerated().filter { !drop.contains($0.offset) }.map(\.element)
             guard !parts.isEmpty else { return nil }
-            var x = q
-            x.text = Self.join(parts)
+            var x = q, left = Self.join(parts)
+            while last, let c = left.last, c == "." || c == "," { left.removeLast() }   // 끝의 말이 빠져서 남은 쉼표는 뗀다
+            x.text = left
             return x
         }
     }
@@ -156,16 +158,21 @@ extension Project {
         return ts[lo..<end]
     }
     static func bare(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber } }
-    /// 낱말과 자막 글자를 짝짓는다. 개수가 같으면 순서대로(고친 글자도 맞는다), 다르면 같은 글자끼리.
+    /// 낱말과 자막 글자를 짝짓는다. 같은 글자끼리 차례를 지켜 가장 많이 짝짓고, 그 사이에 남은 수가 서로 같으면 고친 글자로 보고 순서대로 짝짓는다.
     private static func match(_ ts: ArraySlice<Token>, _ parts: [CaptionText.Word]) -> [(Int, Int)] {
-        if ts.count == parts.count { return zip(ts.indices, parts.indices).map { ($0, $1) } }
-        var out: [(Int, Int)] = [], from = 0
-        for i in ts.indices {
-            guard let j = parts[from...].firstIndex(where: { bare($0.text) == bare(ts[i].text) }) else { continue }
-            out.append((i, j)); from = j + 1
-            if from >= parts.count { break }
+        let a = ts.map { bare($0.text) }, b = parts.map { bare($0.text) }, n = a.count, m = b.count, lo = ts.startIndex
+        var most = [[Int]](repeating: [Int](repeating: 0, count: m + 1), count: n + 1)   // 뒤쪽만 볼 때 짝지을 수 있는 가장 많은 수
+        for i in (0..<n).reversed() { for j in (0..<m).reversed() { most[i][j] = a[i] == b[j] ? most[i + 1][j + 1] + 1 : max(most[i + 1][j], most[i][j + 1]) } }
+        var out: [(Int, Int)] = [], i = 0, j = 0, from = (0, 0)
+        while true {
+            let end = i == n || j == m
+            if end { (i, j) = (n, m) }
+            if end || a[i] == b[j] {
+                if i - from.0 == j - from.1 { for k in 0..<(i - from.0) { out.append((lo + from.0 + k, from.1 + k)) } }
+                if end { return out }
+                out.append((lo + i, j)); i += 1; j += 1; from = (i, j)
+            } else if most[i + 1][j] >= most[i][j + 1] { i += 1 } else { j += 1 }
         }
-        return out
     }
     private static func join(_ parts: [CaptionText.Word]) -> String {
         parts.map { ($0.emph ? "*\($0.text)*" : $0.text) + ($0.sep.isEmpty ? " " : $0.sep) }.joined().trimmingCharacters(in: .whitespacesAndNewlines)

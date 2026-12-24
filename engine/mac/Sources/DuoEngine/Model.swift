@@ -92,6 +92,7 @@ struct Proposal: Codable, Identifiable, Equatable {
     var y: Double?
     var volume: Double?          // sound: 소리 크기 0~2 (없으면 1)
     var trim: Double?            // 영상 레이어: 파일의 앞에서 건너뛰는 초
+    var fade: Double?            // 나타나고 사라지는 데 걸리는 초 (없으면 종류마다 정해 둔 값, 0이면 바로)
     /// 거절된 것만 결과에서 빠진다. 대기 중인 제안은 미리보기에 반영된다.
     var active: Bool { status != .rejected }
 }

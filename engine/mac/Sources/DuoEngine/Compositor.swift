@@ -4,6 +4,12 @@ import CoreImage.CIFilterBuiltins
 import Vision
 import CoreText
 
+extension CMTime {
+    /// 초를 1/600초 단위의 가장 가까운 때로 바꾼다.
+    /// CMTime(seconds:)는 우수리를 버린다. 그러면 조각의 끝이 조금씩 짧아져, 조각이 많은 영상은 뒤로 갈수록 화면이 한 장씩 어긋나고 끝 장이 빠진다.
+    static func near(_ s: Double) -> CMTime { s.isFinite ? CMTime(value: CMTimeValue((s * 600).rounded()), timescale: 600) : CMTime(seconds: s, preferredTimescale: 600) }
+}
+
 /// 조각 하나를 어떻게 그릴지 담는다.
 final class DuoInstruction: NSObject, AVVideoCompositionInstructionProtocol {
     let timeRange: CMTimeRange
@@ -147,8 +153,8 @@ final class DuoCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         func mark(_ id: String, _ kind: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) {
             boxes.append((id, kind, CGRect(x: (x + w / 2) / W, y: 1 - (y + h / 2) / H, width: w / W, height: h / H)))
         }
-        /// 레이어가 나타나고 사라질 때 0→1→0으로 움직이는 값.
-        func ramp(_ l: Proposal, _ d: Double) -> CGFloat { ease(min((t - l.start) / d, (l.end - t) / d)) }
+        /// 레이어가 나타나고 사라질 때 0→1→0으로 움직이는 값. d는 따로 정하지 않았을 때의 초.
+        func ramp(_ l: Proposal, _ d: Double) -> CGFloat { let d = l.fade ?? d; return d > 0 ? ease(min((t - l.start) / d, (l.end - t) / d)) : 1 }
 
         /// 말하는 흐름을 따르는 스타일에서, 지금까지 말한 단어 수.
         func spoken(_ l: Proposal, _ look: CaptionStyle) -> Int {
@@ -540,7 +546,7 @@ enum Builder {
         let cF = !p.hasFace ? nil : comp.addMutableTrack(withMediaType: .video, preferredTrackID: 2)
         let cA = (0..<audioCount).compactMap { comp.addMutableTrack(withMediaType: .audio, preferredTrackID: CMPersistentTrackID(10 + $0)) }
 
-        func time(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 600) }
+        func time(_ s: Double) -> CMTime { .near(s) }
         /// 원본의 range를 at에 놓았을 때 장면이 꼭 있어야 하는 구간. 소리보다 영상이 짧은 파일이 있어 실제로 장면이 든 곳만 치고, 양 끝은 조금 뺀다.
         func sure(_ range: CMTimeRange, _ cover: CMTimeRange, at: CMTime) -> CMTimeRange {
             let have = range.intersection(cover), edge = time(0.1)

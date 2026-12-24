@@ -129,8 +129,8 @@ impl Painter {
         let mut mark = |id: &str, kind: &str, x: f64, y: f64, mw: f64, mh: f64| {
             boxes.push(Mark { id: id.into(), kind: kind.into(), x: (x + mw / 2.0) / bw, y: (y + mh / 2.0) / bh, w: mw / bw, h: mh / bh, handles: false, guides: vec![] });
         };
-        // 레이어가 나타나고 사라질 때 0→1→0으로 움직이는 값.
-        let ramp = |l: &Proposal, d: f64| ease(((t - l.start) / d).min((l.end - t) / d));
+        // 레이어가 나타나고 사라질 때 0→1→0으로 움직이는 값. d는 따로 정하지 않았을 때의 초.
+        let ramp = |l: &Proposal, d: f64| { let d = l.fade.unwrap_or(d); if d > 0.0 { ease(((t - l.start) / d).min((l.end - t) / d)) } else { 1.0 } };
         // 말하는 흐름을 따르는 모양에서, 지금까지 말한 단어 수.
         let said = |l: &Proposal, look: Look| if look.timed() && l.end > l.start { spoken(&parse(l.text.as_deref().unwrap_or("")), (t - l.start) / (l.end - l.start)) } else { -1 };
 
@@ -453,6 +453,20 @@ mod tests {
         assert!((m[0].x - 0.25).abs() < 0.01 && (m[0].h - 0.5).abs() < 0.01);
         assert_eq!(out.at(140, 180)[..2], [time_code(2.0), fake.seed("o.mp4")]);
         assert!(paint(&fake, &p, 6.5).1.is_empty());
+    }
+
+    #[test]
+    fn 나타나고_사라지는_시간을_정할_수_있다() {
+        let fake = Arc::new(Fake::new().file("s.mp4", 20.0, (640, 360), 1).file("o.mp4", 3.0, (640, 360), 0));
+        let mut p = Project::new(&fake.path("s.mp4"), None, 20.0, 0.0);
+        p.proposals = vec![Proposal { path: Some(fake.path("o.mp4")), scale: Some(1.0), place: Some(Place::Center), ..Proposal::manual(Kind::Image, 4.0, 6.0) }];
+        let (under, over) = (fake.seed("s.mp4"), fake.seed("o.mp4"));
+        let mut at = |p: &Project, t: f64| paint(&fake, p, t).0.at(320, 180)[1];
+        assert_eq!((at(&p, 3.9), at(&p, 4.0), at(&p, 5.0)), (under, under, over), "그대로 두면 서서히 나타난다");
+        p.proposals[0].fade = Some(0.0);
+        assert_eq!((at(&p, 3.99), at(&p, 4.0), at(&p, 5.97), at(&p, 6.0)), (under, over, over, under), "0이면 바로 나타나고 바로 사라진다");
+        p.proposals[0].fade = Some(1.0);
+        assert!(at(&p, 4.3) != under && at(&p, 4.3) != over && at(&p, 5.0) == over);
     }
 
     #[test]

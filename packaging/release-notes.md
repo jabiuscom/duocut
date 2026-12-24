@@ -1,3 +1,10 @@
+## 달라진 점
+
+- 조각이 많은 긴 영상에서 뒤로 갈수록 화면이 한 장씩 어긋나던 것을 고쳤습니다(맥).
+- 대본에서 지운 단어가 자막 목록과 타임라인에 남아 보이던 것을 고쳤습니다.
+- 그림·글 레이어가 나타나고 사라지는 시간을 정할 수 있습니다.
+- 앱이 만드는 음악과 효과음이 스테레오가 됐습니다.
+
 ## 내려받기
 
 | | 파일 | 되는 컴퓨터 |
@@ -15,6 +22,8 @@
 앱에 든 다른 사람의 공개 코드와 그 라이선스 글은 앱의 `설정 > 일반 > 쓰인 공개 소프트웨어`에서 볼 수 있습니다.
 
 <details><summary>English</summary>
+
+**What changed:** long videos with many cuts no longer drift by a frame (macOS); words deleted in the transcript no longer show in the caption list; you can set how long layers fade; built-in music and effects are now stereo.
 
 Free, no sign-up, no watermark. The app is in Korean only for now. It is not signed yet, so your computer shows a warning the first time.
 

@@ -52,7 +52,7 @@ function paintTl() {
   for (const r of rs) {
     const L = LANES[r.k], y = r.y - top; if (y > h || y + r.h < RULER) continue;
     g.fillStyle = sel.lane === r.k ? 'rgba(33,204,214,.10)' : 'rgba(255,255,255,.025)'; g.fillRect(GUT, y, w, r.h);
-    if (L.kind) { const row = proj().proposals.filter(q => q.kind === L.kind).map(q => [q, live(q)]), at = row.map(o => o[1].start).sort((a, b) => a - b); for (const [q, e] of row) if (see(e.start, e.end)) bar(e.start, e.end, y, r.h, L.color, { on: q.id === sel.item, until: at.find(s => s > e.start + .01) /* 겹친 막대에 가려 글자가 토막 나지 않게 다음 막대 앞까지만 쓴다 */, text: q.kind === 'effect' ? EFFECT[q.effect] : q.text?.replace(/\*([^*]+)\*/g, '$1') ?? called(q.path), dim: q.status === 'rejected' }); }
+    if (L.kind) { const row = proj().proposals.filter(q => q.kind === L.kind).map(q => [q, live(q)]), at = row.map(o => o[1].start).sort((a, b) => a - b); for (const [q, e] of row) if (see(e.start, e.end)) bar(e.start, e.end, y, r.h, L.color, { on: q.id === sel.item, until: at.find(s => s > e.start + .01) /* 겹친 막대에 가려 글자가 토막 나지 않게 다음 막대 앞까지만 쓴다 */, text: q.kind === 'effect' ? EFFECT[q.effect] : q.text?.replace(/\*([^*]+)\*/g, '$1') ?? called(q.path), dim: q.status === 'rejected' || q.gone }); }
     if (r.k === 'face') for (const s of st.segments) if (see(s.start, s.end)) bar(s.start, s.end, y, r.h, { pip: '#2f6a6e', screenOnly: '#3c3c42', faceFull: '#6a4c8c' }[s.layout], { text: (s.end - s.start) * k > 50 ? LAYOUT[s.layout] : '' });
     if (r.k === 'clip') st.clips.forEach(c => { const e = live(c); if (see(e.start, e.end)) bar(e.start, e.end, y, r.h, c.blank ? '#55555c' : L.color, { on: c.id === sel.clip, text: c.name }); });
     if (r.k === 'video') for (const c of st.clips) {

@@ -300,7 +300,7 @@ async fn produce(c: &Arc<Core>, r: &Request, e: &Errand) -> Res<(String, Made)> 
         }
         (Make::Sfx, Provider::System) => {
             let key = sound::EFFECTS.iter().find(|e| e.0 == text || e.1.starts_with(&text)).ok_or_else(|| format!("무료 효과음은 {} 가운데 고를 수 있습니다", sound::EFFECTS.map(|e| e.0).join(", ")))?.0;
-            bytes("wav", sound::wav(&sound::effect(key).unwrap()))
+            bytes("wav", sound::wav(&sound::both(sound::effect(key).unwrap())))
         }
         (Make::Music, Provider::System) => {
             let mood = sound::MOODS.iter().find(|m| m.0 == text || m.1 == text).ok_or_else(|| format!("무료 배경음은 {} 가운데 고를 수 있습니다", sound::MOODS.map(|m| m.0).join(", ")))?.0;

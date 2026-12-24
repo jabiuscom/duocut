@@ -387,6 +387,17 @@ fn 대본의_글로_자막을_만든다() {
     ok(&c, "cut_words", json!({ "ranges": [[find("음"), find("음")]] }));
     ok(&c, "auto_captions", json!({}));
     assert!(c.need().unwrap().spoken_layers().iter().any(|q| q.text.as_deref() == Some("열어요")), "지운 말은 자막에서도 빠진다");
+    // 목록에도 영상에 나오는 그대로 보인다. 그 글을 고쳐도 지운 말은 남아 있어서 되살리면 돌아온다.
+    let row = || { let v = c.view(); let q = v["project"]["proposals"].as_array().unwrap().iter().rfind(|q| q["kind"] == "caption").unwrap().clone(); (q["id"].as_str().unwrap().to_string(), q["text"].as_str().unwrap().to_string(), q["gone"] == true) };
+    let (id, shown, gone) = row();
+    assert_eq!((shown.as_str(), gone), ("열어요", false));
+    ok(&c, "update_layer", json!({ "id": id, "text": "문이 열어요" }));
+    assert_eq!((row().1.as_str(), lines()), ("문이 열어요", vec![line(2, "사진 정리함"), line(41, "음 문이 열어요")]));
+    ok(&c, "undo", json!({}));
+    ok(&c, "cut_words", json!({ "ranges": [[find("열어요"), find("열어요")]] }));
+    let (_, shown, gone) = row();
+    assert_eq!((shown.as_str(), gone), ("음 열어요", true), "통째로 지워진 자막은 표시만 한다");
+    ok(&c, "undo", json!({}));
     // 나중에 붙인 영상은 들어야 한다. 듣고 나면(말이 없었어도) 다시 듣지 않고, 전에 고친 단어도 남아 있다.
     ok(&c, "add_clip", json!({ "path": b }));
     deaf();

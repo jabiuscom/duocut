@@ -23,7 +23,8 @@ function itemProps(q) {
   const up = a => run('update_layer', { id: q.id, ...a }, true), rev = ['sync', 'cut', 'layout'].includes(q.kind), out = [];
   if (rev) out.push(section('제안', hint(q.note || '직접 넣은 것입니다.'), chips({ accepted: '승인', pending: '대기', rejected: '거절' }, q.status, v => run('review_proposals', { action: { accepted: 'accept', pending: 'pending', rejected: 'reject' }[v], ids: [q.id] }, true))));
   if (q.kind === 'sync') out.push(syncProps());
-  else out.push(section('시간', nudge('시작', q.start, v => up({ start: v })), nudge('끝', q.end, v => up({ end: v })), line('길이', el('span', { className: 'num', textContent: (q.end - q.start).toFixed(1) + '초' }))));
+  else out.push(section('시간', nudge('시작', q.start, v => up({ start: v })), nudge('끝', q.end, v => up({ end: v })), line('길이', el('span', { className: 'num', textContent: (q.end - q.start).toFixed(1) + '초' })),
+    rev || q.kind === 'sound' ? null : slider('나타남·사라짐', q.fade ?? (q.kind === 'image' ? .2 : q.effect === 'zoom' ? .4 : .25), 0, 2, .05, v => up({ fade: v }), v => v ? v.toFixed(2) + '초' : '바로')));
   if (q.text != null) out.push(section('글자', el('textarea', { rows: 3, value: q.text, maxLength: 300, oninput: (send => e => { if (e.target.value.trim()) send({ text: e.target.value }); })(pump(a => invoke('tool', { name: 'update_layer', args: { id: q.id, ...a } }))) }), hint('강조할 말은 *별표*로 감싸세요. 예: 오늘은 *무료*입니다')));
   if (q.kind === 'caption' || q.kind === 'text') out.push(section('모양', styleSwatches(q.style, conf().captionAccent, v => up({ style: v }), '전체 설정'), slider('크기', q.scale ?? 1, .3, 3, .05, v => up({ scale: v }))));
   if (q.kind === 'effect') out.push(section('효과', chips(EFFECT, q.effect, v => up({ effect: v })), q.effect === 'zoom' ? slider('배율', q.scale ?? 1.3, 1.05, 3, .05, v => up({ scale: v }), v => v.toFixed(2) + '배') : null));

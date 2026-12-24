@@ -117,7 +117,7 @@ private func run(_ op: String, _ data: Data, _ hook: Hook) async throws -> Any {
             g.videoComposition = b.video
             g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero
             do {
-                drawn = try await g.image(at: CMTime(seconds: t, preferredTimescale: 600)).image
+                drawn = try await g.image(at: .near(t)).image
                 if (g.customVideoCompositor as? DuoCompositor)?.missed ?? 0 == 0 { break }
             } catch where n < 3 { continue }
         }
@@ -297,7 +297,7 @@ private final class MarkView: NSView {
 
     init() { view.player = player; view.controlsStyle = .none; view.allowsVideoFrameAnalysis = false; marks.autoresizingMask = [.width, .height]; view.addSubview(marks) }
 
-    func seek(_ t: Double) { player.seek(to: CMTime(seconds: output(segments, t), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
+    func seek(_ t: Double) { player.seek(to: .near(output(segments, t)), toleranceBefore: .zero, toleranceAfter: .zero) }
     var time: Double { let o = player.currentTime().seconds; return o.isFinite ? source(segments, o) : 0 }
 
     func load(_ json: Data, at time: Double) {
@@ -325,7 +325,7 @@ private final class MarkView: NSView {
                 player.replaceCurrentItem(with: item)
                 shown = b
                 segments = b.segments
-                await player.seek(to: CMTime(seconds: output(segments, time), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+                await player.seek(to: .near(output(segments, time)), toleranceBefore: .zero, toleranceAfter: .zero)
                 if playing { player.play() }
             } catch {
                 guard g == generation else { return }
@@ -358,7 +358,7 @@ private final class MarkView: NSView {
 @_cdecl("duo_stage_seek_out") public func duoStageSeekOut(_ t: Double) {
     MainActor.assumeIsolated {
         let p = Stage.shared.player, d = p.currentItem?.duration.seconds ?? 0
-        p.seek(to: CMTime(seconds: max(0, t < 0 ? (d.isFinite ? d : 0) + t : t), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        p.seek(to: .near(max(0, t < 0 ? (d.isFinite ? d : 0) + t : t)), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 }
 @_cdecl("duo_stage_load") public func duoStageLoad(_ json: UnsafePointer<CChar>, _ at: Double) {

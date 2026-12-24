@@ -445,7 +445,8 @@ impl Core {
         if let Some(p) = p {
             let segs = p.segments();
             o["tokens"] = json!(p.tokens());
-            o["layers"] = json!(p.spoken_layers());
+            let said = p.spoken_layers();
+            o["layers"] = json!(said);
             o["hasWords"] = json!(p.words.as_ref().is_some_and(|w| w.values().any(|x| !x.is_empty())));
             o["outputDuration"] = json!(out_len(&segs));
             o["segments"] = json!(segs);
@@ -460,6 +461,10 @@ impl Core {
             o["playhead"] = json!(lock(&self.at).0);
             let mut v = json!(p);
             v.as_object_mut().unwrap().remove("words");
+            // 대본에서 지운 말은 자막 목록에도 안 보인다(영상에 나오는 그대로). 통째로 지워진 자막은 글을 두고 표시만 한다.
+            for q in v["proposals"].as_array_mut().into_iter().flatten().filter(|q| q["kind"] == "caption") {
+                match said.iter().find(|x| q["id"] == x.id.as_str()) { Some(x) => q["text"] = json!(x.text), None => q["gone"] = json!(true) }
+            }
             o["project"] = v;
         }
         o["jobs"] = json!(*lock(&self.jobs));

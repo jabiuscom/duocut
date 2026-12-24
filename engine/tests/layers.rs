@@ -34,5 +34,10 @@ fn 영상_레이어가_열한_개여도_모두_나온다() {
         assert!(middle(&p, t + 0.35, &dir) > 230, "{i}번째 레이어가 안 보인다");
         assert!(middle(&p, t + 1.1, &dir) < 20, "{i}번째 레이어가 끝난 뒤에도 보인다");
     }
+    // 나타나는 시간을 0으로 하면 첫 장부터 마지막 장까지 그대로 보인다.
+    p.proposals = vec![layer(3.0, 4.0)];
+    assert!(middle(&p, 3.0, &dir) < 20 && middle(&p, 3.0 + 29.0 / 30.0, &dir) < 120, "그대로 두면 서서히 나타나고 사라진다");
+    p.proposals[0].fade = Some(0.0);
+    assert!([3.0, 3.5, 3.0 + 29.0 / 30.0].iter().all(|t| middle(&p, *t, &dir) > 230) && middle(&p, 4.0, &dir) < 20, "바로 나타나고 바로 사라진다");
     std::fs::remove_dir_all(&dir).unwrap();
 }
