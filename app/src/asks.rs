@@ -80,17 +80,18 @@ fn open<'a>(c: &'a Core, who: Who, room: Option<Room>, keep: Option<Keep>, title
     if let Some(r) = room { crate::remote::asked(c, &id, &title, &detail, r); }
     Ok(Some((Open { c, id, ok: false }, rx)))
 }
-/// 답이 올 때까지 기다린다. 5분 동안 답이 없으면 거절로 본다. 뒤에 서 있어서 아직 보이지 않는 동안은 세지 않는다.
+/// 답이 올 때까지 기다린다. 정해 둔 시간(처음에는 5분) 동안 답이 없으면 거절로 본다. 뒤에 서 있어서 아직 보이지 않는 동안은 세지 않는다.
 /// 묻던 일이 멈추거나 버려지면 물음도 사라진다. no는 허락하지 않았을 때 할 말.
 pub async fn wait(c: &Core, who: Who, room: Option<Room>, keep: Option<Keep>, title: &str, detail: &str, no: &str) -> Res<()> {
     let Some((mut o, mut rx)) = open(c, who, room, keep, title, detail)? else { return Ok(()) };
-    let mut left = 3000;
+    let minutes = c.minutes();
+    let mut left = minutes * 600;
     while left > 0 {
         if let Ok(r) = tokio::time::timeout(Duration::from_millis(100), &mut rx).await { o.ok = r.unwrap_or(false); break; }
         talk::going()?;
         if o.shown() { left -= 1; }
     }
-    if o.ok { talk::going() } else { Err(no.into()) }
+    if o.ok { talk::going() } else { Err(no.replace("5분 안에", &format!("{minutes}분 안에"))) }
 }
 /// 도구가 도는 실에서 묻는다.
 pub fn permit(c: &Core, who: Who, keep: Option<Keep>, title: &str, detail: &str, no: &str) -> Res<()> { tauri::async_runtime::block_on(wait(c, who, talk::room(), keep, title, detail, no)) }

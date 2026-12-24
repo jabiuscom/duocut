@@ -195,11 +195,38 @@ fn 메신저로_시키고_받는다() {
     ok(&c, "export", json!({}));
     finished();
     assert_eq!(phone.count(), n);
-    remote::exports(&c, Kind::Telegram, true).unwrap();
+    remote::choose(&c, Kind::Telegram, "exports", true).unwrap();
     ok(&c, "export", json!({}));
     phone.got(n, "sendVideo", "완성했습니다");
     finished();
     assert_eq!(std::fs::read_dir(dir.join("exports")).unwrap().count(), 3);
+
+    // 바로 하는 명령: 되돌리고, 다시 하고, 목록을 보고, 번호로 연다. AI는 부르지 않는다.
+    let (n, asked, now) = (phone.count(), seen.lock().unwrap().len(), c.project());
+    phone.say(7, "/undo");
+    phone.got(n, "sendMessage", "되돌렸습니다");
+    phone.got(n, "sendPhoto", "지점의 장면");
+    assert!(c.project() != now);
+    let n = phone.count();
+    phone.say(7, "/redo");
+    phone.got(n, "sendPhoto", "지점의 장면");
+    assert!(c.project() == now);
+    phone.say(7, "/open 9");
+    phone.got(n, "sendMessage", "목록에 없습니다");
+    phone.say(7, "/list");
+    phone.got(n, "sendMessage", "1. 시험");
+    // 그림을 끄면 글만 온다. 보여 달라고 하면 그래도 보낸다.
+    remote::choose(&c, Kind::Telegram, "pictures", false).unwrap();
+    assert!(remote::choose(&c, Kind::Telegram, "없는 것", true).is_err() && view()["pictures"] == false);
+    let n = phone.count();
+    phone.say(7, "/open 1");
+    phone.got(n, "sendMessage", "열린 프로젝트: 시험");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!phone.calls.lock().unwrap()[n..].iter().any(|c| c.0 == "sendPhoto"));
+    assert_eq!(seen.lock().unwrap().len(), asked);
+    phone.say(7, "장면");
+    phone.got(n, "sendPhoto", "지점의 장면");
+    remote::choose(&c, Kind::Telegram, "pictures", true).unwrap();
 
     // 멈추기: 하던 일과 기다리던 일을 모두 그만둔다.
     let n = phone.count();
@@ -468,7 +495,7 @@ fn 메신저로_준_파일을_바르게_쓴다() {
 fn 메신저로_짝에게만_보낸다() {
     let p = Pair::new("remote-owner");
     let (phone, c, room) = (&p.phone, &p.c, Room { kind: Kind::Telegram, chat: "7".into() });
-    remote::exports(c, Kind::Telegram, true).unwrap();
+    remote::choose(c, Kind::Telegram, "exports", true).unwrap();
     let n = phone.count();
     ok(c, "export", json!({}));
     phone.got(n, "sendVideo", "완성했습니다");
@@ -631,13 +658,13 @@ fn 메신저로_보내다가_스위치를_끄면_그만둔다() {
     let (phone, c) = (&p.phone, &p.c);
     let film = p.dir.join("완성.mp4");
     video(c, &film);
-    remote::exports(c, Kind::Telegram, true).unwrap();
+    remote::choose(c, Kind::Telegram, "exports", true).unwrap();
     let n = phone.count();
     phone.hold("sendVideo");
     remote::exported(c, None, Ok(film.to_string_lossy().into()));
     phone.got(n, "sendVideo", "완성했습니다");
     assert!(c.doing().is_some());
-    remote::exports(c, Kind::Telegram, false).unwrap();
+    remote::choose(c, Kind::Telegram, "exports", false).unwrap();
     p.rest();
     phone.hold("");
     // 이 방에서 시킨 영상은 스위치와 상관없이 보낸다.

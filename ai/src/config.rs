@@ -17,7 +17,7 @@ impl Job {
     /// 고를 수 있는 것들. 새 AI를 붙이면 여기에 더한다.
     pub fn providers(self) -> &'static [Provider] {
         use Provider::*;
-        match self { Job::Chat => &[ClaudeCode, Codex, Anthropic, Openai, Gemini, Local], Job::Image => &[Openai, Gemini], Job::Video => &[Gemini], Job::Voice | Job::Sound | Job::Music => &[System, Elevenlabs], Job::Matte => &[System],
+        match self { Job::Chat => &[ClaudeCode, Codex, Anthropic, Openai, Gemini, Local], Job::Image => &[Openai, Gemini], Job::Video => &[Gemini], Job::Voice => &[System, Gemini, Elevenlabs], Job::Sound | Job::Music => &[System, Elevenlabs], Job::Matte => &[System],
             // 윈도우에는 한국어를 받아쓰는 기본 기능이 없어 바깥 서비스만 고를 수 있다.
             Job::Speech => if cfg!(windows) { &[Elevenlabs] } else { &[System, Elevenlabs] } }
     }

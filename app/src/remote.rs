@@ -21,7 +21,9 @@ pub struct Room { pub kind: Kind, pub chat: String }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct Line { on: bool, owner: Option<Owner>, /// 컴퓨터에서 내보낸 영상도 보낼지
-    exports: bool }
+    exports: bool, /// 편집이 바뀐 뒤에 장면 그림을 보내지 않을지
+    plain: bool, /// 앱이 켜져 말을 들을 수 있게 되면 알릴지
+    hello: bool }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Owner { chat: String, user: String, name: String }
 
@@ -38,7 +40,9 @@ struct Live { bot: Option<Bot>, job: Option<AbortHandle>, state: State, note: St
     working: bool, busy: bool, /// "멈춰"를 받거나 짝을 끊은 횟수. 이 수가 바뀌면 기다리던 부탁을 그만둔다.
     stops: u32, /// 늦게 온 말은 하지 않는다고 알렸는지(이어질 때마다 한 번)
     told: bool, /// 받지 못한 말이 있을 수 있다고 알렸는지(다시 말을 걸 때까지 한 번)
-    missed: bool, /// 받아서 보관함에 넣었지만 아직 AI에게 알려 주지 않은 파일
+    missed: bool, /// 켜졌다고 알렸는지(앱을 켤 때마다 한 번)
+    greeted: bool, /// 마지막으로 보여 준 프로젝트 목록. "/open 2"의 2가 무엇인지 안다
+    listed: Vec<(String, String)>, /// 받아서 보관함에 넣었지만 아직 AI에게 알려 주지 않은 파일
     sent: Vec<String>,
     asks: HashMap<String, Sent> }
 /// 짝을 맺는 번호. 몇 번 틀리거나 오래 지나면 버린다.
@@ -120,7 +124,7 @@ pub fn view(c: &Core) -> Value {
         c.remote.live(k, |l| {
             if l.code.as_ref().is_some_and(|x| x.made.elapsed().as_secs() > MINUTES * 60) { l.code = None; }
             let code = l.code.as_ref().map(|x| json!({ "text": x.text, "minutes": MINUTES, "link": if k == Kind::Telegram && !l.link.is_empty() { format!("{}?start={}", l.link, x.text) } else { l.link.clone() } }));
-            json!({ "id": k, "label": k.label(), "on": line.on, "state": l.state, "note": l.note, "name": l.name, "link": l.link, "owner": line.owner.map(|o| o.name), "exports": line.exports, "code": code })
+            json!({ "id": k, "label": k.label(), "on": line.on, "state": l.state, "note": l.note, "name": l.name, "link": l.link, "owner": line.owner.map(|o| o.name), "exports": line.exports, "pictures": !line.plain, "hello": line.hello, "code": code })
         })
     }))
 }
@@ -163,7 +167,13 @@ pub fn code(c: &Core, k: Kind) -> Res<()> {
     shown(c);
     Ok(())
 }
-pub fn exports(c: &Core, k: Kind, on: bool) -> Res<()> { c.remote.set(k, |l| l.exports = on)?; shown(c); Ok(()) }
+/// 메신저마다 켜고 끄는 것. what: exports, pictures, hello
+pub fn choose(c: &Core, k: Kind, what: &str, on: bool) -> Res<()> {
+    match what { "exports" => return exports(c, k, on), "pictures" => c.remote.set(k, |l| l.plain = !on)?, "hello" => c.remote.set(k, |l| l.hello = on)?, _ => return Err("모르는 설정입니다".into()) }
+    shown(c);
+    Ok(())
+}
+fn exports(c: &Core, k: Kind, on: bool) -> Res<()> { c.remote.set(k, |l| l.exports = on)?; shown(c); Ok(()) }
 /// 이어졌는지 글을 보내 본다.
 pub async fn test(c: &Core, k: Kind) -> Res<()> {
     let (Some(b), Some(o)) = (c.remote.bot(k), c.remote.line(k).owner) else { return Err("아직 연결된 사람이 없습니다".into()) };
@@ -198,6 +208,10 @@ pub fn heard(c: &Arc<Core>, k: Kind, e: Event) {
         Event::Online { name, link, fresh } => {
             c.remote.live(k, |l| { l.state = State::Online; l.note = String::new(); l.name = name; l.link = link; l.told = false; });
             shown(c);
+            // 다시 이어질 때마다가 아니라 앱을 켰을 때 한 번만 알린다. 막 짝을 맺은 사람은 이미 안다.
+            let first = !c.remote.live(k, |l| std::mem::replace(&mut l.greeted, true));
+            let line = c.remote.line(k);
+            if let Some(o) = line.owner.filter(|_| first && line.hello) { reply(c, Room { kind: k, chat: o.chat }, "컴퓨터에서 DuoCut이 켜졌습니다. 이제 시킬 수 있습니다.".into()); }
             // 컴퓨터가 밤새 잠깐씩 깨어나 다시 이어져도 한 번만 알린다.
             if let Some(o) = c.remote.line(k).owner.filter(|_| fresh) { if !c.remote.live(k, |l| std::mem::replace(&mut l.missed, true)) { reply(c, Room { kind: k, chat: o.chat }, "연결이 끊겨 있던 동안 온 말은 받지 못했습니다. 지금도 필요하면 다시 보내 주세요.".into()); } }
         }
@@ -275,9 +289,9 @@ async fn until<T>(over: impl Fn() -> bool, f: impl Future<Output = T>) -> Option
 
 // 바로 하는 말
 
-const HELP: &str = "하고 싶은 편집을 말로 적어 보내 주세요. 예: 말 없는 부분 잘라 줘, 자막 만들어 줘, 처음 10초에 제목 넣어 줘\n사진이나 영상을 보내면 보관함에 넣습니다. 설명을 함께 적으면 바로 씁니다.\n\n/state 지금 상태\n/shot 지금 장면 보기\n/export 완성 영상 만들어 받기\n/stop 하던 일 멈추기\n/new 새 대화\n/help 쓰는 방법";
+const HELP: &str = "하고 싶은 편집을 말로 적어 보내 주세요. 예: 말 없는 부분 잘라 줘, 자막 만들어 줘, 처음 10초에 제목 넣어 줘\n사진이나 영상을 보내면 보관함에 넣습니다. 설명을 함께 적으면 바로 씁니다.\n\n/state 지금 상태\n/shot 지금 장면 보기\n/list 최근 프로젝트 보기\n/open 2 목록의 2번 열기\n/undo 마지막 편집 되돌리기\n/redo 되돌린 것 다시 하기\n/export 완성 영상 만들어 받기\n/stop 하던 일 멈추기\n/new 새 대화\n/help 쓰는 방법";
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Command { State, Shot, Export, Stop, New, Help }
+enum Command { State, Shot, Export, Stop, New, Help, List, Open(usize), Undo, Redo }
 impl Command {
     /// "/state", "!state", "/state@봇이름", 또는 이 낱말만 적은 말. busy: 지금 멈출 것이 있는지.
     fn read(text: &str, busy: bool) -> Option<Command> {
@@ -285,7 +299,11 @@ impl Command {
         let word = t.strip_prefix(['/', '!']).map(|w| w.split(['@', ' ']).next().unwrap_or("").to_string());
         // 명령 뒤에 할 일을 더 적었으면 AI가 읽게 한다. 버리면 시킨 일이 소리 없이 사라진다.
         let more = word.is_some() && t.contains(char::is_whitespace);
+        // "/open 2"만 번호를 함께 읽는다. 번호가 아니면 AI가 읽고 이름으로 찾는다.
+        if let (Some("open" | "열기"), Some(n)) = (word.as_deref(), t.split_whitespace().nth(1)) { return n.parse().ok().filter(|_| t.split_whitespace().count() == 2).map(Command::Open); }
         Some(match word.as_deref().unwrap_or(&t) {
+            "list" | "목록" | "undo" | "되돌리기" | "redo" if more => return None,
+            "list" | "목록" | "open" => Command::List, "undo" | "되돌리기" => Command::Undo, "redo" => Command::Redo,
             "state" | "상태" | "shot" | "장면" | "화면" | "export" | "내보내기" | "new" if more => return None,
             "state" | "상태" => Command::State, "shot" | "장면" | "화면" => Command::Shot, "export" | "내보내기" => Command::Export,
             "new" | "새 대화" | "새대화" => Command::New, "help" | "start" | "도움말" => Command::Help, w if halts(w, busy) => Command::Stop,
@@ -323,6 +341,28 @@ async fn command(c: &Arc<Core>, r: Room, x: Command) {
     match x {
         Command::State => say(c, &b, &r, &status(c, &r)).await,
         Command::Shot => if let Err(e) = shot(c, &b, &r, "").await { say(c, &b, &r, &e).await },
+        Command::List => {
+            let c2 = c.clone();
+            let l: Vec<(String, String)> = tokio::task::spawn_blocking(move || crate::projects::list(&c2)).await.unwrap_or_default().iter().take(10).filter_map(|p| Some((p["id"].as_str()?.to_string(), p["name"].as_str()?.to_string()))).collect();
+            let text = if l.is_empty() { "저장된 프로젝트가 없습니다.".into() } else { format!("최근 프로젝트입니다. 열려면 /open 과 번호를 보내 주세요.\n\n{}", l.iter().enumerate().map(|(i, p)| format!("{}. {}", i + 1, p.1)).collect::<Vec<_>>().join("\n")) };
+            c.remote.live(r.kind, |x| x.listed = l);
+            say(c, &b, &r, &text).await
+        }
+        Command::Open(_) | Command::Undo | Command::Redo => {
+            // AI가 고치는 도중에 되돌리거나 다른 것을 열면 AI의 일이 엉킨다.
+            if c.talk.busy() { return say(c, &b, &r, "AI가 일하는 중입니다. 끝난 뒤에 다시 보내거나, 먼저 '멈춰'라고 보내 주세요.").await; }
+            let (tool, args) = match x {
+                Command::Undo => ("undo", json!({})), Command::Redo => ("redo", json!({})),
+                Command::Open(n) => match c.remote.live(r.kind, |l| n.checked_sub(1).and_then(|i| l.listed.get(i).cloned())) { Some(p) => ("open_project", json!({ "id": p.0 })), None => return say(c, &b, &r, "그 번호가 목록에 없습니다. /list 로 먼저 목록을 보여 드리겠습니다.").await },
+                _ => return,
+            };
+            let c2 = c.clone();
+            let said = tokio::task::spawn_blocking(move || tools::run(&c2, Who::User, tool, &args)).await.unwrap_or_else(|e| Err(e.to_string()));
+            match said {
+                Ok(t) => { say(c, &b, &r, &if let Command::Open(_) = x { format!("{t}\n\n{}", status(c, &r)) } else { t }).await; if !c.remote.line(r.kind).plain { let _ = shot(c, &b, &r, "").await; } }
+                Err(e) => say(c, &b, &r, &e).await,
+            }
+        }
         _ => say(c, &b, &r, HELP).await,
     }
 }
@@ -431,7 +471,8 @@ async fn obey(c: &Arc<Core>, b: &Bot, o: Order, stops: u32) {
     };
     let changed = c.project() != was;
     let look = changed || c.remote.show.load(Relaxed);   // 답을 보내는 동안 다른 메신저의 일이 시작되면 지워진다
-    let picture = async || if let Err(e) = shot(c, b, r, "").await { log(&format!("장면을 보내지 못함: {e}")); };
+    let quiet = !c.remote.show.load(Relaxed) && c.remote.line(r.kind).plain;   // 보여 달라고 한 장면은 스위치와 상관없이 보낸다
+    let picture = async || if quiet {} else if let Err(e) = shot(c, b, r, "").await { log(&format!("장면을 보내지 못함: {e}")); };
     match answer {
         Err(_) => if !stopped() { say(c, b, r, "컴퓨터에서 멈췄습니다.").await },
         Ok(Err(e)) => {
@@ -466,7 +507,7 @@ pub fn asked(c: &Core, id: &str, title: &str, detail: &str, r: Room) {
     // 긴 글은 나뉘어 가고 단추는 마지막 글에 붙는다. 그래도 다 보낼 수 없을 만큼 길면, 보지 못한 것을 허락하지 않게 거절만 할 수 있다.
     let whole = detail.chars().count() <= 8000;
     let (detail, more) = if whole { (detail.into(), "") } else { (cut(detail, 1500), "너무 길어서 여기에 다 보여 드릴 수 없습니다. 허락하려면 컴퓨터의 DuoCut에서 모두 본 다음에 눌러 주세요.\n") };
-    let (lines, live, id, text) = (c.remote.lines.clone(), c.remote.live.clone(), id.to_string(), plain(r.kind, &format!("{title}\n\n{detail}\n\n{more}5분 안에 답이 없으면 하지 않습니다.")));
+    let (lines, live, id, text) = (c.remote.lines.clone(), c.remote.live.clone(), id.to_string(), plain(r.kind, &format!("{title}\n\n{detail}\n\n{more}{}분 안에 답이 없으면 하지 않습니다.", c.minutes())));
     tauri::async_runtime::spawn(async move {
         let (yes, no) = (format!("once:{id}"), format!("no:{id}"));
         // 인터넷이 끊겨 다시 보내는 사이에 짝을 바꿨을 수 있다. 앞 사람에게 보여 주면 안 되는 것이 들어 있다.

@@ -1,6 +1,36 @@
 'use strict';
-// 단축키, 파일 끌어다 놓기, 앱에서 오는 소식. 마지막에 화면을 시작한다.
-const SHORTCUTS = [['스페이스', '재생·멈춤'], ['I · O', '구간의 처음·끝'], ['← →', `한 프레임 (${MAC ? '⇧' : 'Shift'}와 함께 1초)`], [CMD + 'A', '전체 구간'], ['Delete', '고른 것 지우기'], [CMD + 'Delete', '구간 자르기'], [CMD + 'B', '나누기'], [CMD + 'C · V · X · D', '복사·붙이기·잘라내기·복제'], [CMD + 'T', '자막 넣기'], [SHIFT + CMD + 'T', '제목 넣기'], [CMD + 'R', '자동 개선'], [CMD + 'Enter', '제안 모두 승인'], [CMD + 'Z', '되돌리기'], [SHIFT + CMD + 'Z', '다시 하기'], [CMD + 'E', '내보내기'], [CMD + 'N · O', '새 프로젝트 · 열기'], [SHIFT + CMD + '0', '시작 화면으로'], ['Esc', '선택 풀기']];
+// 단축키(처음 글쇠와 하는 일의 표), 파일 끌어다 놓기, 앱에서 오는 소식. 마지막에 화면을 시작한다.
+// 하는 일마다: 이름, 처음 글쇠들, 하는 일, 그리고 home(시작 화면에서도 듣는다)·hold(누르고 있으면 되풀이한다). Mod는 맥의 ⌘, 윈도우의 Ctrl이다.
+const frame = n => () => seek(now + n / 30), jump = n => () => seek(now + n * prefs.jump), step = d => { const l = [0, ...st.clips.flatMap(c => [c.start, c.end]), ...proj().proposals.filter(q => !['sync'].includes(q.kind) && q.status !== 'rejected').flatMap(q => [q.start, q.end]), proj().duration].sort((a, b) => a - b), t = d > 0 ? l.find(x => x > now + .02) : l.findLast(x => x < now - .02); if (t != null) seek(t); };
+const ACTS = {
+  '보기': {
+    play: ['재생·멈춤', ['Space'], () => toggle()], prev: ['한 프레임 뒤로', ['ArrowLeft'], frame(-1), 'hold'], next: ['한 프레임 앞으로', ['ArrowRight'], frame(1), 'hold'],
+    back: ['정한 초만큼 뒤로', ['Shift+ArrowLeft'], jump(-1), 'hold'], ahead: ['정한 초만큼 앞으로', ['Shift+ArrowRight'], jump(1), 'hold'], up: ['이전 나뉜 곳으로', ['ArrowUp'], () => step(-1), 'hold'], down: ['다음 나뉜 곳으로', ['ArrowDown'], () => step(1), 'hold'],
+    first: ['맨 앞으로', ['Home'], () => seek(0)], last: ['맨 끝으로', ['End'], () => seek(proj().duration)], bigger: ['타임라인 늘이기', ['Mod+='], () => setZoom(zoom * 1.4), 'hold'], smaller: ['타임라인 줄이기', ['Mod+-'], () => setZoom(zoom / 1.4), 'hold'],
+  },
+  '고르기': { markin: ['구간의 처음', ['I'], () => setMark(now, mark[1])], markout: ['구간의 끝', ['O'], () => setMark(mark[0], now)], all: ['전체 구간', ['Mod+A'], () => selectAll()] },
+  '고치기': {
+    undo: ['되돌리기', ['Mod+Z'], () => run('undo', {}, true), 'hold'], redo: ['다시 하기', ['Shift+Mod+Z', 'Mod+Y'], () => run('redo', {}, true), 'hold'], split: ['나누기', ['Mod+B'], () => splitNow()], trash: ['고른 것 지우기', ['Delete'], () => removeSel()], cut: ['구간 자르기', ['Mod+Delete'], () => cutMarked()],
+    copy: ['복사', ['Mod+C'], () => copySel()], paste: ['붙이기', ['Mod+V'], () => canPaste() && pasteNow()], cutout: ['잘라내기', ['Mod+X'], () => cutOut()], dup: ['복제', ['Mod+D'], () => dupSel()],
+    caption: ['자막 넣기', ['Mod+T'], () => addText('caption')], title: ['제목 넣기', ['Shift+Mod+T'], () => addText('title')],
+  },
+  '자동과 AI': { improve: ['자동 개선', ['Mod+R'], () => run('auto_improve')], accept: ['제안 모두 승인', ['Mod+Enter'], () => run('review_proposals', { action: 'accept' })], captions: ['자동 자막 만들기', [], () => hear('auto_captions')], ask: ['AI에게 말하기', ['Mod+K'], () => { go('chat'); setTimeout(() => sayBox.focus(), 0); }] },
+  '파일': { export: ['내보내기', ['Mod+E'], () => exportNow()], create: ['새 프로젝트', ['Mod+N'], () => newBlank(), 'home'], open: ['열기', ['Mod+O'], () => openPair(), 'home'], home: ['시작 화면으로', ['Shift+Mod+0'], () => goHome()], settings: ['설정', ['Mod+,'], () => settings(), 'home'] },
+};
+const ACT = Object.assign({}, ...Object.values(ACTS)), keysOf = id => id in prefs.keys ? [prefs.keys[id]].filter(Boolean) : ACT[id][1];
+/** 누른 글쇠를 "Shift+Mod+T" 모양으로 적는다. 글자판의 자리로 보므로 한글로 놓고 눌러도 같다. 보조 글쇠만 눌렀으면 빈 글. */
+const CODES = { Backspace: 'Delete', NumpadEnter: 'Enter', Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']', Backslash: '\\', Backquote: '`', Minus: '-', Equal: '=', NumpadAdd: '=', NumpadSubtract: '-' };
+function comboOf(e) {
+  const c = e.code || '', k = /^Key[A-Z]$/.test(c) ? c.slice(3) : /^(Digit|Numpad)\d$/.test(c) ? c.slice(-1) : CODES[c] || (/^(F\d+|Space|Enter|Delete|Home|End|PageUp|PageDown|Arrow\w+)$/.test(c) ? c : '');
+  return k && [e.altKey && 'Alt', (MAC ? e.ctrlKey : e.metaKey) && 'Extra', e.shiftKey && 'Shift', (MAC ? e.metaKey : e.ctrlKey) && 'Mod', k].filter(Boolean).join('+');
+}
+/** 사람에게 보일 모양: 맥은 ⇧⌘T, 윈도우는 Ctrl+Shift+T */
+const NAMES = { Space: '스페이스', ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', ...(MAC ? { Alt: '⌥', Extra: '⌃', Shift: '⇧', Mod: '⌘' } : { Extra: 'Win', Mod: 'Ctrl' }) };
+const showKey = k => { const l = k.split('+'); if (!MAC && l.includes('Shift') && l.includes('Mod')) { l.splice(l.indexOf('Mod'), 1); l.unshift('Mod'); } return l.map(x => NAMES[x] || x).join(MAC ? '' : '+'); };
+const keyName = id => keysOf(id).map(showKey)[0] || '';
+/** 단추에 뜨는 설명. 지금 정해진 글쇠를 함께 적는다 */
+const withKey = (text, id) => { const k = keyName(id); return k ? `${text} (${k})` : text; };
+const actOf = combo => Object.keys(ACT).find(id => keysOf(id).includes(combo));
 addEventListener('keydown', e => {
   const win = $('modals').lastElementChild;
   if (win) { if (e.key === 'Escape') win.shut?.(); return; }
@@ -9,23 +39,11 @@ addEventListener('keydown', e => {
   if (e.isComposing) return;
   if ((e.key === ' ' || e.key === 'Enter') && !e.metaKey && !e.ctrlKey && e.target.closest?.('button,[role=tab]')) return;   // 자판으로 고른 단추는 그 단추를 누른다
   if (!hand && (e.target.matches('input[type=range]') && e.key.startsWith('Arrow') || e.target.matches('input[type=checkbox]') && e.key === ' ')) return;   // Tab으로 고른 막대와 스위치도 그렇다
-  // 한글 자판에서도 같은 자리의 키로 듣는다.
-  const cmd = MAC ? e.metaKey : e.ctrlKey, k = e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : e.key, on = f => { e.preventDefault(); if (!e.repeat || ['ArrowLeft', 'ArrowRight', 'z'].includes(k)) f(); };
-  if (cmd && k === 'n') return on(() => newBlank());
-  if (cmd && k === 'o') return on(openPair);
-  if (cmd && k === ',') return on(() => settings());
-  if (!st.open || cmd && k === 'c' && String(getSelection())) return;   // 글을 골라 두었으면 그 글을 복사한다
-  if (cmd) {
-    const m = { z: () => run(e.shiftKey ? 'redo' : 'undo', {}, true), y: () => run('redo', {}, true), x: cutOut, c: copySel, v: () => canPaste() && pasteNow(), d: dupSel, b: splitNow, t: () => addText(e.shiftKey ? 'title' : 'caption'), a: selectAll, e: exportNow, r: () => run('auto_improve'), Backspace: cutMarked, Delete: cutMarked, Enter: () => run('review_proposals', { action: 'accept' }) };
-    if (e.shiftKey && (k === '0' || e.code === 'Digit0')) return on(goHome);
-    if (m[k]) on(m[k]);
-    return;
-  }
-  if (e.altKey) return;
-  if (k === ' ') on(toggle); else if (k === 'i') on(() => setMark(now, mark[1])); else if (k === 'o') on(() => setMark(mark[0], now));
-  else if (k === 'Backspace' || k === 'Delete') on(removeSel);
-  else if (k === 'Escape') on(() => { pick = null; mark = [null, null]; select({}); drawLayouts(); });
-  else if (k === 'ArrowLeft' || k === 'ArrowRight') on(() => seek(now + (k === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : 1 / 30)));
+  if (e.key === 'Escape') { if (st.open) { e.preventDefault(); pick = null; mark = [null, null]; select({}); drawLayouts(); } return; }   // 풀기는 바꾸지 못한다. 어디서나 빠져나오는 글쇠다
+  const id = actOf(comboOf(e)), a = ACT[id];
+  if (!a || !st.open && a[3] !== 'home') return;
+  if (id === 'copy' && String(getSelection())) return;   // 글을 골라 두었으면 그 글을 복사한다
+  e.preventDefault(); if (!e.repeat || a[3] === 'hold') a[2]();
 });
 addEventListener('contextmenu', e => { if (!e.target.matches('textarea,input')) e.preventDefault(); });
 // 마우스로 누른 단추·스위치·막대는 초점을 놓는다. 그래야 다음 스페이스가 재생으로 간다.
@@ -53,8 +71,8 @@ let lastOut = null;
 listen('state', async () => {
   wake(); await refresh(); const x = st.export || {}, id = x.error || x.last ? x.seconds + (x.error || x.last) : null;
   if (!id || id === lastOut) return; lastOut = id;
-  if (x.error) toast('내보내지 못했습니다: ' + x.error); else toast(`내보냈습니다 (${Math.round(x.seconds)}초): ${base(x.last)}`, MAC ? 'Finder에서 보기' : '폴더에서 보기', () => reveal(x.last));
+  if (x.error) toast('내보내지 못했습니다: ' + x.error); else { if (prefs.reveal) reveal(x.last); toast(`내보냈습니다 (${Math.round(x.seconds)}초): ${base(x.last)}`, MAC ? 'Finder에서 보기' : '폴더에서 보기', () => reveal(x.last)); }
 });
 // 다른 앱에서 녹화하고 돌아오면 시작 화면의 목록을 새로 읽는다.
 listen('tauri://focus', () => { if (!st.open && homeData && !$('modals').childElementCount) freshHome(); });
-refresh().then(() => { if (!st.open) loadHome(); if (st.thinking) setThinking(true); }); who(); tick();
+loadPrefs().then(refresh).then(() => { if (!st.open) loadHome(); if (st.thinking) setThinking(true); }); who(); tick();

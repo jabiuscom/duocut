@@ -45,6 +45,7 @@ impl Request {
             (Make::Image, Provider::Openai) => Some("약 $0.04".into()),
             (Make::Image, _) => Some("약 $0.05".into()),
             (Make::Video, _) => Some(format!("약 ${:.2}", gen::video_seconds(self.seconds.unwrap_or(6.0)) as f64 * 0.07)),
+            (Make::Voice, Provider::Gemini) => Some(format!("Gemini 사용료, 글자 {}자 분량. 무료 키면 0원", self.prompt.trim().chars().count())),
             (Make::Voice, _) if !self.prompt.trim().is_empty() => Some(format!("ElevenLabs 크레딧, 글자 {}자 분량", self.prompt.trim().chars().count())),
             (Make::Sfx | Make::Music, _) if self.length().is_some() => Some(format!("ElevenLabs 크레딧, {}초 분량", (self.length().unwrap_or(0.0) * 10.0).round() / 10.0)),
             _ => Some("ElevenLabs 크레딧 사용".into()),
@@ -321,6 +322,7 @@ async fn produce(c: &Arc<Core>, r: &Request, e: &Errand) -> Res<(String, Made)> 
             };
             bytes("mp4", gen::gemini_video(&text, r.seconds.unwrap_or(6.0), shape, first).await?)
         }
+        (Make::Voice, Provider::Gemini) => { note(c, id, "Gemini가 읽는 중…", None); bytes("wav", gen::gemini_voice(&text, r.voice.as_deref().unwrap_or("")).await?) }
         (Make::Voice, _) => { note(c, id, "ElevenLabs가 읽는 중…", None); bytes("mp3", gen::eleven_voice(&text, r.voice.as_deref().unwrap_or(""), r.speed).await?) }
         (Make::Sfx, _) => { note(c, id, "ElevenLabs가 만드는 중…", None); bytes("mp3", gen::eleven_sound(&text, r.length()).await?) }
         (Make::Music, _) => { note(c, id, "ElevenLabs가 작곡하는 중…", None); bytes("mp3", gen::eleven_music(&text, r.length().unwrap_or(60.0)).await?) }

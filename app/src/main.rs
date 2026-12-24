@@ -70,7 +70,7 @@ async fn make_options(c: S<'_>) -> Res<Value> { let c = c.inner().clone(); work(
 #[tauri::command]
 fn make_cost(c: S, r: make::Request) -> Res<Option<String>> { make::cost(&c, r) }
 #[tauri::command]
-async fn paid_voices() -> Res<Vec<(String, String)>> { duocut_ai::gen::voices().await }
+async fn paid_voices(provider: Provider) -> Res<Vec<(String, String)>> { if provider == Provider::Gemini { Ok(duocut_ai::gen::GEMINI_VOICES.map(|v| (v.into(), v.into())).to_vec()) } else { duocut_ai::gen::voices().await } }
 /// 화면(웹)에서 난 오류나 알림(미리보기 방식 등)을 기록에 남긴다.
 #[tauri::command]
 fn note(text: String) { log::add(&format!("화면: {text}")); }
@@ -120,6 +120,27 @@ async fn general(c: S<'_>) -> Res<Value> { Ok(c.general()) }
 async fn set_folder(c: S<'_>, what: String, path: Option<PathBuf>) -> Res<()> { c.set_folder(&what, path) }
 #[tauri::command]
 async fn set_language(c: S<'_>, language: String) -> Res<()> { c.set_language(&language) }
+#[tauri::command]
+async fn habits(c: S<'_>) -> Res<Value> { Ok(c.habits()) }
+#[tauri::command]
+async fn set_pref(c: S<'_>, key: String, value: Value) -> Res<()> { c.set_pref(&key, &value) }
+/// 새 편집의 처음 설정. change가 없으면 모두 처음 값으로 돌린다.
+#[tauri::command]
+async fn set_start(c: S<'_>, change: Option<serde_json::Map<String, Value>>) -> Res<()> { c.set_start(change.as_ref()) }
+#[tauri::command]
+async fn start_here(c: S<'_>) -> Res<()> { c.start_here() }
+/// 깃허브에 새 판이 나왔는지 본다. 사람이 단추를 눌렀을 때만 묻고, 이 컴퓨터에 대한 것은 보내지 않는다.
+#[tauri::command]
+async fn newest() -> Res<Value> {
+    let api = env!("CARGO_PKG_REPOSITORY").replace("https://github.com/", "https://api.github.com/repos/") + "/releases/latest";
+    let no = |_| "깃허브에 닿지 못했습니다. 인터넷 연결을 확인해 주세요".to_string();
+    let r = reqwest::Client::builder().user_agent("DuoCut").timeout(std::time::Duration::from_secs(15)).build().map_err(no)?.get(api).send().await.map_err(no)?;
+    if !r.status().is_success() { return Err(format!("깃허브가 답하지 않았습니다 ({}). 잠시 뒤 다시 해 주세요", r.status().as_u16())); }
+    let v = r.json::<Value>().await.map_err(no)?["tag_name"].as_str().unwrap_or("").trim_start_matches('v').to_string();
+    Ok(json!({ "version": v, "newer": later(&v, env!("CARGO_PKG_VERSION")) }))
+}
+/// a가 b보다 뒤에 나온 판인지. 읽지 못한 번호는 새것으로 보지 않는다.
+fn later(a: &str, b: &str) -> bool { let n = |s: &str| s.split('.').map(|x| x.parse::<u32>().ok()).collect::<Option<Vec<_>>>(); n(a).zip(n(b)).is_some_and(|(a, b)| a > b) }
 /// 바깥 AI에서 지시받기를 켜고 끈다. fresh면 열쇠를 새로 만든다.
 #[tauri::command]
 async fn set_outside(c: S<'_>, on: bool, fresh: bool) -> Res<()> { c.set_outside(on, fresh) }
@@ -135,7 +156,7 @@ async fn remote_disconnect(c: S<'_>, kind: Kind) -> Res<()> { let c = c.inner().
 #[tauri::command]
 async fn remote_code(c: S<'_>, kind: Kind) -> Res<()> { remote::code(&c, kind) }
 #[tauri::command]
-async fn remote_exports(c: S<'_>, kind: Kind, on: bool) -> Res<()> { remote::exports(&c, kind, on) }
+async fn remote_set(c: S<'_>, kind: Kind, what: String, on: bool) -> Res<()> { remote::choose(&c, kind, &what, on) }
 #[tauri::command]
 async fn remote_test(c: S<'_>, kind: Kind) -> Res<()> { let c = c.inner().clone(); remote::test(&c, kind).await }
 
@@ -224,6 +245,9 @@ async fn ai_edit(c: S<'_>, choice: Choice) -> Res<()> { c.set_ai(|a| a.edit(choi
 async fn ai_key(provider: Provider, key: String) -> Res<()> { work(move || duocut_ai::vault::set(provider, &key)).await }
 #[tauri::command]
 async fn ai_models(choice: Choice) -> Res<Vec<String>> { duocut_ai::models(&choice).await }
+/// 지금 정말 이어지는지. 돈이 드는 요청은 보내지 않는다.
+#[tauri::command]
+async fn ai_check(choice: Choice) -> Res<String> { duocut_ai::check(&choice).await }
 /// 이 컴퓨터에 깔아 둔 Claude Code나 Codex에 로그인되어 있는지. 모르면 null.
 #[tauri::command]
 async fn ai_signed(provider: Provider) -> Res<Option<bool>> { Ok(duocut_ai::signed(provider).await) }
@@ -350,9 +374,9 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![tool, view, media, pick, pick_folder, home, recordings, assets, thumb, picture, make_options, make_cost, paid_voices, note, answer, reveal, visit, general, set_folder, set_language, set_outside,
-            remote_view, remote_connect, remote_disconnect, remote_code, remote_exports, remote_test, makers, makers_save, maker_ping, read_flow, links, links_save, link_key, find_links,
-            place, play, play_out, mark, seek, now, stage_frame, stage_audio, picked, ai_view, ai_choose, ai_edit, ai_key, ai_models, ai_signed, ai_send, ai_stop, ai_new])
+        .invoke_handler(tauri::generate_handler![tool, view, media, pick, pick_folder, home, recordings, assets, thumb, picture, make_options, make_cost, paid_voices, note, answer, reveal, visit, general, set_folder, set_language, set_outside, habits, set_pref, set_start, start_here, newest,
+            remote_view, remote_connect, remote_disconnect, remote_code, remote_set, remote_test, makers, makers_save, maker_ping, read_flow, links, links_save, link_key, find_links,
+            place, play, play_out, mark, seek, now, stage_frame, stage_audio, picked, ai_view, ai_choose, ai_edit, ai_key, ai_models, ai_check, ai_signed, ai_send, ai_stop, ai_new])
         .build(tauri::generate_context!())
         .expect("앱을 시작하지 못했습니다")
         .run(|app, e| if let tauri::RunEvent::Exit = e { if let Some(c) = app.try_state::<Arc<Core>>() {

@@ -108,6 +108,19 @@ pub async fn models(c: &Choice) -> Res<Vec<String>> {
     }
 }
 
+/// 지금 정말 이어지는지 물어본다. 목록만 받아 보므로 돈은 들지 않는다.
+pub async fn check(c: &Choice) -> Res<String> {
+    let look = async {
+        match c.provider {
+            Provider::ClaudeCode | Provider::Codex => match signed(c.provider).await { Some(true) => Ok("로그인되어 있습니다. 바로 쓸 수 있습니다".into()), Some(false) => Err("설치되어 있지만 로그인하지 않았습니다".into()), None => ready(c).map(|_| "설치되어 있습니다. 로그인했는지는 알 수 없습니다".into()) },
+            Provider::Elevenlabs => gen::voices().await.map(|v| format!("이어졌습니다. 쓸 수 있는 목소리가 {}개 있습니다", v.len())),
+            Provider::System => Ok("이 컴퓨터 안에서 합니다. 이을 것이 없습니다".into()),
+            _ => match models(c).await? { m if m.is_empty() => Err("이어졌지만 쓸 수 있는 모델이 없습니다".into()), m if !c.model.is_empty() && !m.contains(&c.model) => Ok(format!("이어졌습니다. 다만 고른 모델({})이 목록에 없습니다", c.model)), m => Ok(format!("이어졌습니다. 쓸 수 있는 모델이 {}개 있습니다", m.len())) },
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(20), look).await.unwrap_or_else(|_| Err("20초 안에 답이 없습니다. 인터넷이나 그 프로그램이 켜져 있는지 확인해 주세요".into()))
+}
+
 pub use cli::find as find_program;
 pub use cli::hide;
 pub use cli::{connectors, signed};

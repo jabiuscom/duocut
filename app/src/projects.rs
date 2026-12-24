@@ -34,12 +34,14 @@ pub struct Card {
     empty: bool,
 }
 impl Card {
-    fn new(file: &Path, at: Stamp, p: &Project) -> Card {
+    fn new(c: &Core, file: &Path, at: Stamp, p: &Project) -> Card {
         let new = Project { screen_duration: p.screen_duration, ..Project::new(&p.screen_path, p.face_path.as_deref(), p.duration, p.face_duration) };
+        let mut begun = new.clone();
+        c.begin(&mut begun);   // 처음 설정을 정해 두었으면, 열어 보기만 한 편집에도 그 설정이 들어 있다
         // 길이를 적어 두기 전의 편집이면 짐작한다. 자르지 않았으면 그 길이이고, 잘랐으면 쓴 데까지만 안다.
         let own = p.screen_duration.unwrap_or_else(|| p.track().iter().filter(|k| k.path == p.screen_path).map(|k| k.end).fold(0.0, f64::max));
         Card { file: file.into(), key: key_of(&p.screen_path), id: p.screen_path.clone(), name: name(p), date: at.and_then(|x| x.0.duration_since(UNIX_EPOCH).ok()).map_or(0.0, |d| d.as_secs_f64()), length: out_len(&p.segments()), recording: !p.standalone(),
-            used: used(p), first: p.track().iter().find(|c| blank_color(&c.path).is_none()).map(|c| c.path.clone()), own, empty: *p == new }
+            used: used(p), first: p.track().iter().find(|c| blank_color(&c.path).is_none()).map(|c| c.path.clone()), own, empty: *p == new || *p == begun }
     }
 }
 /// 폴더에 있는 편집 파일들을 추려 준다. 지난번 그대로인 파일은 다시 읽지 않는다. 읽지 못한 것은 None.
@@ -51,7 +53,7 @@ fn cards(c: &Core, dir: &Path) -> Vec<(PathBuf, Option<Arc<Card>>)> {
         let known = lock(&c.files_of).cards.get(&f).filter(|x| x.0 == now).map(|x| x.1.clone());
         if let Some(x) = known { return Some((f, x)); }
         let Ok(d) = std::fs::read(&f) else { return Some((f, None)) };   // 잠깐 못 읽은 것일 수 있어 기억하지 않는다
-        let x = Project::load(&d).map(|p| Arc::new(Card::new(&f, now, &p)));
+        let x = Project::load(&d).map(|p| Arc::new(Card::new(c, &f, now, &p)));
         lock(&c.files_of).cards.insert(f.clone(), (now, x.clone()));
         Some((f, x))
     }).collect()
@@ -135,6 +137,7 @@ pub fn create(c: &Core, name: &str, canvas: (i64, i64), background: &str) -> Res
     p.title = title(name);
     p.canvas = Some(vec![canvas.0, canvas.1]);
     p.background = Some(color);
+    c.begin(&mut p);
     c.show(p)?;
     Ok(id)
 }

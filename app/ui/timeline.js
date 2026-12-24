@@ -164,7 +164,7 @@ cv.ondblclick = e => { const h = hitTl(e); if (h.on?.text != null) $('right').qu
 cv.oncontextmenu = e => {
   e.preventDefault(); if (!st.open) return; const h = hitTl(e); if (h.name) return;
   const some = !!(sel.item || sel.clip || marked());
-  menu(e.clientX, e.clientY, [['여기서 영상 나누기', () => run('split_clip', { at: h.t }, true), !st.clips.length, CMD + 'B'], '-', ['잘라내기', cutOut, !some, CMD + 'X'], ['복사', copySel, !some, CMD + 'C'], ['여기에 붙여넣기', () => run('paste', { at: h.t }, true), !canPaste(), CMD + 'V'], ['복제', dupSel, !some, CMD + 'D'], '-', ['지우기', removeSel, !some && !pick, 'Delete']]);
+  menu(e.clientX, e.clientY, [['여기서 영상 나누기', () => run('split_clip', { at: h.t }, true), !st.clips.length, keyName('split')], '-', ['잘라내기', cutOut, !some, keyName('cutout')], ['복사', copySel, !some, keyName('copy')], ['여기에 붙여넣기', () => run('paste', { at: h.t }, true), !canPaste(), keyName('paste')], ['복제', dupSel, !some, keyName('dup')], '-', ['지우기', removeSel, !some && !pick, keyName('trash')]]);
 };
 $('tlbox').onscroll = tl;
 $('tlbox').addEventListener('wheel', e => { if (!(e.metaKey || e.ctrlKey)) return; e.preventDefault(); setZoom(zoom * Math.exp(-e.deltaY / 200), e.clientX - cv.getBoundingClientRect().left); }, { passive: false });
@@ -184,7 +184,7 @@ async function removeSel() {
   if (pick) return cutWords();
   if (marked()) return cutMarked();
 }
-const cutMarked = async () => { const m = marked(); if (!m) return toast('먼저 구간을 정하세요. 눈금자를 끌거나 I, O를 누르세요.'); if (await run('add_cut', { start: m[0], end: m[1] })) setMark(null, null); };
+const cutMarked = async () => { const m = marked(); if (!m) return toast('먼저 구간을 정하세요. 눈금자를 끌거나 타임라인 위의 단추를 누르세요.'); if (await run('add_cut', { start: m[0], end: m[1] })) setMark(null, null); };
 const selectAll = () => { const m = marked(), d = proj().duration; if (m && m[0] < .05 && m[1] > d - .05) setMark(null, null); else setMark(0, d); };
 const addText = async kind => { const id = idOf(await run('add_text', { kind, text: kind === 'title' ? '제목' : '자막', ...span() }, true)); if (id) { await refresh(); select({ item: id }); setTimeout(() => $('right').querySelector('textarea')?.select(), 30); } };
 const splitNow = () => run('split_clip', { at: now }, true);
@@ -193,9 +193,9 @@ function drawTools() {
   const m = marked(), some = !!(sel.item || sel.clip || m), z = el('input', { type: 'range', min: 0, max: 1, step: .01, value: Math.log(zoom) / Math.log(most()), oninput: e => setZoom(most() ** e.target.value) }); z.setAttribute('aria-label', '타임라인 크기');
   const sep = () => el('i', { className: 'sep' });
   swap($('tools'),
-    tool('all', `전체 구간 (${CMD}A)`, selectAll, { off: !proj().duration }), tool('markin', '여기부터 (I)', () => setMark(now, mark[1]), { cls: mark[0] != null ? 'on' : '' }), tool('markout', '여기까지 (O)', () => setMark(mark[0], now), { cls: mark[1] != null ? 'on' : '' }),
-    ...(m ? [el('span', { className: 'range', textContent: `${mmss(m[0])} ~ ${mmss(m[1])}` }), tool('cut', `구간 자르기 (${CMD}Delete)`, cutMarked, { label: '구간 자르기' }), tool('close', '구간 표시 지우기 (Esc)', () => setMark(null, null))] : mark.some(x => x != null) ? [el('span', { className: 'range', textContent: mark[0] != null ? `${mmss(mark[0])} ~` : `~ ${mmss(mark[1])}` })] : []), sep(),
-    tool('split', `재생 위치에서 나누기 (${CMD}B)`, splitNow, { off: !st.clips.length }), tool('copy', `복사 (${CMD}C)`, copySel, { off: !some }), tool('paste', `붙여넣기 (${CMD}V)`, pasteNow, { off: !canPaste() }), tool('dup', `복제 (${CMD}D)`, dupSel, { off: !some }), tool('trash', '지우기 (Delete)', removeSel, { off: !some && !pick }), sep(),
-    tool('caption', `자막 넣기 (${CMD}T)`, () => addText('caption'), { label: '자막' }), tool('text', `제목 넣기 (${SHIFT}${CMD}T)`, () => addText('title'), { label: '제목' }), el('span', { className: 'gap' }),
-    tool('minus', '줄이기', () => setZoom(zoom / 1.4)), z, tool('plus', '늘이기', () => setZoom(zoom * 1.4)));
+    tool('all', withKey('전체 구간', 'all'), selectAll, { off: !proj().duration }), tool('markin', withKey('여기부터', 'markin'), () => setMark(now, mark[1]), { cls: mark[0] != null ? 'on' : '' }), tool('markout', withKey('여기까지', 'markout'), () => setMark(mark[0], now), { cls: mark[1] != null ? 'on' : '' }),
+    ...(m ? [el('span', { className: 'range', textContent: `${mmss(m[0])} ~ ${mmss(m[1])}` }), tool('cut', withKey('구간 자르기', 'cut'), cutMarked, { label: '구간 자르기' }), tool('close', '구간 표시 지우기 (Esc)', () => setMark(null, null))] : mark.some(x => x != null) ? [el('span', { className: 'range', textContent: mark[0] != null ? `${mmss(mark[0])} ~` : `~ ${mmss(mark[1])}` })] : []), sep(),
+    tool('split', withKey('재생 위치에서 나누기', 'split'), splitNow, { off: !st.clips.length }), tool('copy', withKey('복사', 'copy'), copySel, { off: !some }), tool('paste', withKey('붙여넣기', 'paste'), pasteNow, { off: !canPaste() }), tool('dup', withKey('복제', 'dup'), dupSel, { off: !some }), tool('trash', withKey('지우기', 'trash'), removeSel, { off: !some && !pick }), sep(),
+    tool('caption', withKey('자막 넣기', 'caption'), () => addText('caption'), { label: '자막' }), tool('text', withKey('제목 넣기', 'title'), () => addText('title'), { label: '제목' }), el('span', { className: 'gap' }),
+    tool('minus', withKey('줄이기', 'smaller'), () => setZoom(zoom / 1.4)), z, tool('plus', withKey('늘이기', 'bigger'), () => setZoom(zoom * 1.4)));
 }

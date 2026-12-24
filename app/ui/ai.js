@@ -1,7 +1,7 @@
 'use strict';
 // AI 대화, 만들기, 설정.
 let thinking = false, whoText = '', aiInfo = null;
-const talk = el('div', { id: 'talk' }), sayBox = el('textarea', { rows: 3, placeholder: '예: 더듬은 말을 빼 줘' }), sendBtn = btn('보내기', () => thinking ? invoke('ai_stop') : send(), 'main'), undoAI = btn('AI가 한 일 되돌리기', () => st.aiEdited ? confirmBox('AI가 일하기 전으로 되돌릴까요?', `AI가 일하는 동안이나 그 뒤에 직접 바꾼 것도 함께 사라집니다. 되돌리기(${CMD}Z)로 다시 살릴 수 있습니다.`, '되돌리기', () => run('undo_ai')) : run('undo_ai'));
+const talk = el('div', { id: 'talk' }), sayBox = el('textarea', { rows: 3, placeholder: '예: 더듬은 말을 빼 줘' }), sendBtn = btn('보내기', () => thinking ? invoke('ai_stop') : send(), 'main'), undoAI = btn('AI가 한 일 되돌리기', () => st.aiEdited ? confirmBox('AI가 일하기 전으로 되돌릴까요?', `AI가 일하는 동안이나 그 뒤에 직접 바꾼 것도 함께 사라집니다. 되돌리기(${keyName('undo')})로 다시 살릴 수 있습니다.`, '되돌리기', () => run('undo_ai')) : run('undo_ai'));
 const say = (cls, t) => { const p = el('p', { className: cls, textContent: t }); talk.append(p); p.scrollIntoView({ block: 'end' }); return p; };
 const STEP = { get_state: '상태 보는 중', get_transcript: '대본 읽는 중', make_transcript: '대본 만드는 중', auto_captions: '자막 만드는 중', cut_words: '말 지우는 중', restore_words: '말 되살리는 중', snapshot: '장면 보는 중', auto_improve: '다듬는 중', update_settings: '설정 바꾸는 중', create_motion: '모션 그래픽 만드는 중', generate_image: '이미지 만드는 중', generate_video: '영상 만드는 중', generate_voice: '음성 만드는 중', generate_sound_effect: '효과음 만드는 중', generate_music: '음악 만드는 중', wait_job: '다 만들어지기를 기다리는 중', list_recordings: '녹화 찾는 중', list_assets: '보관함 보는 중', add_text: '글자 넣는 중', add_effect: '효과 거는 중', import_media: '파일 가져오는 중', export: '내보내기 시작하는 중' };
 const EXAMPLES = ['자막 만들어 줘', '말 없는 부분 잘라 줘', '자막을 더 크게, 위쪽으로 옮겨 줘', '맨 앞 3초에 제목 넣어 줘', '여기부터 끝까지 얼굴 크게', '여기에 핵심 세 가지를 움직이는 목록으로 넣어 줘'];
@@ -64,7 +64,7 @@ function makePanel() {
   } else if (k === 'voice') {
     out.push(area('읽을 글을 적으세요', 5));
     if (free) out.push(makeInfo.voices.length ? line('목소리', el('select', { onchange: e => made.voice = e.target.value }, makeInfo.voices.map(v => el('option', { value: v, textContent: v, selected: v === made.voice })))) : hint('이 컴퓨터에 한국어 목소리가 없습니다.'));
-    else if (cur === 'elevenlabs' && prov?.ready) out.push(line('목소리', paidVoices ? el('select', { onchange: e => made.paidVoice = e.target.value }, paidVoices.map(([id, n]) => el('option', { value: id, textContent: n, selected: id === made.paidVoice }))) : btn('목소리 불러오기', async () => { try { paidVoices = await invoke('paid_voices'); made.paidVoice = paidVoices[0]?.[0]; again(); } catch (e) { toast(String(e)); } })));
+    else if (['elevenlabs', 'gemini'].includes(cur) && prov?.ready) out.push(line('목소리', paidVoices?.of === cur ? el('select', { onchange: e => made.paidVoice = e.target.value }, paidVoices.map(([id, n]) => el('option', { value: id, textContent: n, selected: id === made.paidVoice }))) : btn('목소리 불러오기', async () => { try { paidVoices = Object.assign(await invoke('paid_voices', { provider: cur }), { of: cur }); made.paidVoice = paidVoices[0]?.[0]; again(); } catch (e) { toast(String(e)); } })));
     if (free || cur === 'elevenlabs') out.push(slider('빠르기', Math.min(made.speed, free ? 1.5 : 1.2), .7, free ? 1.5 : 1.2, .05, v => made.speed = v, v => v.toFixed(2) + '배'));
   } else {
     const o = Object.fromEntries(k === 'sfx' ? makeInfo.effects : makeInfo.moods);
@@ -92,7 +92,7 @@ function makePanel() {
     if (cur.startsWith('engine:')) a.engine = cur.slice(7); else a.provider = cur;
     if (k === 'motion') { if (made.template === 'code') a.code = made.code; else a.template = made.template; }
     if (k === 'motion' && !a.transparent) a.scale = 1;
-    if (k === 'voice') { delete a.seconds; a.put = 'layer'; const v = free ? made.voice || makeInfo.voices[0] : made.paidVoice; if (v) a.voice = v; } else if (k === 'sfx' || k === 'music') a.put = 'layer';
+    if (k === 'voice') { delete a.seconds; a.put = 'layer'; const v = free ? made.voice || makeInfo.voices[0] : paidVoices?.of === cur && made.paidVoice; if (v) a.voice = v; } else if (k === 'sfx' || k === 'music') a.put = 'layer';
     if (k === 'video' && made.image) a.imagePath = made.image;
     for (const x in a) if (a[x] === undefined) delete a[x];
     return a;
@@ -127,7 +127,7 @@ listen('jobs', e => { const was = jobs; jobs = e.payload; drawJobs(); for (const
 const copyText = t => { const a = el('textarea', { value: t }); document.body.append(a); a.select(); document.execCommand('copy'); a.remove(); toast('복사했습니다'); };
 const visit = what => invoke('visit', { what }).catch(e => toast(String(e)));
 function settings(page = 'general', job = 'chat') {
-  const nav = el('nav'), body = el('div', { className: 'page scroll' }), names = { general: '일반', ai: 'AI 고르기', remote: '메신저', makers: '로컬 모델', links: '외부 도구' };
+  const nav = el('nav'), body = el('div', { className: 'page scroll' }), names = { general: '일반', edit: '편집', keys: '단축키', ai: 'AI 고르기', remote: '메신저', outside: '바깥 AI', makers: '로컬 모델', links: '외부 도구' };
   // 쪽마다 새 상자에 그린다. 늦게 온 답이 이미 넘긴 쪽을 덮지 않게.
   const show = p => { nav.replaceChildren(...Object.entries(names).map(([k, v]) => btn(v, () => show(k), k === p ? 'on' : ''))); const page = el('div'); body.replaceChildren(page); Promise.resolve(PAGES[p](page, job)).catch(e => toast(String(e))); };
   modal('설정', el('div', { className: 'setbody' }, nav, body), { cls: 'big', onclose: () => { loadMake(); who().then(() => { if (!st.open) loadHome(); else if (['media', 'asset', 'script', 'caption'].includes(tab)) go(tab); }); } }); show(page);
@@ -155,20 +155,6 @@ const setup = (id, name, how, again) => { const s = SETUP[id], first = how === '
   el('div', { className: 'two' }, btn('다시 확인', again, 'main'), btn('자세한 안내 열기', () => visit(s.guide)))); };
 const KEYTIP = { anthropic: '만들 때 작업 공간(workspace)을 하나 고르세요. 키는 한 번만 보이니 바로 복사해 넣으세요.', openai: 'ChatGPT 구독과는 따로 돈을 냅니다. 결제 수단을 먼저 넣어야 할 수 있습니다.', gemini: '만 18세부터 쓸 수 있습니다. 새 키는 켜지는 데 1분쯤 걸릴 수 있으니, 바로 안 되면 조금 뒤에 다시 해 보세요.', elevenlabs: '키에 제한을 걸었다면 목소리, 효과음, 음악, 받아쓰기 가운데 쓸 것을 켜 두세요.' };
 const PAGES = {
-  async general(box) {
-    const g = await invoke('general'), keep = async f => { try { await f(); } catch (e) { toast(String(e)); } PAGES.general(box); };
-    const cmd = key => `claude mcp add --scope user --transport http duocut ${g.url} --header "Authorization: Bearer ${key}"`, toml = key => `[mcp_servers.duocut]\nurl = "${g.url}"\nhttp_headers = { "Authorization" = "Bearer ${key}" }\n`, F = { recordings: '녹화를 찾는 폴더 (바로 아래 폴더까지 봅니다)', assets: '보관함 (만든 것과 자주 쓰는 재료)', exports: '내보낸 영상이 가는 폴더' };
-    fill(box, section('폴더', ...g.folders.map(f => field(F[f.id], el('code', { textContent: f.path }), f.fixed ? null : btn('바꾸기…', async () => { const to = await pickFolder(F[f.id]); if (to) keep(() => invoke('set_folder', { what: f.id, path: to })); }), f.picked && !f.fixed ? btn('기본으로', () => keep(() => invoke('set_folder', { what: f.id, path: null }))) : null, btn('열기', () => reveal(f.id))))),
-      section('바깥 AI에서 지시받기 (MCP)', toggleBox('이 컴퓨터의 다른 AI 프로그램이 DuoCut을 조종하게 하기', g.outside, on => keep(() => invoke('set_outside', { on, fresh: false }))),
-        ...(g.key && g.url ? [field('Claude Code에 연결하는 명령', el('code', { textContent: cmd('●●●●●●') }), btn('명령 복사', () => copyText(cmd(g.key)))), hint('터미널에 붙여 넣고 Enter를 누르면 됩니다. 전에 연결했다면 먼저 claude mcp remove duocut --scope user 를 실행하세요.'), field('Codex에 연결하는 설정', el('code', { textContent: (MAC ? '~/.codex/config.toml' : '%USERPROFILE%\\.codex\\config.toml') + ' 파일의 끝에 붙여 넣으세요' }), btn('설정 복사', () => copyText(toml(g.key)))), field('다른 프로그램에 넣을 주소와 키', el('code', { textContent: g.url }), btn('주소 복사', () => copyText(g.url)), btn('키 복사', () => copyText(g.key))), el('div', { className: 'two' }, btn('키 새로 만들기', () => confirmBox('키를 새로 만들까요?', '지금 연결해 둔 프로그램은 새 키를 넣을 때까지 쓸 수 없습니다. Claude Code는 claude mcp remove duocut --scope user 를 실행한 뒤 새 명령을 다시 붙여 넣으세요.', '새로 만들기', () => keep(() => invoke('set_outside', { on: true, fresh: true })))))] : []),
-        g.outside && g.busyPort ? el('p', { className: 'warn', textContent: '다른 프로그램이 DuoCut의 연결 번호를 쓰고 있어서 지금은 바깥 AI가 접속할 수 없습니다. 그 프로그램을 끄고 DuoCut을 다시 켜 주세요. 연결해 둔 AI가 그사이 그 프로그램에 키를 보냈을 수 있으니, 다시 켠 뒤에 키를 새로 만들어 주세요.' }) : null,
-        hint(`켜면 이 키를 아는 프로그램만 이 컴퓨터 안에서 접속할 수 있습니다. 앱이 켜져 있는 동안만 됩니다. 앱 안의 AI는 꺼 두어도 쓸 수 있습니다.
-· 묻지 않고 하는 일: 녹화와 프로젝트의 목록과 대본, 장면 그림을 보고, 열어서 고치고, 내보냅니다. 녹화 폴더(바로 아래 폴더까지)와 보관함의 파일, 이미 편집에 쓴 파일을 쓰고, 이 컴퓨터와 집·회사 안의 모델로 무료로 만듭니다.
-· 먼저 묻는 일: 돈이 들거나 인터넷으로 보내고 받는 일, 그 밖의 파일을 쓰는 일, AI가 쓴 코드를 돌리는 일입니다. '앱을 끌 때까지 허용'한 것은 다시 묻지 않습니다. 이 연결을 끄거나 키를 새로 만들면 그 허락도 사라집니다.`)),
-      section('단축키', el('div', { className: 'keys' }, SHORTCUTS.map(([k, t]) => el('div', {}, el('kbd', { textContent: k }), t)))),
-      section('이 앱', hint(`DuoCut ${g.version}\nRust로 만든 무료 오픈소스 영상 편집 앱입니다. 누구나 코드를 보고, 고치고, 나눌 수 있습니다(MIT 라이선스).\n마음에 드시면 깃허브에서 별(Star)을 눌러 주세요. 다른 사람이 찾는 데 도움이 됩니다.\n새 판은 저절로 받지 않습니다. '새 판 받기'에서 받아 덮어쓰면 편집과 설정은 그대로 남습니다.\n독립 프로젝트입니다. Anthropic, OpenAI, Google, ElevenLabs, Remotion, OBS, 텔레그램, 디스코드, 애플, 마이크로소프트가 만들거나 보증하지 않습니다.`), el('div', { className: 'two' }, btn('깃허브에서 보기', () => visit('code')), btn('새 판 받기', () => visit('releases')), btn('문제 알리기', () => visit('issues')), btn('쓰인 공개 소프트웨어', () => reveal('notices')))),
-      section('파일과 기록', hint(`편집과 설정을 두는 곳: ${g.data}`), el('div', { className: 'two' }, btn('데이터 폴더 열기', () => reveal('data')), btn('기록 열기', () => reveal('log'))), hint('문제를 알릴 때 기록이 도움이 됩니다. 파일 이름이 적혀 있을 수 있으니 보내기 전에 한 번 읽어 보세요.')));
-  },
   async remote(box) {
     remoteBox = box;
     const all = await invoke('remote_view'), v = all.find(x => x.id === remoteKind), again = () => PAGES.remote(box), T = v.id === 'telegram', keep = async (f, then) => { try { await f(); then?.(); } catch (e) { toast(String(e)); } again(); };
@@ -186,7 +172,7 @@ const PAGES = {
     } else {
       const S = { off: ['warn', '꺼져 있습니다'], connecting: ['warn', '잇는 중…'], online: ['good', `${v.name}: 이어져 있습니다`], trouble: ['warn', '다시 잇는 중: ' + v.note] }[v.state];
       out.push(section('', el('p', { className: S[0], textContent: S[1] })));
-      if (v.owner) out.push(section('짝', field('지시할 수 있는 사람', el('code', { textContent: v.owner }), btn('시험 메시지', async () => { try { await invoke('remote_test', { kind: v.id }); toast('보냈습니다. 휴대폰을 확인해 보세요'); } catch (e) { toast(String(e)); } })), toggleBox('컴퓨터에서 내보낸 영상도 보내기', v.exports, on => keep(() => invoke('remote_exports', { kind: v.id, on }))), hint('메신저에서 시킨 영상은 이 스위치와 상관없이 그 방으로 보냅니다. ' + (T ? '50MB' : '20MB') + '보다 크면 작은 사본을 만들어 보내고, 원본은 컴퓨터에 그대로 있습니다.')));
+      if (v.owner) out.push(section('짝', field('지시할 수 있는 사람', el('code', { textContent: v.owner }), btn('시험 메시지', async () => { try { await invoke('remote_test', { kind: v.id }); toast('보냈습니다. 휴대폰을 확인해 보세요'); } catch (e) { toast(String(e)); } })), toggleBox('컴퓨터에서 내보낸 영상도 보내기', v.exports, on => keep(() => invoke('remote_set', { kind: v.id, what: 'exports', on }))), hint('메신저에서 시킨 영상은 이 스위치와 상관없이 그 방으로 보냅니다. ' + (T ? '50MB' : '20MB') + '보다 크면 작은 사본을 만들어 보내고, 원본은 컴퓨터에 그대로 있습니다.'), toggleBox('편집이 바뀌면 장면 그림도 보내기', v.pictures, on => keep(() => invoke('remote_set', { kind: v.id, what: 'pictures', on }))), toggleBox('DuoCut이 켜지면 알리기', v.hello, on => keep(() => invoke('remote_set', { kind: v.id, what: 'hello', on }))), hint('말로 시키는 것 말고 바로 듣는 명령도 있습니다: /state 지금 상태, /shot 지금 장면, /list 최근 프로젝트, /open 2 목록의 2번 열기, /undo 되돌리기, /redo 다시 하기, /export 완성 영상, /stop 멈추기, /new 새 대화.' + (T ? '' : ' 디스코드에서는 / 대신 !를 붙이세요.'))));
       else if (v.code) out.push(section('휴대폰과 짝 맺기', el('p', { className: 'code8', textContent: v.code.text }), steps(T
         ? ['휴대폰에서 아래 주소를 열고 시작을 누릅니다. 주소를 나에게 보내 두면 편합니다.', '또는 텔레그램에서 봇을 찾아 위의 번호를 그대로 보냅니다.']
         : [['봇을 ', btn('내 서버에 초대', () => visit('discord'), 'inlink'), '합니다. 서버가 없으면 나만 있는 서버를 하나 만드세요.'], '서버의 멤버 목록에서 봇을 눌러 메시지(DM)로 위의 번호를 보냅니다.']), v.code.link ? field(T ? '휴대폰에서 열 주소' : '초대 주소', el('code', { textContent: v.code.link }), btn('복사', () => copyText(v.code.link))) : null, hint(`번호는 ${v.code.minutes}분 동안 한 번만 쓸 수 있습니다. 다섯 번 틀리면 버립니다.`)));
@@ -205,7 +191,8 @@ const PAGES = {
       if (j.ready) help.append(setup(c.provider, o.label, 'install', () => again(at)));
       else invoke('ai_signed', { provider: c.provider }).then(ok => { if (ok) state.textContent = `${o.label}: 로그인되어 있습니다. 바로 쓸 수 있습니다`; else if (ok === false) calm(() => { state.className = 'warn'; state.textContent = `${o.label}: 설치되어 있습니다. 아직 로그인하지 않았습니다`; help.append(setup(c.provider, o.label, 'login', () => again(at))); }); }).catch(() => {});   // 모르면(null) 그대로 둔다
     }
-    main.append(state, help, ...j.options.map(x => el('button', { className: 'opt' + (x.id === c.provider ? ' on' : ''), onclick: () => keep(() => invoke('ai_choose', { job: at, provider: x.id })) }, x.label + (x.found == null ? '' : x.found ? ' (설치됨)' : ' (설치 필요)'), el('small', { textContent: x.hint }))));
+    const test = btn('연결 확인', async e => { const b = e.target; b.disabled = true; b.textContent = '확인하는 중…'; try { const t = await invoke('ai_check', { choice: c }); calm(() => { state.className = 'good'; state.textContent = `${o.label}: ${t}`; }); } catch (x) { calm(() => { state.className = 'warn'; state.textContent = `${o.label}: ${x}`; }); } b.disabled = false; b.textContent = '연결 확인'; });
+    main.append(state, c.provider === 'system' || j.ready && c.provider !== 'local' ? '' : el('div', { className: 'two' }, test), help, ...j.options.map(x => el('button', { className: 'opt' + (x.id === c.provider ? ' on' : ''), onclick: () => keep(() => invoke('ai_choose', { job: at, provider: x.id })) }, x.label + (x.found == null ? '' : x.found ? ' (설치됨)' : ' (설치 필요)'), el('small', { textContent: x.hint }))));
     if (c.provider === 'local') { const to = url => keep(() => invoke('ai_edit', { choice: { ...c, url } })); main.append(field('주소', el('input', { type: 'text', value: c.url, onchange: e => to(e.target.value.trim()) }), btn('Ollama', () => to('http://localhost:11434/v1')), btn('LM Studio', () => to('http://localhost:1234/v1'))), hint('LM Studio는 Developer 탭에서 서버를 켜야 합니다. 아직 없다면 아래에서 받으세요.'), el('div', { className: 'two' }, btn('Ollama 받는 곳', () => visit('ollama')), btn('LM Studio 받는 곳', () => visit('lmstudio')))); }
     if (o.needsKey) { const i = el('input', { type: 'password', autocomplete: 'off', placeholder: o.hasKey ? '저장되어 있습니다. 바꾸려면 새로 넣으세요' : 'API 키' }); main.append(field(`API 키 (${VAULT}에만 저장)`, i, btn('저장', () => i.value && keep(() => invoke('ai_key', { provider: c.provider, key: i.value }))), o.hasKey ? btn('지우기', () => confirmBox('API 키를 지울까요?', `이 컴퓨터에 저장한 ${o.label} 키를 지웁니다. 다시 쓰려면 키를 새로 넣어야 합니다.`, '지우기', () => keep(() => invoke('ai_key', { provider: c.provider, key: '' })))) : ''), el('div', { className: 'two' }, btn('키 받는 곳 열기', () => visit(c.provider + 'Key'))), hint(KEYTIP[c.provider])); }
     if (at === 'chat' && c.provider !== 'system') {
@@ -213,6 +200,7 @@ const PAGES = {
       main.append(field('모델', i, btn('목록 보기', async () => { try { const m = await invoke('ai_models', { choice: c }); if (!m.length) return toast(c.provider === 'local' ? '모델이 없습니다. Ollama나 LM Studio에서 모델을 먼저 받아 주세요.' : must ? '고를 목록이 없습니다. 이름을 직접 적어 주세요.' : '고를 목록이 없습니다. 이름을 직접 적거나 비워 두세요.'); const s = el('select', { onchange: () => keep(() => invoke('ai_edit', { choice: { ...c, model: s.value } })) }, el('option', { textContent: '모델 고르기', value: c.model }), m.map(x => el('option', { value: x, textContent: x }))); i.replaceWith(s); } catch (e) { toast(String(e)); } })));
     }
     if (['image', 'video', 'voice', 'sound', 'music'].includes(at)) main.append(hint("내 컴퓨터에서 도는 모델은 '로컬 모델'에서 연결하고, 만들기 탭의 '만드는 곳'에서 고릅니다."));
+    if (at === 'chat') { const t = el('textarea', { rows: 4, value: prefs.manner, placeholder: '예: 존댓말로 짧게 답해 줘. 자막은 한 줄에 열다섯 자를 넘기지 마. 제품 이름은 DuoCut으로 적어.', onchange: async () => { try { await invoke('set_pref', { key: 'manner', value: t.value }); await loadPrefs(); toast('저장했습니다. 다음 부탁부터 함께 알려 줍니다.'); } catch (e) { toast(String(e)); } } }); main.append(field('AI에게 늘 알려 줄 것', t), hint('부탁할 때마다 이 글을 함께 보냅니다. 메신저로 시킬 때도 같습니다. 2,000자까지 쓸 수 있습니다.')); }
     fill(box, el('div', { className: 'cols' }, jobsNav, main));
   },
   async makers(box) {

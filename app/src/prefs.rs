@@ -1,8 +1,9 @@
 //! 이 컴퓨터에서만 쓰는 앱 설정: 폴더, 바깥 연결 스위치, 받아쓸 언어. 데이터 폴더의 settings.json에 둔다. 열쇠는 적지 않는다.
-use crate::state::{lock, Core, Res};
+use crate::{state::{lock, Core, Res}, tools};
+use duocut_core::{Project, Settings};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use serde_json::{json, Map, Value};
+use std::{collections::BTreeMap, path::{Path, PathBuf}};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -13,7 +14,27 @@ pub struct Prefs {
     pub outside: bool,
     /// 받아쓸 말. 비어 있으면 한국어.
     pub language: String,
+    /// 바꾼 단축키: 하는 일의 이름 → 글쇠(비어 있으면 쓰지 않는 것). 바꾸지 않은 것은 적지 않는다.
+    pub keys: BTreeMap<String, String>,
+    /// 새로 여는 편집에 처음부터 넣을 설정. 처음 값과 다른 것만 적는다.
+    pub start: Map<String, Value>,
+    /// AI에게 부탁할 때마다 함께 알려 줄 말
+    pub manner: String,
+    /// 허락을 기다리는 시간(분). 0이면 5분.
+    pub minutes: u64,
+    /// 바깥 AI에게 보기만 허락할지
+    pub look: bool,
+    /// 바깥 AI가 찾아올 번호. 0이면 정해 둔 번호.
+    pub port: u16,
+    /// Shift와 화살표로 옮길 때의 초, 새로 넣는 글자와 효과의 길이(초). 0이면 1초와 3초.
+    pub jump: f64, pub length: f64,
+    /// 다 내보내면 폴더를 열어 보일지
+    pub reveal: bool,
+    /// 내보낸 파일의 이름 뒤에 붙일 말. 정한 적이 없으면 _edit.
+    pub tail: Option<String>,
 }
+/// 허락을 가장 오래 기다릴 수 있는 시간(분). Claude Code와 Codex는 도구 하나를 30분까지만 기다린다(ai/src/cli.rs).
+const LONGEST: u64 = 25;
 /// 환경 변수로 정한 폴더. 비워 둔 변수는 없는 것으로 친다.
 pub fn env_dir(name: &str) -> Option<PathBuf> { std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from) }
 /// 동영상 폴더 아래의 기본 자리
@@ -58,6 +79,53 @@ impl Core {
         self.set_prefs(|p| *(match what { "recordings" => &mut p.recordings, "assets" => &mut p.assets, _ => &mut p.exports }) = to)
     }
     pub fn set_language(&self, l: &str) -> Res<()> { self.set_prefs(|p| p.language = l.trim().chars().take(20).collect()) }
+    pub fn minutes(&self) -> u64 { match lock(&self.prefs).minutes { 0 => 5, m => m.min(LONGEST) } }
+    pub fn tail(&self) -> String { lock(&self.prefs).tail.clone().unwrap_or("_edit".into()) }
+    /// 새로 만드는 편집에, 정해 둔 처음 설정을 넣는다. 그 사이에 없어진 인트로 파일 같은 것은 빼고 넣는다.
+    pub fn begin(&self, p: &mut Project) {
+        for (k, v) in lock(&self.prefs).start.clone() { match tools::merge(&p.settings, &Map::from_iter([(k, v)])) { Ok(s) => p.settings = s, Err(e) => crate::state::log(&format!("새 편집의 처음 설정: {e}")) } }
+    }
+    /// 새 편집의 처음 설정을 바꾼다. change가 없으면 모두 처음 값으로 돌린다.
+    pub fn set_start(&self, change: Option<&Map<String, Value>>) -> Res<()> {
+        let Some(change) = change else { return self.set_prefs(|p| p.start.clear()) };
+        let mut p = Project::new("", None, 0.0, 0.0);
+        self.begin(&mut p);
+        let d = differs(&p.settings, Some(change))?;
+        self.set_prefs(|x| x.start = d)
+    }
+    /// 지금 열린 편집의 설정을 새 편집의 처음 설정으로 삼는다. 배경 음악은 영상마다 달라서 뺀다.
+    pub fn start_here(&self) -> Res<()> {
+        let mut s = self.need()?.settings;
+        s.music_path = None;
+        let d = differs(&s, None).unwrap_or_default();   // 바꾸는 것이 없으면 틀릴 일도 없다
+        self.set_prefs(|p| p.start = d)
+    }
+    /// 폴더와 바깥 연결 말고 나머지 설정 하나를 바꾼다. 받을 수 없는 값이면 바꾸지 않는다.
+    pub fn set_pref(&self, key: &str, v: &Value) -> Res<()> {
+        fn read<T: serde::de::DeserializeOwned>(v: &Value) -> Res<T> { serde_json::from_value(v.clone()).map_err(|_| "받을 수 없는 값입니다".into()) }
+        let words = |max: usize| read::<String>(v).map(|s| s.trim().chars().take(max).collect::<String>());
+        let number = |lo: f64, hi: f64| read::<f64>(v).map(|n| n.clamp(lo, hi));
+        match key {
+            "keys" => { let m: BTreeMap<String, String> = read(v)?; if m.len() > 200 || m.iter().any(|(k, s)| k.len() > 40 || s.len() > 40) { return Err("받을 수 없는 값입니다".into()); } self.set_prefs(|p| p.keys = m) }
+            "manner" => { let t = words(2000)?; self.set_prefs(|p| p.manner = t) }
+            "minutes" => { let n = read::<u64>(v)?.clamp(1, LONGEST); self.set_prefs(|p| p.minutes = n) }
+            "look" => { let on = read(v)?; self.set_prefs(|p| p.look = on) }
+            "port" => { let n: u16 = read::<u16>(v).ok().filter(|n| *n == 0 || *n >= 1024).ok_or("1024부터 65535까지의 수를 적어 주세요")?; self.set_prefs(|p| p.port = if n == crate::mcp::PORT { 0 } else { n }) }
+            "jump" => { let n = number(0.1, 60.0)?; self.set_prefs(|p| p.jump = n) }
+            "length" => { let n = number(0.5, 30.0)?; self.set_prefs(|p| p.length = n) }
+            "reveal" => { let on = read(v)?; self.set_prefs(|p| p.reveal = on) }
+            "tail" => { let t = words(30)?; if t.chars().any(|c| r#"/\:*?"<>|"#.contains(c) || c.is_control()) { return Err(r#"파일 이름에 쓸 수 없는 글자(/ \ : * ? " < > |)가 있습니다"#.into()); } self.set_prefs(|p| p.tail = Some(t)) }
+            _ => Err("모르는 설정입니다".into()),
+        }
+    }
+    /// 화면이 늘 알고 있어야 하는 것
+    pub fn habits(&self) -> Value {
+        let p = lock(&self.prefs).clone();
+        let or = |v: f64, usual: f64| if v > 0.0 { v } else { usual };
+        let mut new = Project::new("", None, 0.0, 0.0);
+        self.begin(&mut new);
+        json!({ "keys": p.keys, "manner": p.manner, "minutes": self.minutes(), "look": p.look, "port": if p.port == 0 { crate::mcp::PORT } else { p.port }, "jump": or(p.jump, 1.0), "length": or(p.length, 3.0), "reveal": p.reveal, "tail": self.tail(), "start": new.settings, "started": !p.start.is_empty() })
+    }
     /// 바깥 AI의 지시를 받을지 정한다. fresh면 열쇠를 새로 만든다.
     pub fn set_outside(&self, on: bool, fresh: bool) -> Res<()> {
         self.door.open(&self.data, on, fresh)?;
@@ -71,6 +139,13 @@ impl Core {
             "folders": [folder("recordings", "DUOCUT_RECORDINGS", self.recordings()), folder("assets", "DUOCUT_ASSETS", self.assets()), folder("exports", "DUOCUT_EXPORTS", self.exports())],
             "outside": lock(&self.prefs).outside || self.door.outside().is_some(), "key": self.door.outside(), "busyPort": self.door.moved(), "url": self.door.port().filter(|_| !self.door.moved()).map(crate::mcp::url) })
     }
+}
+
+/// 처음 값과 다른 설정만 추린다. change가 있으면 그것을 바꾼 다음에 본다.
+fn differs(s: &Settings, change: Option<&Map<String, Value>>) -> Res<Map<String, Value>> {
+    let s = match change { Some(a) => tools::merge(s, a)?, None => s.clone() };
+    let (now, usual) = (json!(s), json!(Settings::default()));
+    Ok(now.as_object().unwrap().iter().filter(|(k, v)| usual[k.as_str()] != **v).map(|(k, v)| (k.clone(), v.clone())).collect())
 }
 
 /// 저장 폴더를 준비하고, 앱이 하나만 켜지게 쥐고 있을 파일을 함께 준다. 쓸 수 없는 폴더면 그 까닭을 알린다. 켜 놓고 나면 고친 것이 하나도 저장되지 않는다.

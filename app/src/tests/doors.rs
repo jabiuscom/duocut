@@ -3,6 +3,7 @@ use super::*;
 use crate::{asks::{self, Keep}, connect, engines, remote::{self, Room}, talk};
 use axum::{body::Bytes, extract::Request, http::StatusCode, response::{IntoResponse, Response}, Router};
 use duocut_ai::{config::Job, vault, Choice, Provider};
+use duocut_core::Settings;
 use duocut_messenger::Kind;
 use std::{collections::VecDeque, future::Future, io::{Read, Write}, sync::{atomic::{AtomicBool, Ordering::Relaxed}, mpsc::channel, Mutex}, thread::{sleep, spawn, JoinHandle}};
 
@@ -749,4 +750,46 @@ fn 앱을_끄면_띄운_프로그램도_끝난다() {
     let pids = ["하나", "둘"].map(|n| std::fs::read_to_string(dir.join(n)).unwrap().trim().parse::<i32>().unwrap());
     wait("둘 다 끝남", || pids.iter().all(|p| unsafe { libc::kill(*p, 0) != 0 }).then_some(()));
     assert!(dir.join("정리").exists(), "스스로 뒷정리할 틈을 주었다");
+}
+
+#[test]
+fn 정해_둔_버릇을_따른다() {
+    let (c, dir) = core("doors-habits");
+    let set = |k: &str, v: Value| c.set_pref(k, &v);
+    // 받을 수 없는 값은 저장하지 않는다.
+    for (k, v) in [("port", json!(80)), ("port", json!("x")), ("tail", json!("a/b")), ("minutes", json!(-1)), ("keys", json!({ "play": 1 })), ("없는 것", json!(1))] { assert!(set(k, v.clone()).is_err(), "{k} {v}"); }
+    let was = c.habits();
+    assert!(was["minutes"] == 5 && was["jump"] == 1.0 && was["length"] == 3.0 && was["tail"] == "_edit" && was["port"] == 47831 && was["started"] == false, "{was}");
+    for (k, v) in [("minutes", json!(9999)), ("keys", json!({ "play": "K", "undo": "" })), ("manner", json!("  짧게 답해 줘 ")), ("jump", json!(5)), ("tail", json!("-완성"))] { set(k, v).unwrap(); }
+    let h = c.habits();
+    assert!(h["minutes"] == 25 && h["keys"]["play"] == "K" && h["manner"] == "짧게 답해 줘" && h["jump"] == 5.0, "{h}");
+    // 새 편집의 처음 설정: 새것에만 들어가고, 없어진 파일은 빼고 넣고, 열어 보기만 한 편집은 여전히 비어 있다고 본다.
+    ok(&c, "new_project", json!({ "name": "앞" }));
+    let old = c.project().unwrap();
+    assert!(c.set_start(json!({ "captionPlace": "없는 자리" }).as_object()).is_err() && c.set_start(json!({ "introPath": "/없는/파일.mp4" }).as_object()).is_err());
+    c.set_start(json!({ "captionPlace": "top", "silenceMin": 2.0 }).as_object()).unwrap();
+    c.set_start(json!({ "silenceMin": Settings::default().silence_min }).as_object()).unwrap();
+    assert_eq!(lock(&c.prefs).start.keys().collect::<Vec<_>>(), ["captionPlace"], "처음 값으로 돌린 것은 적지 않는다");
+    lock(&c.prefs).start.insert("introPath".into(), json!("/없어진/파일.mp4"));
+    assert!(c.project().unwrap() == old);
+    ok(&c, "new_project", json!({ "name": "뒤" }));
+    let s = c.project().unwrap().settings;
+    assert!(json!(s)["captionPlace"] == "top" && s.intro_path.is_none());
+    ok(&c, "update_settings", json!({ "captionAccent": "pink" }));
+    c.start_here().unwrap();
+    assert!(c.habits()["start"]["captionAccent"] == "pink" && c.habits()["started"] == true);
+    c.set_start(None).unwrap();
+    assert!(c.habits()["started"] == false && c.project().unwrap().settings != Settings::default());
+    // 내보낸 파일의 이름
+    ok(&c, "add_blank", json!({ "seconds": 1 }));
+    ok(&c, "export", json!({}));
+    wait("내보내기", || lock(&c.export).progress.is_none().then_some(()));
+    let made: Vec<String> = std::fs::read_dir(dir.join("exports")).unwrap().map(|f| f.unwrap().file_name().to_string_lossy().into()).collect();
+    assert!(made.len() == 1 && made[0].ends_with("-완성.mp4"), "{made:?}");
+    // 보기만 허락하면 바깥 프로그램은 고치지 못하고, 앱 안의 AI와 사용자는 그대로다.
+    set("look", json!(true)).unwrap();
+    assert!(!answer(&c, Who::Outside, "get_state", &json!({})).error);
+    let (now, r) = (c.project(), answer(&c, Who::Outside, "add_text", &json!({ "kind": "title", "text": "안녕", "start": 0, "end": 1 })));
+    assert!(r.error && r.text.contains("보기만 허락") && c.project() == now, "{}", r.text);
+    ok(&c, "add_text", json!({ "kind": "title", "text": "안녕", "start": 0, "end": 1 }));
 }

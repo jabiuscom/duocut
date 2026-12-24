@@ -1,11 +1,23 @@
 ## 달라진 점
 
+**정할 수 있는 것이 늘었습니다**
+- 단축키를 모두 바꿀 수 있습니다(`설정 > 단축키`). 이전·다음 나뉜 곳, 맨 앞·맨 끝, 타임라인 늘이기, AI에게 말하기 같은 단축키도 생겼습니다.
+- 새 편집의 처음 설정을 정해 둘 수 있습니다. 자막 모양, 얼굴 자리, 무음 기준, 인트로가 처음부터 들어갑니다(`설정 > 편집`).
+- 건너뛰는 시간, 새로 넣는 길이, 내보낸 파일의 이름, 허락을 기다리는 시간을 바꿀 수 있습니다.
+
+**연동이 좋아졌습니다**
+- AI에게 늘 알려 줄 것을 한 번 적어 두면 부탁할 때마다 함께 전합니다.
+- `연결 확인`을 누르면 키와 로그인이 정말 되는지 바로 알 수 있습니다.
+- 글을 읽어 주는 목소리에 Gemini를 더했습니다.
+- 메신저에서 `/list`, `/open`, `/undo`, `/redo`를 씁니다. 인터넷이 잠깐 끊겨도 답을 더 오래 다시 보냅니다.
+- 바깥 AI 프로그램에는 보기만 허락할 수 있습니다.
+
+**고친 것**
+- 메신저로 보낼 작은 사본을 만들다가 멈추는 일이 있던 것을 고쳤습니다(맥).
 - 돌려 찍은 영상을 어디에 넣어도 바로 서서 나옵니다(맥).
 - 영상이 소리보다 짧거나 이어 붙인 자리에서 검은 화면이 비치지 않습니다(맥).
-- 끊긴 파일이 있어도 내보내기가 끝없이 멈춰 있지 않습니다.
-- 소리를 읽지 못하면 무음으로 넘기지 않고 알려 줍니다.
+- 끊긴 파일이 있어도 내보내기가 끝없이 멈춰 있지 않습니다. 소리를 읽지 못하면 무음으로 넘기지 않고 알려 줍니다.
 - 점이 정사각형이 아닌 캠코더 영상도 제 모양으로 나옵니다(윈도우).
-- 미리보기를 새로 만드는 동안 옮긴 재생 위치를 잃지 않습니다.
 
 ## 내려받기
 
@@ -25,7 +37,7 @@
 
 <details><summary>English</summary>
 
-**What changed:** rotated videos now stand upright wherever they are used (macOS); no black flashes at joins or when the picture is shorter than the sound (macOS); a broken file no longer hangs the export; unreadable sound is reported instead of exported as silence; camcorder videos with non-square pixels keep their shape (Windows); the playhead keeps its place while the preview is rebuilt.
+**What changed:** every shortcut can be changed; new projects can start with your own caption style, face position, silence rules and intro; a standing note for the AI; a button that checks whether a key or sign-in works; Gemini voices; new messenger commands (/list, /open, /undo, /redo); outside AI programs can be limited to looking only; and several fixes for rotated videos, black flashes at joins, broken files and a hang when making the small copy for the messenger.
 
 Free, no sign-up, no watermark. The app is in Korean only for now. It is not signed yet, so your computer shows a warning the first time.
 

@@ -2,18 +2,33 @@ import AVFoundation
 
 /// 읽는 곳과 쓰는 곳을 잇는 한 줄기(영상 또는 소리). 저마다 한 곳에서만 돌린다.
 private struct Lane: @unchecked Sendable {
-    let out: AVAssetReaderOutput, input: AVAssetWriterInput, writer: AVAssetWriter
-    /// 압축기가 받을 수 있을 때마다 하나씩 옮긴다. keep은 그 시간의 것을 남길지 정한다.
-    func run(_ keep: (Double) -> Bool = { _ in true }) async throws {
-        var more = true
+    let out: AVAssetReaderOutput, input: AVAssetWriterInput, reader: AVAssetReader, writer: AVAssetWriter
+    /// 제 실에서 끝까지 돌린다. 읽기는 다른 줄기가 나아갈 때까지 실을 붙잡고 서 있을 수 있다. Swift가 나눠 쓰는 실에서 돌리면,
+    /// 코어가 적은 컴퓨터에서는 다른 줄기가 돌 실이 남지 않아 둘 다 영영 멈춘다.
+    func run(gap: Double = 0, _ at: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
+        try await withCheckedThrowingContinuation { (k: CheckedContinuation<Void, Error>) in
+            DispatchQueue(label: "duocut.shrink").async { k.resume(with: Result { try move(gap, at) }) }
+        }
+    }
+    /// 압축기가 받을 수 있을 때마다 하나씩 옮긴다. 앞의 것과 gap초보다 가까운 것은 버린다.
+    private func move(_ gap: Double, _ at: (Double) -> Void) throws {
+        // 한 줄기가 그만두면 읽기를 거둔다. 그래야 다른 줄기도 기다리다 말고 끝난다.
+        func stop() -> Error { reader.cancelReading(); return writer.error ?? reader.error ?? DuoError(Shrink.fail) }
+        var more = true, last = -Double.infinity
         while more {
+            var waited = 0
             while !input.isReadyForMoreMediaData {
-                guard writer.status == .writing else { throw writer.error ?? DuoError(Shrink.fail) }
-                try await Task.sleep(nanoseconds: 1_000_000)
+                waited += 1   // 1분 넘게 하나도 받지 않으면 멈춘 것이다. 끝없이 기다리지 않는다
+                guard waited < 60_000, writer.status == .writing, reader.status != .cancelled, reader.status != .failed else { throw stop() }
+                Thread.sleep(forTimeInterval: 0.001)
             }
             more = try autoreleasepool {   // 긴 영상에서 다 쓴 장면이 메모리에 쌓이지 않게
                 guard let s = out.copyNextSampleBuffer() else { return false }
-                if keep(s.presentationTimeStamp.seconds), !input.append(s) { throw writer.error ?? DuoError(Shrink.fail) }
+                let t = s.presentationTimeStamp.seconds
+                if t - last < gap { return true }
+                last = t
+                at(t)
+                if !input.append(s) { throw stop() }
                 return true
             }
         }
@@ -58,7 +73,7 @@ enum Shrink {
             let ain = AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: audio])
             ain.expectsMediaDataInRealTime = false
             writer.add(ain)
-            return Lane(out: mix, input: ain, writer: writer)
+            return Lane(out: mix, input: ain, reader: reader, writer: writer)
         }
         guard reader.startReading() else { throw reader.error ?? DuoError(fail) }
         guard writer.startWriting() else { throw writer.error ?? DuoError(fail) }
@@ -69,13 +84,7 @@ enum Shrink {
             async let heard: Void? = sound?.run()
             let total = max(0.1, length.seconds)
             // 1초에 30장이 넘는 영상은 30장까지만 남긴다.
-            var last = -1.0
-            try await Lane(out: frames, input: vin, writer: writer).run { t in
-                if t - last < 1.0 / 30 - 0.004 { return false }
-                last = t
-                progress(min(1, t / total))
-                return true
-            }
+            try await Lane(out: frames, input: vin, reader: reader, writer: writer).run(gap: 1.0 / 30 - 0.004) { progress(min(1, $0 / total)) }
             _ = try await heard
             guard reader.status == .completed else { throw reader.error ?? DuoError(fail) }
             writer.endSession(atSourceTime: length)

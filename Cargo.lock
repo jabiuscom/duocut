@@ -1085,7 +1085,7 @@ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
 name = "duocut"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -1112,7 +1112,7 @@ dependencies = [
 
 [[package]]
 name = "duocut-ai"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "anthropic",
  "base64 0.22.1",
@@ -1125,7 +1125,7 @@ dependencies = [
 
 [[package]]
 name = "duocut-core"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1135,7 +1135,7 @@ dependencies = [
 
 [[package]]
 name = "duocut-engine"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "ab_glyph",
  "base64 0.22.1",
@@ -1150,7 +1150,7 @@ dependencies = [
 
 [[package]]
 name = "duocut-messenger"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "axum",
  "futures-util",
@@ -1165,7 +1165,7 @@ dependencies = [
 
 [[package]]
 name = "duocut-notices"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "serde_json",
 ]

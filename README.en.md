@@ -40,7 +40,8 @@ I take code, too: a one-letter typo fix is fine, and English is welcome. See [CO
 - Edits on request through Claude Code, Codex, an API key (Claude, OpenAI, Gemini) or a model on your own computer. One click undoes everything the AI did.
 - Makes motion graphics (Remotion), images, video, speech, sound effects and music. Anything that costs money asks first.
 - Takes requests from your phone through your own Telegram or Discord bot, and sends back frames and the finished video.
-- Can be driven by other AI programs on the same computer over MCP. This is off by default and needs a key.
+- Can be driven by other AI programs on the same computer over MCP. This is off by default, needs a key, and can be limited to looking only.
+- Shortcuts can be changed, and new projects can start with your own caption style, face position, silence rules and intro.
 
 The original recordings are never changed.
 
@@ -115,11 +116,13 @@ Editing happens on your computer. These features send something out, and only wh
 |---|---|---|
 | Asking the AI | Your request, the edit (times, captions, transcript, file names and folder paths), the lists of your recordings, library and projects. Single frames when the AI looks at a scene | The AI you chose |
 | Making images or video | Your description and the picture you chose to start from | OpenAI, Google |
-| ElevenLabs speech, sound effects, music | The text to read, your description | ElevenLabs |
+| Speech | The text to read | The one you chose (ElevenLabs or Google) |
+| ElevenLabs sound effects, music | Your description | ElevenLabs |
 | ElevenLabs transcription | The speech in your recording | ElevenLabs |
 | macOS transcription, face background removal | Nothing. They run on this computer | |
 | Motion graphics | Nothing. The first use downloads the graphics tool (about 1 GB) | npm, Remotion |
 | Messenger | Messages, frames, the finished video | Telegram, Discord |
+| Checking for a new version (only when you press the button) | Nothing. It only reads the latest version number | GitHub |
 | Tools and models you connect yourself | Your description and chosen picture, and what you allow the AI to send | The address of that tool or model |
 
 Claude Code and Codex also keep their own record of the conversation on this computer (`~/.claude/projects`, normally for 30 days, and `~/.codex`). On Windows, the Microsoft WebView2 component that draws the window sends diagnostic data to Microsoft; you choose how much in the Windows diagnostic data settings.
@@ -135,7 +138,7 @@ DuoCut adds no conditions of its own to the videos you make, and its built-in so
 - **The voices in macOS**: Apple allows them for personal use only. **Do not use them in a video you publish.**
 - **The voices in Windows**: the Windows licence does not say whether audio made with them may be published. To be safe, record your own voice or use a paid ElevenLabs plan.
 - **ElevenLabs**: audio made on the free plan may not be used in videos that earn money, and needs elevenlabs.io or 11.ai in the title when you publish it. Upgrading later does not change that. Music needs a paid plan, each plan allows a different size of company, and film, TV, radio and commercial games need a separate agreement ([music terms](https://elevenlabs.io/music-terms)). Do not put artist or songwriter names, song or album titles, or lyrics in the music description.
-- **Images and video made with OpenAI or Gemini**: say clearly that they were made with AI ([OpenAI](https://openai.com/policies/sharing-publication-policy/), [Google](https://policies.google.com/terms/generative-ai/use-policy)), and do not make a realistic likeness of a real person without their consent. Edits made by asking the AI, ElevenLabs voices and music, and anything from a model on your own computer are AI-made too.
+- **Images, video and speech made with OpenAI or Gemini**: say clearly that they were made with AI ([OpenAI](https://openai.com/policies/sharing-publication-policy/), [Google](https://policies.google.com/terms/generative-ai/use-policy)), and do not make a realistic likeness of a real person without their consent. Edits made by asking the AI, ElevenLabs voices and music, and anything from a model on your own computer are AI-made too.
 - **Remotion** (motion graphics): free for individuals, companies of up to three people (founders and contractors count) and non-profits. Schools and public bodies need Remotion's permission first. Others need a [company licence](https://www.remotion.dev/docs/license).
 - **Models on your own computer**: conditions differ per model.
 - **Video compression (H.264)**: DuoCut uses what macOS and Windows provide. The licences of both systems describe that feature as being for personal, non-commercial use. The same is true of every other editor that uses it.

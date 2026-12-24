@@ -63,9 +63,9 @@ function projectProps() {
 function laneProps(l) {
   const L = LANES[l];
   if (l === 'face') return [faceProps()];
-  if (l === 'clip') return [section('이어 붙이기', btn('뒤에 영상 붙이기…', () => addVideos(), 'main'), hint(`영상 줄의 막대를 눌러 고르고, 끌어서 순서를 바꿉니다. ${CMD}B로 재생 위치에서 나누고, ${CMD}C·${CMD}V로 복사해 붙입니다.`))];
+  if (l === 'clip') return [section('이어 붙이기', btn('뒤에 영상 붙이기…', () => addVideos(), 'main'), hint(`영상 줄의 막대를 눌러 고르고, 끌어서 순서를 바꿉니다. ${keyName('split')}로 재생 위치에서 나누고, ${keyName('copy')}·${keyName('paste')}로 복사해 붙입니다.`))];
   if (l === 'video') return [silenceProps(), syncProps(), ...PANELS.trans()];
   if (!L.kind) return PANELS.audio();
   const items = proj().proposals.filter(q => q.kind === L.kind);
-  return [section(`${L.name} ${items.length}개`, l === 'caption' ? btn(items.length ? '자동 자막 다시 만들기' : '자동 자막 만들기', () => hear('auto_captions'), 'main') : null, items.some(q => q.x != null || q.y != null) ? btn('끌어 옮긴 위치를 모두 기본으로', () => run('reset_positions', { kind: L.kind })) : null, items.length ? btn('이 줄 모두 지우기', () => confirmBox(`${L.name} ${items.length}개를 모두 지울까요?`, `${CMD}Z로 되돌릴 수 있습니다.`, '모두 지우기', () => run('clear_kind', { kind: L.kind })), 'bad') : hint('왼쪽 위 패널에서 눌러 추가하세요.')), l === 'caption' ? section('자막 모양', ...captionLook(conf())) : null];
+  return [section(`${L.name} ${items.length}개`, l === 'caption' ? btn(items.length ? '자동 자막 다시 만들기' : '자동 자막 만들기', () => hear('auto_captions'), 'main') : null, items.some(q => q.x != null || q.y != null) ? btn('끌어 옮긴 위치를 모두 기본으로', () => run('reset_positions', { kind: L.kind })) : null, items.length ? btn('이 줄 모두 지우기', () => confirmBox(`${L.name} ${items.length}개를 모두 지울까요?`, `${keyName('undo')}로 되돌릴 수 있습니다.`, '모두 지우기', () => run('clear_kind', { kind: L.kind })), 'bad') : hint('왼쪽 위 패널에서 눌러 추가하세요.')), l === 'caption' ? section('자막 모양', ...captionLook(conf())) : null];
 }

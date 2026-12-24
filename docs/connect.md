@@ -9,7 +9,8 @@ DuoCut 안에는 AI도, 만든 사람의 키도 들어 있지 않습니다. **�
 | 말로 편집 시키기 | [Claude Code](#claude-code), [Codex](#codex), [API 키](#api-키)(Claude, OpenAI, Gemini), [내 컴퓨터의 모델](#내-컴퓨터의-모델) |
 | 이미지 만들기 | [API 키](#api-키)(OpenAI, Gemini), [내 컴퓨터의 생성 모델](#내-컴퓨터의-생성-모델) |
 | 영상 만들기 | [API 키](#api-키)(Gemini), [내 컴퓨터의 생성 모델](#내-컴퓨터의-생성-모델) |
-| 목소리, 효과음, 배경 음악 | 앱의 기본 기능, [API 키](#api-키)(ElevenLabs), [내 컴퓨터의 생성 모델](#내-컴퓨터의-생성-모델) |
+| 목소리 | 앱의 기본 기능, [API 키](#api-키)(Gemini, ElevenLabs), [내 컴퓨터의 생성 모델](#내-컴퓨터의-생성-모델) |
+| 효과음, 배경 음악 | 앱의 기본 기능, [API 키](#api-키)(ElevenLabs), [내 컴퓨터의 생성 모델](#내-컴퓨터의-생성-모델) |
 | 말소리를 글자로 | 맥의 기본 기능, [API 키](#api-키)(ElevenLabs) |
 | 움직이는 그래픽 | [Node.js](https://nodejs.org) 20 이상. 처음 쓸 때 앱이 그래픽 도구를 받아도 되는지 묻습니다 |
 | 다른 AI 프로그램에서 DuoCut 조종하기 | [MCP](#다른-ai-프로그램에서-duocut-조종하기) |
@@ -74,7 +75,7 @@ powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1
 |---|---|---|---|
 | Claude | [platform.claude.com](https://platform.claude.com/keys/api-keys) | 말로 편집 시키기 | 만들 때 작업 공간(workspace)을 하나 고릅니다. 키는 한 번만 보입니다 |
 | OpenAI | [platform.openai.com](https://platform.openai.com/api-keys) | 말로 편집 시키기, 이미지 | ChatGPT 구독과는 따로 돈을 냅니다 |
-| Gemini | [aistudio.google.com](https://aistudio.google.com/apikey) | 말로 편집 시키기, 이미지, 영상 | 만 18세부터 쓸 수 있습니다. 무료로 쓰면 보낸 내용을 구글이 제품을 개선하는 데 쓰고 사람이 읽어 볼 수도 있습니다. 유럽경제지역, 스위스, 영국에서는 결제가 연결된 키로 쓰세요 |
+| Gemini | [aistudio.google.com](https://aistudio.google.com/apikey) | 말로 편집 시키기, 이미지, 영상, 목소리 | 만 18세부터 쓸 수 있습니다. 무료로 쓰면 보낸 내용을 구글이 제품을 개선하는 데 쓰고 사람이 읽어 볼 수도 있습니다. 유럽경제지역, 스위스, 영국에서는 결제가 연결된 키로 쓰세요 |
 | ElevenLabs | [elevenlabs.io](https://elevenlabs.io/app/developers/api-keys) | 목소리, 효과음, 배경 음악, 받아쓰기 | 키에 제한을 걸었다면 쓸 기능을 켜 둡니다 |
 
 말로 편집 시키는 데 쓰려면 `모델`의 `목록 보기`에서 모델을 고르세요. Claude는 비워 두어도 됩니다.
@@ -119,7 +120,7 @@ powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1
 
 앱 안의 대화창 대신, 터미널의 Claude Code처럼 [MCP](https://modelcontextprotocol.io)를 쓸 줄 아는 프로그램에서 DuoCut을 바로 부릴 수도 있습니다.
 
-1. `설정 > 일반 > 바깥 AI에서 지시받기`를 켭니다.
+1. `설정 > 바깥 AI`를 켭니다. 고치지 못하게 하려면 `보기만`을 고릅니다.
 2. Claude Code라면 `명령 복사`를 눌러 터미널에 붙여 넣습니다. Codex라면 `설정 복사`를 눌러 `~/.codex/config.toml`(윈도우는 `%USERPROFILE%\.codex\config.toml`) 파일의 끝에 붙여 넣습니다. 다른 프로그램이라면 주소와 키를 복사해 넣습니다.
 3. DuoCut을 켜 둔 채로, 그 프로그램에 "DuoCut에서 가장 최근 녹화를 열고 무음을 잘라 줘"처럼 말합니다.
 
@@ -128,6 +129,18 @@ powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1
 ## 휴대폰에서 시키기
 
 `설정 > 메신저`에 순서가 적혀 있습니다. 나만 쓰는 봇을 하나 만들고(텔레그램은 BotFather, 디스코드는 개발자 페이지), 토큰을 붙여 넣고, 앱이 보여 주는 번호를 내 휴대폰에서 봇에게 보내면 짝이 맺어집니다. 짝을 맺은 한 사람의 말만 듣습니다.
+
+말로 시키는 것 말고, AI 없이 바로 듣는 명령도 있습니다. 디스코드에서는 `/` 대신 `!`를 붙입니다.
+
+| 명령 | 하는 일 |
+|---|---|
+| `/state`, `/shot` | 지금 상태, 지금 장면 |
+| `/list`, `/open 2` | 최근 프로젝트 보기, 목록의 2번 열기 |
+| `/undo`, `/redo` | 되돌리기, 다시 하기 |
+| `/export` | 완성해서 받기 |
+| `/stop`, `/new` | 하던 일 멈추기, 새 대화 |
+
+편집할 때마다 장면 그림을 받을지, DuoCut이 켜지면 알림을 받을지도 그 화면에서 정합니다. 허락을 묻고 기다리는 시간은 `설정 > 일반`에서 늘릴 수 있습니다.
 
 ## 무엇이 어디로 가는지
 

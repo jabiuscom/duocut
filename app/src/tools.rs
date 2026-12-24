@@ -11,7 +11,7 @@ use std::{future::Future, path::Path, pin::Pin, sync::Arc, time::Instant};
 /// 앱이 시작한 Claude Code가 바깥 도구를 쓰기 전에 부르는 문
 pub const GATE: &str = "approve_tool";
 /// 바꾼 뒤의 상태를 덧붙이지 않는 도구들.
-const READS: [&str; 9] = ["get_state", "list_recordings", "list_projects", "list_assets", "get_transcript", "snapshot", "wait_job", GATE, "play"];
+pub const READS: [&str; 9] = ["get_state", "list_recordings", "list_projects", "list_assets", "get_transcript", "snapshot", "wait_job", GATE, "play"];
 
 pub fn list() -> Vec<ToolDef> {
     let t = |name: &str, description: &str, props: Value, required: &[&str]| ToolDef { name: name.into(), description: description.into(), schema: json!({ "type": "object", "properties": props, "required": required }) };
@@ -75,7 +75,7 @@ pub fn list() -> Vec<ToolDef> {
         t("generate_image", "이미지를 만든다(유료, 사용자 허락 필요. engine이면 내 컴퓨터의 모델). 사람이 읽을 글자는 되도록 그림에 넣지 않는다. 실제 있는 사람의 모습을 허락 없이 진짜처럼 만들지 않는다.",
             json!({ "prompt": s, "provider": { "type": "string", "enum": ["openai", "gemini"] }, "engine": s, "seconds": num, "shape": shape, "transparent": bool, "put": put, "at": num, "end": num, "scale": num, "place": place }), &["prompt"]),
         t("generate_video", "짧은 영상(3~15초)을 만든다(유료, 사용자 허락 필요). imagePath를 주면 그 그림에서 시작한다. 모양은 wide나 tall(직접 연결한 모델은 square도 된다). 실제 있는 사람의 모습을 허락 없이 진짜처럼 만들지 않는다.", json!({ "prompt": s, "seconds": num, "engine": s, "shape": shape, "imagePath": s, "put": put, "at": num, "scale": num }), &["prompt"]),
-        t("generate_voice", "글을 읽어 음성을 만든다. provider system=무료(이 컴퓨터 목소리. 맥의 목소리는 개인적으로만 쓸 수 있고 공개하는 영상에는 못 쓴다), elevenlabs=유료(공개하는 영상용). 생략하면 설정에서 고른 것.", json!({ "text": s, "at": num, "provider": { "type": "string", "enum": ["system", "elevenlabs"] }, "engine": s, "voice": s, "speed": num, "volume": num, "put": put }), &["text"]),
+        t("generate_voice", "글을 읽어 음성을 만든다. provider system=무료(이 컴퓨터 목소리. 맥의 목소리는 개인적으로만 쓸 수 있고 공개하는 영상에는 못 쓴다), gemini와 elevenlabs=유료(공개하는 영상용. speed는 gemini에서 듣지 않는다). 생략하면 설정에서 고른 것.", json!({ "text": s, "at": num, "provider": { "type": "string", "enum": ["system", "gemini", "elevenlabs"] }, "engine": s, "voice": s, "speed": num, "volume": num, "put": put }), &["text"]),
         t("generate_sound_effect", "효과음을 넣는다. system(무료)은 whoosh, pop, click, ding, success, error, boom, riser, typing 가운데. elevenlabs(유료)는 설명으로.", json!({ "sound": s, "at": num, "provider": { "type": "string", "enum": ["system", "elevenlabs"] }, "engine": s, "seconds": num, "volume": num, "put": put }), &["sound"]),
         t("generate_music", "배경 음악을 만들어 깐다. system(무료)은 calm, bright, lofi, tense 가운데. elevenlabs(유료)는 설명으로. 설명에 가수·작곡가 이름, 노래·앨범 제목, 가사를 넣지 않는다.", json!({ "mood": s, "seconds": num, "provider": { "type": "string", "enum": ["system", "elevenlabs"] }, "engine": s, "volume": num, "put": put }), &["mood"]),
         t("wait_job", "만들기 작업이 끝날 때까지 기다린다(한 번에 45초까지). 아직 running이면 다시 부른다.", json!({ "id": s }), &["id"]),
@@ -106,7 +106,7 @@ fn put_num(slot: &mut Option<f64>, a: &Value, k: &str, lo: f64, hi: f64) -> Res<
 fn unpin(p: &mut Project) { let (s, f) = (p.screen_path.clone(), p.face_path.clone()); for k in p.clips.iter_mut().flatten().filter(|k| k.path == s && k.face == f) { k.offset = None; } }
 
 /// 준 값만 바꾼 설정. 모르는 이름이나 종류가 다른 값은 받지 않고, 숫자는 쓸 수 있는 범위로 맞춘다.
-fn merge(st: &Settings, a: &Map<String, Value>) -> Res<Settings> {
+pub fn merge(st: &Settings, a: &Map<String, Value>) -> Res<Settings> {
     let mut v = json!(st);
     for (k, x) in a {
         if ["introPath", "outroPath", "musicPath"].contains(&k.as_str()) {
@@ -480,7 +480,8 @@ fn export_path(c: &Core, name: &str) -> Res<String> {
         if old && c.engine.probe(&f.path().to_string_lossy()).is_err() { let _ = std::fs::remove_file(f.path()); }
     }
     let base: String = name.chars().map(|c| if r#"/\:*?"<>|"#.contains(c) || c.is_control() { '-' } else { c }).collect();
-    Ok((1..).map(|n| dir.join(if n == 1 { format!("{base}_edit.mp4") } else { format!("{base}_edit{n}.mp4") })).find(|f| !f.exists() && !f.with_extension("만드는중.mp4").exists()).unwrap().to_string_lossy().to_string())
+    let tail = c.tail();
+    Ok((1..).map(|n| dir.join(if n == 1 { format!("{base}{tail}.mp4") } else { format!("{base}{tail}{n}.mp4") })).find(|f| !f.exists() && !f.with_extension("만드는중.mp4").exists()).unwrap().to_string_lossy().to_string())
 }
 /// 다 만든 영상에 제 이름을 붙이고 그 자리를 준다. 백신이나 동기화 프로그램이 쥐고 있거나 네트워크 폴더가 받아 주지 않아 이름을 바꾸지 못하면 베낀다.
 /// 베끼지도 못했으면(디스크가 가득 찼을 때) 임시 이름의 것이라도 준다. 그것은 다음에 내보낼 때 지우지 않는다(export_path).
@@ -585,7 +586,8 @@ pub fn answer(c: &Arc<Core>, who: Who, name: &str, a: &Value) -> ToolOut {
         turn.as_ref().filter(|_| !FREE.contains(&name)).map_or(Ok(()), |t| t.fits(c.project().as_ref()))
     };
     // 묻는 동안 멈추거나 다른 편집을 열 수 있어서, 허락을 받은 뒤에 한 번 더 본다.
-    let r = mine().and_then(|_| guard(c, who, name, a)).and_then(|_| mine()).and_then(|_| run(c, who, name, a));
+    let shut = || if who == Who::Outside && !READS.contains(&name) && lock(&c.prefs).look { Err("사용자가 바깥 프로그램에는 보기만 허락했습니다. 고치려면 사용자에게 DuoCut의 설정 > 바깥 AI에서 바꿔 달라고 하세요".to_string()) } else { Ok(()) };
+    let r = shut().and_then(|_| mine()).and_then(|_| guard(c, who, name, a)).and_then(|_| mine()).and_then(|_| run(c, who, name, a));
     if who == Who::Outside && r.is_ok() && !NEWS.contains(&name) { *lock(&c.seen) = Some(here()); }
     match r {
         Err(e) => ToolOut { text: e, error: true, image: None },

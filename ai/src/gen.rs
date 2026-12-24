@@ -86,6 +86,17 @@ pub async fn gemini_video(prompt: &str, seconds: f64, shape: &str, image: Option
     // 영상은 커서 파일 주소로 받는데(delivery: uri), 그러려면 구글이 보관해야 한다. 그래서 여기서는 store를 끌 수 없다.
     gemini(json!({ "model": "gemini-omni-1.2-flash", "input": input, "response_format": { "type": "video", "aspect_ratio": if shape == "tall" { "9:16" } else { "16:9" }, "resolution": "720p", "duration": format!("{}s", video_seconds(seconds)), "delivery": "uri" } }), "video").await
 }
+/// 구글이 미리 만들어 둔 목소리(2026-12 공식 문서). 어느 것이든 한국어를 읽는다.
+pub const GEMINI_VOICES: [&str; 30] = ["Kore", "Zephyr", "Puck", "Charon", "Fenrir", "Leda", "Orus", "Aoede", "Callirrhoe", "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome", "Algenib", "Rasalgethi", "Laomedeia", "Achernar", "Alnilam", "Schedar", "Gacrux", "Pulcherrima", "Achird", "Zubenelgenubi", "Vindemiatrix", "Sadachbia", "Sadaltager", "Sulafat"];
+fn reading(text: &str, voice: &str) -> Value {
+    let v = GEMINI_VOICES.iter().find(|v| v.eq_ignore_ascii_case(voice.trim())).unwrap_or(&GEMINI_VOICES[0]);
+    json!({ "model": "gemini-3.8-flash-tts", "store": false, "input": [{ "type": "user_input", "content": [{ "type": "text", "text": text }] }], "response_format": { "type": "audio", "mime_type": "audio/wav" }, "generation_config": { "speech_config": [{ "voice": v }] } })
+}
+/// 글을 읽은 소리(wav, 24kHz). 모르는 목소리면 첫 번째 것으로 읽는다.
+pub async fn gemini_voice(text: &str, voice: &str) -> Res<Vec<u8>> {
+    let d = gemini(reading(text, voice), "audio").await?;
+    if d.starts_with(b"RIFF") { Ok(d) } else { Err("구글이 보낸 소리를 읽지 못했습니다".into()) }
+}
 pub fn video_seconds(s: f64) -> i64 { s.clamp(3.0, 15.0).round() as i64 }
 
 async fn eleven(path: &str, body: Value) -> Res<Vec<u8>> { Ok(send(http().post(format!("https://api.elevenlabs.io/v1/{path}")).header("xi-api-key", vault::key(Provider::Elevenlabs)?).json(&body)).await?) }
@@ -150,6 +161,13 @@ pub async fn eleven_words(pcm: Vec<u8>, language: &str) -> Res<Vec<(f64, f64, St
 mod tests {
     use super::*;
 
+    #[test]
+    fn 고른_목소리로_읽게_한다() {
+        let voice = |v: &str| reading("안녕", v)["generation_config"]["speech_config"][0]["voice"].clone();
+        assert_eq!([voice("puck"), voice(""), voice("없는 목소리")], ["Puck", "Kore", "Kore"]);
+        let o = json!({ "steps": [{ "type": "model_output", "content": [{ "type": "audio", "data": "UklGRg==" }] }] });
+        assert_eq!(pick(&o, "audio").unwrap(), Found::Data(b"RIFF".to_vec()));
+    }
     #[test]
     fn 받아쓴_낱말을_꺼낸다() {
         let o = json!({ "language_code": "kor", "language_probability": 0.99, "text": "안녕하세요 여러분", "words": [

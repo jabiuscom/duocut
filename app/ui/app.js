@@ -82,13 +82,16 @@ const idOf = r => r?.match(/id (\w+)/)?.[1];
 const reveal = path => invoke('reveal', { path }).catch(e => toast(String(e)));
 
 // ── 상태 ──
+/** 설정에서 정한 버릇. 바꾸면 화면의 글쇠 표시도 따라 바뀐다 */
+let prefs = { keys: {}, jump: 1, length: 3, minutes: 5 };
+const loadPrefs = async () => { try { prefs = await invoke('habits'); } catch (e) { toast(String(e)); } return prefs; };
 let st = { open: false }, now = 0, playing = false, mark = [null, null], pick = null, tab = 'media';
 /** 고른 것: { item } 레이어·제안, { clip } 영상, { lane } 줄 전체. 하나만 고른다. */
 let sel = {};
 const proj = () => st.project, conf = () => st.project?.settings || {}, item = () => proj()?.proposals.find(p => p.id === sel.item), clip = () => st.clips?.find(c => c.id === sel.clip);
 const marked = () => mark[0] != null && mark[1] != null && Math.abs(mark[1] - mark[0]) > 0.05 ? [Math.min(...mark), Math.max(...mark)] : null;
-/** 새 레이어를 놓을 구간: 표시한 구간, 없으면 재생 위치부터 3초 */
-const span = (len = 3) => { const m = marked(); return m ? { start: m[0], end: m[1] } : { start: now, end: now + len }; };
+/** 새 레이어를 놓을 구간: 표시한 구간, 없으면 재생 위치부터 정해 둔 길이(처음에는 3초) */
+const span = (len = prefs.length) => { const m = marked(); return m ? { start: m[0], end: m[1] } : { start: now, end: now + len }; };
 const setConf = (k, v) => run('update_settings', { [k]: v }, true);
 /** 시작 화면으로 간다. 저장하지 못한 편집이 있으면 앱이 닫지 않고 까닭을 준다. 그때 버릴지는 사람이 정한다. */
 const goHome = () => invoke('tool', { name: 'close_project', args: {} }).catch(e => confirmBox('저장하지 못한 편집이 있습니다', `${e}. 버리고 나가면 마지막으로 저장한 뒤에 고친 것이 사라집니다.`, '버리고 나가기', () => run('close_project', { discard: true }, true)));
@@ -152,10 +155,10 @@ function drawTop() {
     return void ($('export').textContent = going ? `내보내는 중 ${Math.round(x.progress * 100)}%` : '내보내기');
   }
   swap($('top'), ...[
-    st.open && tool('home', `시작 화면으로 (${SHIFT}${CMD}0)`, goHome), title, st.unsaved && Object.assign(btn('저장 안 됨 · 다시 저장', () => run('save_project'), 'bad'), { title: st.unsaved }), el('span', { id: 'busy', textContent: st.busy || '' }), el('span', { className: 'gap' }),
-    st.open && tool('undo', `되돌리기 (${CMD}Z)`, () => run('undo', {}, true), { off: !st.canUndo }), st.open && tool('redo', `다시 하기 (${SHIFT}${CMD}Z)`, () => run('redo', {}, true), { off: !st.canRedo }),
+    st.open && tool('home', withKey('시작 화면으로', 'home'), goHome), title, st.unsaved && Object.assign(btn('저장 안 됨 · 다시 저장', () => run('save_project'), 'bad'), { title: st.unsaved }), el('span', { id: 'busy', textContent: st.busy || '' }), el('span', { className: 'gap' }),
+    st.open && tool('undo', withKey('되돌리기', 'undo'), () => run('undo', {}, true), { off: !st.canUndo }), st.open && tool('redo', withKey('다시 하기', 'redo'), () => run('redo', {}, true), { off: !st.canRedo }),
     btn('설정', () => settings()), st.open && btn('자동 개선', () => run('auto_improve'), '', !!st.busy),
-    st.open && el('button', { id: 'export', className: 'main', disabled: going || !st.outputDuration, textContent: going ? `내보내는 중 ${Math.round(x.progress * 100)}%` : '내보내기', title: `${CMD}E`, onclick: exportNow })].filter(Boolean));
+    st.open && el('button', { id: 'export', className: 'main', disabled: going || !st.outputDuration, textContent: going ? `내보내는 중 ${Math.round(x.progress * 100)}%` : '내보내기', title: keyName('export'), onclick: exportNow })].filter(Boolean));
 }
 
 // ── 창: 영상이 웹 화면보다 위에 있어서, 창이 뜨면 미리보기를 잠깐 감춘다 ──
@@ -184,7 +187,7 @@ function drawAsks() {
       const say = how => invoke('answer', { id: a.id, how }), all = btn('', () => say('none'));
       const act = [a.always && btn('앱을 끌 때까지 허용', () => say('always')), all, el('span', { className: 'gap' }), btn('거절', () => say('no')), btn('이번만 허용', () => say('once'), 'main')].filter(Boolean);
       act.forEach(b => b.disabled = true); setTimeout(() => act.forEach(b => b.disabled = false), 600);
-      asked = { id: a.id, all, m: modal(a.title, el('div', { className: 'pad' }, el('pre', { textContent: a.detail }), hint([a.covers, '5분 안에 답하지 않으면 거절한 것으로 봅니다.'].filter(Boolean).join('\n')), el('div', { className: 'ends' }, act)), { stay: true, cls: 'ask' }) };
+      asked = { id: a.id, all, m: modal(a.title, el('div', { className: 'pad' }, el('pre', { textContent: a.detail }), hint([a.covers, `${prefs.minutes}분 안에 답하지 않으면 거절한 것으로 봅니다.`].filter(Boolean).join('\n')), el('div', { className: 'ends' }, act)), { stay: true, cls: 'ask' }) };
     }
     place();
   }

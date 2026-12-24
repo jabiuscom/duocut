@@ -130,7 +130,9 @@ async fn ask(c: &Arc<Core>, turn: &Arc<Turn>, door: Res<(String, String)>, choic
     let context = {
         let (a, out) = (lock(&c.at).clone(), if choice.provider == Provider::ClaudeCode { connect::names(c) } else { vec![] });
         let open = c.project().map_or("없음".into(), |p| format!("{} ({:.1}초)", state::name(&p), p.duration));
-        format!("[상황] 열린 프로젝트: {open}, 재생 위치: {:.2}초, 화면에서 고른 것: {}{}{}", a.0, if a.1.is_null() { "없음".into() } else { a.1.to_string() },
+        let manner = lock(&c.prefs).manner.trim().to_string();
+        let manner = if manner.is_empty() { String::new() } else { format!("[사용자가 늘 지켜 달라고 한 것]\n{manner}\n\n") };
+        format!("{manner}[상황] 열린 프로젝트: {open}, 재생 위치: {:.2}초, 화면에서 고른 것: {}{}{}", a.0, if a.1.is_null() { "없음".into() } else { a.1.to_string() },
             if out.is_empty() { String::new() } else { format!(", 쓸 수 있는 바깥 도구: {}", out.join(", ")) }, extra.map(|x| format!("\n[이번 부탁의 조건]\n{x}")).unwrap_or_default())
     };
     let step = |n: &str| (c.emit)("ai", json!({ "step": n }));

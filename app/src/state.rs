@@ -333,7 +333,9 @@ impl Core {
         if d.width < 1.0 { return Err("영상이 들어 있지 않은 파일입니다".into()); }
         if let Some(p) = projects::moved_here(self, screen, d.duration, said) { return Ok((p, "저장된 편집을 불러왔습니다".into())); }
         if let Some(f) = bad { said.push(format!("이 녹화의 편집으로 보이는 파일이 깨져 있어 새로 시작합니다. 깨진 파일은 그대로 두었습니다: {f}")); }
-        Ok((Project::new(screen, None, d.duration, 0.0), "열었습니다".into()))
+        let mut p = Project::new(screen, None, d.duration, 0.0);
+        self.begin(&mut p);
+        Ok((p, "열었습니다".into()))
     }
     /// 얼굴 영상으로 쓸 수 있는 파일인지 보고 그 길이를 준다.
     pub fn face(&self, path: &str) -> Res<f64> {
