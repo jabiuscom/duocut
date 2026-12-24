@@ -31,6 +31,7 @@ enum Export {
     static func run(_ b: Built, to: URL, patience: Double, hook: (Double) -> Void) async throws {
         let comp = b.composition, size = b.video.renderSize, total = max(0.1, comp.duration.seconds), sounds = comp.tracks(withMediaType: .audio), state = State()
         let writer = try AVAssetWriter(outputURL: to, fileType: .mp4)
+        writer.shouldOptimizeForNetworkUse = true   // 영상 정보를 앞에 둔다. 인스타그램이 그렇게 바란다
         // 화면 녹화의 글자가 뭉개지지 않을 만큼: 1080p에 12Mbps쯤, 크기에 비례. 윈도우(windows.rs)와 같다.
         let rate = Int(min(60e6, max(2e6, size.width * size.height * 6)))
         let pictures = AVAssetWriterInput(mediaType: .video, outputSettings: [

@@ -32,7 +32,7 @@ impl Default for Hosts {
 #[serde(default)]
 struct Saved { client: String, channel: String, id: String }
 #[derive(Clone, Default, Serialize)]
-struct Sending { file: String, progress: Option<f64>, note: String, error: Option<String>, link: Option<String> }
+pub struct Sending { pub file: String, pub progress: Option<f64>, pub note: String, pub error: Option<String>, pub link: Option<String> }
 #[derive(Default)]
 pub struct Tube { file: PathBuf, saved: Mutex<Saved>, token: Mutex<Option<(String, Instant)>>, sending: Mutex<Option<Sending>>, stop: AtomicBool, /// 로그인을 기다리는 중이면, 그만두라는 신호
     waiting: Mutex<Option<Arc<AtomicBool>>>, pub hosts: Mutex<Hosts> }
@@ -58,7 +58,7 @@ fn tell(c: &Core) { (c.emit)("youtube", view(c)); }
 fn note(c: &Core, f: impl FnOnce(&mut Sending)) { if let Some(s) = lock(&c.tube.sending).as_mut() { f(s); } tell(c); }
 
 fn http() -> reqwest::Client { reqwest::Client::builder().connect_timeout(Duration::from_secs(20)).timeout(Duration::from_secs(600)).redirect(reqwest::redirect::Policy::none()).build().unwrap() }
-fn form(url: impl reqwest::IntoUrl, l: &[(&str, &str)]) -> reqwest::RequestBuilder { http().post(url).header("Content-Type", "application/x-www-form-urlencoded").body(Url::parse_with_params("http://x", l).ok().and_then(|u| u.query().map(String::from)).unwrap_or_default()) }
+pub fn form(url: impl reqwest::IntoUrl, l: &[(&str, &str)]) -> reqwest::RequestBuilder { http().post(url).header("Content-Type", "application/x-www-form-urlencoded").body(Url::parse_with_params("http://x", l).ok().and_then(|u| u.query().map(String::from)).unwrap_or_default()) }
 fn random() -> String { format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple()) }
 
 /// 구글 클라우드에서 받은 클라이언트를 적어 둔다. 바꾸면 앞의 연결은 끊긴 것으로 본다.
@@ -100,13 +100,13 @@ fn why(code: StatusCode, body: &[u8]) -> String {
         _ => format!("유튜브 오류 {}{}", code.as_u16(), if said.is_empty() { String::new() } else { format!(": {said}") }),
     }
 }
-struct Answer { code: StatusCode, head: HeaderMap, body: Vec<u8> }
+pub struct Answer { pub code: StatusCode, head: HeaderMap, pub body: Vec<u8> }
 impl Answer {
     fn good(self) -> Res<Answer> { if self.code.is_success() { Ok(self) } else { Err(why(self.code, &self.body)) } }
     fn json(&self) -> Res<Value> { serde_json::from_slice(&self.body).map_err(|_| "구글이 알아볼 수 없는 답을 보냈습니다".into()) }
 }
-async fn send(q: reqwest::RequestBuilder) -> Res<Answer> {
-    let r = q.send().await.map_err(|e| format!("구글에 연결하지 못했습니다: {}", e.without_url()))?;
+pub async fn send(q: reqwest::RequestBuilder) -> Res<Answer> {
+    let r = q.send().await.map_err(|e| format!("연결하지 못했습니다: {}", e.without_url()))?;
     let (code, head) = (r.status(), r.headers().clone());
     Ok(Answer { code, head, body: r.bytes().await.map_err(|e| format!("답을 받다가 끊겼습니다: {}", e.without_url()))?.to_vec() })
 }
@@ -242,7 +242,7 @@ fn about(u: &Upload, title: &str, text: &str) -> Res<Value> {
     }
     Ok(json!({ "snippet": { "title": title, "description": text }, "status": s }))
 }
-fn stamp(f: &Path) -> Res<(u64, Option<SystemTime>)> { f.metadata().map(|m| (m.len(), m.modified().ok())).map_err(|_| "올릴 파일을 찾을 수 없습니다. 내보내기를 다시 해 주세요".into()) }
+pub fn stamp(f: &Path) -> Res<(u64, Option<SystemTime>)> { f.metadata().map(|m| (m.len(), m.modified().ok())).map_err(|_| "올릴 파일을 찾을 수 없습니다. 내보내기를 다시 해 주세요".into()) }
 
 /// 올리기를 시작한다. 진행은 youtube 알림으로 간다.
 pub fn upload(c: &Arc<Core>, u: Upload) -> Res<()> {

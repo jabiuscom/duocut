@@ -1,15 +1,15 @@
 ## 달라진 점
 
-나레이션을 여러 방법으로 만들고, 유튜브에 앱에서 바로 올립니다.
+인스타그램 릴스를 앱에서 바로 올립니다.
 
-- **나레이션 만들기**(`목소리` 탭): 대본을 직접 적거나, AI에게 써 달라고 하거나, 글·자막 파일에서 가져오거나, 자막을 그대로 읽게 합니다. 직접 녹음할 때는 대본이 함께 보입니다(맥).
-- 목소리는 기본 목소리, Gemini(말투 고르기), ElevenLabs(내 목소리 포함), 내 컴퓨터의 모델에서 고릅니다. 첫 줄을 먼저 들어 보고, 고친 줄만 다시 만들어서 돈이 덜 듭니다.
-- 줄마다 시간을 적을 수 있고, 다음 말과 겹치면 조금 빨리 읽습니다.
-- **유튜브 계정 연결**(`설정 > 유튜브`)과 **바로 올리기**(`올리기` 탭): 공개 범위, 예약, 표지를 고릅니다. 끊기면 이어서 올립니다. 처음에는 비공개로 올라갑니다. AI는 올리지 못합니다.
+- **인스타그램 계정 연결**(`설정 > 인스타그램`)과 **바로 올리기**(`올리기 > 릴스`): 표지로 쓸 장면을 고르고, 끊기면 이어서 올리고, 인스타그램의 처리가 끝나면 게시합니다. 비공개로 올리는 기능이 인스타그램에 없어서 **바로 공개됩니다.** AI는 올리지 못합니다.
+- 페이스북 페이지에 이어진 비즈니스나 크리에이터 계정과, 직접 만든 무료 메타 앱이 필요합니다. [하는 방법](https://github.com/jabiuscom/duocut/blob/main/docs/connect.md#인스타그램-계정)
+- **틱톡**: 단추 하나로 글을 복사하고 영상 폴더와 올리기 화면을 엽니다. 틱톡이 개인용 앱을 허락하지 않아서 앱이 대신 올리지는 않습니다.
+- 맥에서 내보낸 영상은 다 받기 전에도 재생되도록 영상 정보를 파일 앞에 둡니다.
 
-유튜브를 연결하려면 처음 한 번 자기 구글 프로젝트를 만들어야 합니다. [하는 방법](https://github.com/jabiuscom/duocut/blob/main/docs/connect.md#유튜브-계정)
+지난 0.4.0에서는 나레이션을 만드는 여러 방법과 유튜브 바로 올리기가 들어갔습니다.
 
-유튜브 연결과 올리기는 구글의 규칙대로 만들어 가짜 서버로 시험했고, **실제 구글 계정으로는 아직 확인하지 못했습니다.** 이상하면 [알려 주세요](https://github.com/jabiuscom/duocut/issues).
+유튜브와 인스타그램에 올리기는 공식 문서대로 만들어 가짜 서버로 시험했고, **실제 계정으로는 아직 확인하지 못했습니다.** 이상하면 [알려 주세요](https://github.com/jabiuscom/duocut/issues).
 
 **윈도우용 파일은 0.2.0 그대로라서 `목소리`와 `올리기` 탭이 들어 있지 않습니다.**
 
@@ -31,7 +31,7 @@
 
 <details><summary>English</summary>
 
-**What changed:** several ways to make a narration (write it, let an AI write it, load a text or subtitle file, read the captions, or record with the script on screen), with a preview of the first line and only changed lines made again; and uploading to YouTube from the app with your own Google Cloud client (private by default, resumes after a dropped connection). The YouTube part follows Google's documentation and was tested against a mock server, **not yet with a real Google account**. **The Windows file is still 0.2.0 and has none of this.**
+**What changed:** upload Reels to Instagram from the app with your own Meta app (business or creator account linked to a Facebook Page; public at once, because Instagram has no private mode). For TikTok, one button copies your text and opens the video folder and the upload page, because TikTok does not accept apps for personal use. YouTube and Instagram uploads follow the official documentation and were tested against mock servers, **not yet with real accounts**. **The Windows file is still 0.2.0 and has none of this.**
 
 Free, no sign-up, no watermark. The app is in Korean only for now. It is not signed yet, so your computer shows a warning the first time.
 

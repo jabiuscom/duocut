@@ -26,6 +26,7 @@ DuoCut edits a screen recording and a face recording together. No subscription, 
 - **Make a narration in several ways.** Write the script, let an AI write it, load it from a text or subtitle file, have the captions read in place, or record yourself with the script on screen (macOS). Pick the voices built into your computer, Gemini, ElevenLabs (including your own voice) or a model on your own machine. Only the lines you change are made again.
 - **Get ready to post.** Checks the video against the published limits of YouTube, Shorts, Reels and TikTok, keeps your title and description, and makes chapters, an SRT file, a cover and a vertical copy.
 - **Upload to YouTube from the app.** Connect your own account (you create a free Google Cloud client once), choose privacy or a schedule, and an interrupted upload picks up where it stopped. Private by default. The AI cannot upload; only you can press the button. See [privacy](docs/privacy.md).
+- **Instagram Reels too**, for a business or creator account linked to a Facebook Page, with your own free Meta app. Instagram has no private mode, so a reel is public at once. TikTok does not accept apps for personal use, so there the app copies your text and opens the video folder and the upload page.
 - **Let your AI tools drive it.** There is an MCP server inside. Turn it on in the settings, and tools like Claude Code can edit in DuoCut directly.
 
 I take code, too: a one-letter typo fix is fine, and English is welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). [한국어](README.md) is the main language of this project.
@@ -119,6 +120,7 @@ Editing happens on your computer. These features send something out, and only wh
 | Feature | What is sent | Where |
 |---|---|---|
 | Uploading to YouTube | The finished video, its title, description, cover and settings, when you press upload | Google (YouTube). [More](docs/privacy.md) |
+| Uploading to Instagram | The finished video, its description and settings, when you press upload | Meta (Instagram). [More](docs/privacy.md) |
 | Asking the AI | Your request, the edit (times, captions, transcript, file names and folder paths), the lists of your recordings, library and projects. Single frames when the AI looks at a scene | The AI you chose |
 | Making images or video | Your description and the picture you chose to start from | OpenAI, Google |
 | Speech | The text to read | The one you chose (ElevenLabs or Google) |

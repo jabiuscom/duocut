@@ -10,6 +10,8 @@ const LINKS: &str = "local.duocut.rust.mcp";
 const TOKENS: &str = "local.duocut.rust.messenger";
 /// 유튜브 계정의 열쇠
 const TUBE: &str = "local.duocut.rust.youtube";
+/// 인스타그램(메타)의 열쇠
+const INSTA: &str = "local.duocut.rust.instagram";
 
 /// (자리, 이름)마다 읽은 값. 켜져 있는 동안만 기억한다. 설정 화면을 그리거나 일을 시킬 때마다 키체인을 열지 않게.
 static SEEN: Mutex<BTreeMap<(&str, String), Slot>> = Mutex::new(BTreeMap::new());
@@ -54,6 +56,9 @@ pub fn set_token(kind: &str, value: &str) -> Res<()> { write(TOKENS, kind, value
 /// 유튜브의 열쇠. id: "secret"(구글 클라이언트의 것) | "refresh"(계정의 것)
 pub fn tube(id: &str) -> Res<String> { need(TUBE, id, "유튜브 계정을 연결해 주세요".into()) }
 pub fn set_tube(id: &str, value: &str) -> Res<()> { write(TUBE, id, value) }
+/// 인스타그램의 열쇠. id: "secret"(메타 앱의 것) | "page"(페이지의 것)
+pub fn insta(id: &str) -> Res<String> { need(INSTA, id, "인스타그램 계정을 연결해 주세요".into()) }
+pub fn set_insta(id: &str, value: &str) -> Res<()> { write(INSTA, id, value) }
 
 #[cfg(test)]
 mod tests {
@@ -62,7 +67,7 @@ mod tests {
     #[test]
     fn 열쇠를_넣고_꺼내고_지운다() {
         assert!(memory(), "시험은 진짜 보관함을 열면 안 된다");
-        assert_eq!([KEYS, LINKS, TOKENS, TUBE], ["local.duocut.rust.keys", "local.duocut.rust.mcp", "local.duocut.rust.messenger", "local.duocut.rust.youtube"], "바꾸면 넣어 둔 열쇠를 잃는다");
+        assert_eq!([KEYS, LINKS, TOKENS, TUBE, INSTA], ["local.duocut.rust.keys", "local.duocut.rust.mcp", "local.duocut.rust.messenger", "local.duocut.rust.youtube", "local.duocut.rust.instagram"], "바꾸면 넣어 둔 열쇠를 잃는다");
         assert!(!has(Provider::Elevenlabs) && key(Provider::Elevenlabs).unwrap_err().contains("ElevenLabs"));
         set(Provider::Elevenlabs, " k1 \n").unwrap();
         assert_eq!(key(Provider::Elevenlabs).as_deref(), Ok("k1"));

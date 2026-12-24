@@ -19,6 +19,7 @@ mod tell;
 mod tools;
 mod voices;
 mod youtube;
+mod insta;
 #[cfg(all(test, target_os = "macos"))]
 mod tests;
 
@@ -123,6 +124,7 @@ async fn visit(c: S<'_>, what: String) -> Res<()> {
         "anthropicKey" => "https://platform.claude.com/keys/api-keys".into(), "openaiKey" => "https://platform.openai.com/api-keys".into(), "geminiKey" => "https://aistudio.google.com/apikey".into(), "elevenlabsKey" => "https://elevenlabs.io/app/developers/api-keys".into(),
         "ollama" => "https://ollama.com/download".into(), "lmstudio" => "https://lmstudio.ai/download".into(), "node" => "https://nodejs.org/ko/download".into(), "youtubeUpload" => "https://www.youtube.com/upload".into(), "googleProject" => "https://console.cloud.google.com/projectcreate".into(), "googleApi" => "https://console.cloud.google.com/apis/library/youtube.googleapis.com".into(), "googleAuth" => "https://console.cloud.google.com/auth/overview".into(), "googleClients" => "https://console.cloud.google.com/auth/clients".into(),
         "googleApps" => "https://myaccount.google.com/connections".into(), "youtubeTerms" => "https://www.youtube.com/t/terms".into(), "googlePrivacy" => "https://policies.google.com/privacy".into(), "youtubeStudio" => "https://studio.youtube.com/".into(), "privacy" => concat!(env!("CARGO_PKG_REPOSITORY"), "/blob/main/docs/privacy.md").into(),
+        "metaApps" => "https://developers.facebook.com/apps/".into(), "metaExplorer" => "https://developers.facebook.com/tools/explorer/".into(), "metaPrivacy" => "https://www.facebook.com/privacy/policy/".into(), "instaTerms" => "https://help.instagram.com/581066165581870".into(), "instaGuide" => concat!(env!("CARGO_PKG_REPOSITORY"), "/blob/main/docs/connect.md#인스타그램-계정").into(),
         "instagram" => "https://www.instagram.com/".into(), "tiktokUpload" => "https://www.tiktok.com/upload".into(), "mic" if cfg!(target_os = "macos") => "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone".into(), "connectors" => "https://claude.ai/customize/connectors".into(), _ => return Err("모르는 주소입니다".into()) };
     browse(&url)
 }
@@ -130,6 +132,25 @@ fn browse(url: &str) -> Res<()> {
     #[cfg(target_os = "macos")] let r = std::process::Command::new("/usr/bin/open").arg(url).spawn();
     #[cfg(windows)] let r = std::process::Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", url]).spawn();
     r.map(|_| ()).map_err(|e| e.to_string())
+}
+
+// 인스타그램
+#[tauri::command]
+async fn insta_view(c: S<'_>) -> Res<Value> { Ok(insta::view(&c)) }
+/// 편집 시간의 한 자리가 완성 영상의 몇 초인지. 표지를 고를 때 쓴다
+#[tauri::command]
+async fn insta_cover(c: S<'_>, time: f64) -> Res<f64> { let p = c.need()?; Ok(duocut_core::Project::out_time(&p.segments(), time)) }
+#[tauri::command]
+async fn insta_connect(c: S<'_>, app: String, secret: String, token: String, pick: Option<String>) -> Res<Value> { insta::connect(&c, &app, &secret, &token, pick).await }
+#[tauri::command]
+async fn insta_disconnect(c: S<'_>) -> Res<String> { insta::disconnect(&c).await }
+#[tauri::command]
+async fn insta_upload(c: S<'_>, u: insta::Upload) -> Res<()> { let c = c.inner().clone(); work(move || insta::upload(&c, u)).await }
+/// what: upload(올리기 멈춤), done(끝난 알림 치우기), open(올린 릴스 열기)
+#[tauri::command]
+async fn insta_do(c: S<'_>, what: String) -> Res<()> {
+    match what.as_str() { "upload" => insta::stop(&c), "done" => insta::clear(&c), "open" => browse(insta::view(&c)["sending"]["link"].as_str().unwrap_or("https://www.instagram.com/"))?, _ => return Err("모르는 일입니다".into()) }
+    Ok(())
 }
 
 // 유튜브
@@ -422,7 +443,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![tool, view, media, pick, pick_folder, home, recordings, assets, thumb, picture, make_options, make_cost, paid_voices, youtube_view, youtube_client, youtube_file, youtube_connect, youtube_disconnect, youtube_upload, youtube_do, voice_options, read_text, voice_sample, recording, note, answer, reveal, visit, general, set_folder, set_language, set_outside, habits, set_pref, set_start, start_here, newest,
+        .invoke_handler(tauri::generate_handler![tool, view, media, pick, pick_folder, home, recordings, assets, thumb, picture, make_options, make_cost, paid_voices, insta_view, insta_cover, insta_connect, insta_disconnect, insta_upload, insta_do, youtube_view, youtube_client, youtube_file, youtube_connect, youtube_disconnect, youtube_upload, youtube_do, voice_options, read_text, voice_sample, recording, note, answer, reveal, visit, general, set_folder, set_language, set_outside, habits, set_pref, set_start, start_here, newest,
             remote_view, remote_connect, remote_disconnect, remote_code, remote_set, remote_test, makers, makers_save, maker_ping, read_flow, links, links_save, link_key, find_links,
             place, play, play_out, mark, seek, now, stage_frame, stage_audio, picked, ai_view, ai_choose, ai_edit, ai_key, ai_models, ai_check, ai_signed, ai_send, ai_stop, ai_new])
         .build(tauri::generate_context!())

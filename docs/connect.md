@@ -16,6 +16,7 @@ DuoCut 안에는 AI도, 만든 사람의 키도 들어 있지 않습니다. **�
 | 다른 AI 프로그램에서 DuoCut 조종하기 | [MCP](#다른-ai-프로그램에서-duocut-조종하기) |
 | 휴대폰에서 시키기 | [텔레그램, 디스코드](#휴대폰에서-시키기) |
 | 유튜브에 바로 올리기 | [유튜브 계정](#유튜브-계정) |
+| 인스타그램 릴스 바로 올리기 | [인스타그램 계정](#인스타그램-계정) |
 
 고르는 곳은 모두 오른쪽 위의 `설정`에 있습니다.
 
@@ -154,6 +155,25 @@ powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1
 5. 앱에서 그 파일을 고르고 `구글로 로그인`을 누릅니다. 권한 두 가지에 모두 표시합니다. "확인하지 않은 앱"이라고 나오면, 자기가 만든 프로젝트의 이름이 맞는지 보고 `고급`으로 이어 갑니다.
 
 받은 JSON 파일은 남에게 주거나 공개 저장소에 올리지 마세요. 앱에 넣은 뒤에는 지워도 됩니다. 앱이 받는 권한과 보관하는 것은 [개인정보 안내](privacy.md)에 있습니다.
+
+## 인스타그램 계정
+
+`설정 > 인스타그램`에서 연결합니다. 처음 한 번이고 무료입니다. 이 컴퓨터의 영상을 바로 올리는 길을 메타가 [페이스북 로그인 방식에만 열어 두어서](https://developers.facebook.com/docs/instagram-platform/content-publishing/resumable-uploads), 페이스북 페이지가 있어야 합니다.
+
+1. 인스타그램 앱에서 계정을 비즈니스나 크리에이터로 바꾸고, 내 페이스북 페이지에 연결합니다.
+2. [메타 개발자 화면](https://developers.facebook.com/apps/)에서 앱을 만들고, 인스타그램 콘텐츠를 관리하는 사용 사례를 고릅니다.
+3. `앱 설정 > 기본 설정`에서 앱 ID와 앱 시크릿 코드를 복사합니다.
+4. [그래프 API 탐색기](https://developers.facebook.com/tools/explorer/)에서 그 앱을 고르고 권한 `instagram_basic`, `instagram_content_publish`, `pages_show_list`, `pages_read_engagement`를 더해 토큰을 만듭니다. 페이지를 고르라고 하면 1번의 페이지를 고릅니다. 페이지를 비즈니스 관리자로 관리한다면 `ads_management`도 필요합니다.
+5. 셋을 앱에 넣고 `연결`을 누릅니다. 탐색기의 토큰은 한두 시간이면 끝나므로 바로 넣습니다. 앱이 오래 쓰는 것으로 바꿉니다.
+6. 메타 앱을 `라이브`로 바꿉니다. [개발 모드에서 올린 것은 앱에 등록된 사람에게만 보일 수 있습니다](https://developers.facebook.com/docs/development/build-and-test/app-modes).
+
+메타의 화면은 자주 바뀌어서 이름이 다를 수 있습니다. 앱 시크릿 코드와 토큰은 남에게 주지 마세요.
+
+영상은 mp4나 mov, 3초부터 15분까지, 300MB까지입니다. 비공개로 올리거나 예약하는 기능은 없습니다.
+
+### 틱톡은 왜 바로 올리지 않나요
+
+틱톡은 심사받지 않은 앱으로 올린 것을 [나만 볼 수 있게 묶어 두고](https://developers.tiktok.com/doc/content-sharing-guidelines), [개인용 앱은 심사에서 받지 않습니다](https://developers.tiktok.com/doc/app-review-guidelines). 그래서 앱은 글을 복사하고 영상 폴더와 올리기 화면을 여는 데까지만 합니다.
 
 ## 무엇이 어디로 가는지
 

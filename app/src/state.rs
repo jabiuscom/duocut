@@ -70,6 +70,7 @@ pub struct Core {
     /// 메신저(텔레그램, 디스코드) 연결
     pub remote: crate::remote::Remote,
     pub tube: crate::youtube::Tube,
+    pub insta: crate::insta::Insta,
     /// 녹음하고 있는 파일과, 시작할 때 열려 있던 편집
     pub taking: Mutex<Option<(PathBuf, String)>>,
     /// 바뀐 것을 알린다: ("state" | "seek" | "ai" | …, 내용)
@@ -97,10 +98,10 @@ impl Core {
         let door = Door::default();
         // DUOCUT_MCP=1은 이번에만 켠다(자동 시험용). 설정은 바꾸지 않는다.
         if prefs.outside || std::env::var_os("DUOCUT_MCP").is_some_and(|v| v == "1") { if let Err(e) = door.open(&data, true, false) { log(&format!("바깥 연결: {e}")); } }
-        let (remote, tube) = (crate::remote::Remote::load(&data), crate::youtube::Tube::load(&data));
+        let (remote, tube, insta) = (crate::remote::Remote::load(&data), crate::youtube::Tube::load(&data), crate::insta::Insta::load(&data));
         Core { engine, hist: Default::default(), files: Default::default(), strips: Default::default(), drawing: Default::default(), thumbs: Default::default(), probes: Default::default(),
             board: Default::default(), jobs: Default::default(), asks: Default::default(), before_ai: Default::default(), export: Default::default(), ai: Mutex::new(ai), seen: Default::default(), at: Mutex::new((0.0, Value::Null)), busy: Default::default(),
-            files_of: Default::default(), prefs: Mutex::new(prefs), door, talk: Default::default(), remote, tube, taking: Default::default(), data, emit }
+            files_of: Default::default(), prefs: Mutex::new(prefs), door, talk: Default::default(), remote, tube, insta, taking: Default::default(), data, emit }
     }
     pub fn busy(&self, what: &str) -> Res<Busy<'_>> {
         let mut b = lock(&self.busy);
@@ -454,6 +455,7 @@ impl Core {
         if self.flush().is_err() { return Some("저장하지 못한 편집이 있는 상태".into()); }
         if lock(&self.export).progress.is_some() { return Some("영상을 내보내는 중".into()); }
         if self.tube.sending() { return Some("유튜브에 올리는 중".into()); }
+        if self.insta.sending() { return Some("인스타그램에 올리는 중".into()); }
         if let Some(b) = lock(&self.busy).as_ref() { return Some(b.split('…').next().unwrap_or_default().trim().into()); }
         if lock(&self.jobs).iter().any(|j| j.state == "running") { return Some("그림이나 소리를 만드는 중".into()); }
         self.talk.busy().then(|| "AI가 편집하는 중".into()).or_else(|| self.remote.doing())

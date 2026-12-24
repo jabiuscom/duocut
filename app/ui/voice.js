@@ -134,8 +134,8 @@ PANELS.post = () => {
       site === 'youtube' ? btn('챕터를 설명에 넣기', async () => { const r = await run('get_chapters', {}, true); if (r) { const t = proj().post?.youtube?.text || ''; if (t.includes(r)) return toast('이미 들어 있습니다'); await run('set_post', { place: 'youtube', text: (t.trim() ? t.trim() + '\n\n' : '') + r }, true); toast('챕터를 넣었습니다'); } }, 'wide') : null),
     section('함께 올릴 파일', el('div', { className: 'two' }, btn('이 장면을 표지로', () => made4('save_cover', { time: now })), btn('자막 파일(SRT)', () => made4('export_captions')))),
     section('쇼츠 만들기', btn(m ? `표시한 ${(m[1] - m[0]).toFixed(0)}초로 세로 사본 만들기` : '세로 사본 만들기', () => run('make_short', { start: m[0], end: m[1] }), 'wide', !m || !!st.busy), hint(m ? '원래 편집은 그대로 두고, 그 구간만 남긴 9:16 사본을 만들어 엽니다.' : `먼저 타임라인에서 구간을 표시하세요. 시작 ${keyName('markin')}, 끝 ${keyName('markout')}`)),
-    titled ? tubeBox() : null,
-    section(titled ? '브라우저에서 올리기' : '올리기', el('div', { className: 'two' }, btn(`${SITES[site]} 올리기 화면 열기`, () => visit(OPEN[site]), titled ? '' : 'main'), btn('완성 영상 보기', () => reveal(st.export.last), '', !st.export?.last)), hint('먼저 내보내기로 영상을 만든 다음, 열린 화면에 그 파일을 끌어다 놓고 위의 글을 붙여 넣으세요.'))];
+    titled ? tubeBox() : site === 'reels' ? instaBox() : handBox(),
+    site === 'tiktok' ? null : section('브라우저에서 올리기', el('div', { className: 'two' }, btn(`${SITES[site]} 올리기 화면 열기`, () => visit(OPEN[site])), btn('완성 영상 보기', () => reveal(st.export.last), '', !st.export?.last)), hint('먼저 내보내기로 영상을 만든 다음, 열린 화면에 그 파일을 끌어다 놓고 위의 글을 붙여 넣으세요.'))];
 };
 /** 파일을 만들고, 그 자리를 여는 단추를 함께 보여 준다 */
 const made4 = async (name, args) => { const r = await run(name, args, true); if (r) { const f = r.slice(r.indexOf(': ') + 2); toast(r.slice(0, r.indexOf(': ')) + ': ' + base(f), '폴더에서 보기', () => reveal(f)); } };
@@ -173,7 +173,7 @@ async function upTube(path) {
   const u = { path, place: site, privacy: send1.privacy, at, kids: send1.kids, altered: send1.altered, quiet: send1.quiet, cover: send1.cover || null };
   const m = modal('유튜브에 올릴까요?', el('div', { className: 'pad' }, el('p', { className: 'lines', textContent: `채널: ${tube.channel}\n영상: ${base(path)}\n제목: ${r.title}\n공개: ${PRIVACY[u.privacy]}${at ? ` (${new Date(at).toLocaleString('ko-KR')}에 공개)` : ''}\n아동용: ${u.kids ? '예' : '아니요'}` }), hint('이 영상을 올릴 권리가 있고, 유튜브의 서비스 약관과 커뮤니티 가이드를 지킨다는 것에 동의하는 것이 됩니다.'), el('div', { className: 'two' }, btn('유튜브 서비스 약관', () => visit('youtubeTerms'))), el('div', { className: 'ends' }, btn('취소', () => m.shut()), btn('올리기', () => { m.shut(); invoke('youtube_upload', { u }).catch(e => toast(String(e))); }, 'main'))));
 }
-let tubePage = null;
+let tubePage = null, insta = null, instaPage = null;
 PAGES.youtube = async box => {
   tubePage = box; tube = await invoke('youtube_view'); const again = () => PAGES.youtube(box), keep = async (f, then) => { try { const r = await f(); then?.(r); } catch (e) { toast(String(e)); } again(); };
   const id = el('input', { type: 'text', placeholder: '….apps.googleusercontent.com', spellcheck: false }), key = el('input', { type: 'password', autocomplete: 'off', placeholder: '클라이언트 보안 비밀번호' });
@@ -190,4 +190,53 @@ PAGES.youtube = async box => {
         step('클라이언트를 만듭니다. 유형은 "데스크톱 앱"입니다. 끝에 나오는 창에서 JSON을 내려받습니다. 보안 비밀번호는 그때만 보입니다.', btn('클라이언트 만들기', () => visit('googleClients'))),
         step('내려받은 파일을 여기에 넣습니다.', btn('파일 고르기…', async () => { const f = await pickFiles('구글에서 받은 client_secret 파일을 고르세요', ['json']); if (f[0]) keep(() => invoke('youtube_file', { path: f[0] }), () => toast('넣었습니다. 내려받은 파일은 이제 지워도 됩니다.')); }, 'main')))),
     section('파일 대신 직접 넣기', field('클라이언트 ID', id), field(`클라이언트 보안 비밀번호 (${VAULT}에만 저장)`, key), btn('저장', () => keep(() => invoke('youtube_client', { id: id.value, secret: key.value })))), legal);
+};
+
+// ── 틱톡 ── 바로 올리는 길은 만들지 않는다. 자기 계정에 올리는 도구는 틱톡이 받아 주지 않는다: https://developers.tiktok.com/doc/content-sharing-guidelines
+function handBox() {
+  const last = st.export?.last;
+  return section('틱톡에 올리기', btn('글 복사하고 올리기 화면 열기', async () => { document.activeElement?.blur?.(); const r = await checkPost(); if (!r) return; if (r.body) copyText(r.body); await reveal(last); visit('tiktokUpload'); }, 'main wide', !last),
+    hint(last ? '브라우저에 틱톡의 올리기 화면이 열리고, 완성 영상이 든 폴더가 함께 열립니다. 영상을 끌어다 놓고, 복사된 설명을 붙여 넣으세요.' : '먼저 내보내기로 영상을 만들어 주세요.'),
+    hint('틱톡은 자기 계정에만 올리는 개인용 앱을 허락하지 않습니다. 심사받지 않은 앱으로 올리면 나만 볼 수 있습니다. 그래서 앱이 대신 올리지 않고 여기까지만 합니다.'));
+}
+
+// ── 인스타그램 계정 ──
+const send2 = { path: '', feed: true, ai: false, cover: 0 };
+const loadInsta = () => invoke('insta_view').then(v => { const was = insta, b = $('insta'), p = v.sending?.progress; insta = v; if (b) { if (p != null && $('instabar')) { $('instabar').value = p; $('instanote').textContent = v.sending.note; } else b.replaceWith(instaBox()); } if (instaPage?.isConnected && was?.name !== v.name) PAGES.instagram(instaPage); }).catch(e => toast(String(e)));
+listen('instagram', () => loadInsta());
+function instaBox() {
+  const box = section('인스타그램에 바로 올리기'), put = (...k) => box.append(...k.filter(Boolean)), act = what => invoke('insta_do', { what }); box.id = 'insta';
+  if (!insta) { loadInsta(); put(hint('불러오는 중…')); return box; }
+  const s = insta.sending;
+  if (s?.progress != null) { put(el('div', { id: 'instanote', textContent: s.note }), el('progress', { id: 'instabar', max: 1, value: s.progress }), btn('멈추기', () => act('upload')), hint(`${s.file}\n올리는 동안 편집해도 됩니다. 앱은 끄지 마세요.`)); return box; }
+  if (s) put(s.error ? el('p', { className: 'warn', textContent: s.error }) : hint(`${s.note}\n${s.link || ''}`), el('div', { className: 'two' }, s.error ? null : btn('올린 릴스 열기', () => act('open'), 'main'), s.link ? btn('주소 복사', () => copyText(s.link)) : null, btn('닫기', () => act('done'))));
+  if (!insta.name) { put(hint('계정을 한 번 연결해 두면, 완성 영상과 위의 글을 앱에서 바로 올립니다. 페이스북 페이지에 이어진 비즈니스나 크리에이터 계정이어야 합니다.'), btn('인스타그램 계정 연결…', () => settings('instagram'), 'main wide')); return box; }
+  const path = send2.path || st.export?.last || '', again = () => box.replaceWith(instaBox());
+  put(line('계정', el('span', { textContent: '@' + insta.name }), btn('계정 설정', () => settings('instagram'))),
+    line('영상', el('span', { textContent: path ? base(path) : '내보낸 영상이 없습니다' }), btn('고르기…', async () => { const f = await pickFiles('올릴 영상을 고르세요', ['video']); if (f[0]) { send2.path = f[0]; again(); } }), send2.path ? btn('마지막 내보낸 것', () => { send2.path = ''; again(); }) : null),
+    line('표지', el('span', { textContent: `완성 영상의 ${mmss(send2.cover, 1)}` }), btn('재생 막대의 장면으로', async () => { const t = await invoke('insta_cover', { time: now }).catch(e => { toast(String(e)); return null; }); if (t != null) { send2.cover = t; again(); } })),
+    toggleBox('프로필 피드에도 보이기', send2.feed, v => { send2.feed = v; }), toggleBox('AI로 만든 것이라고 표시하기', send2.ai, v => { send2.ai = v; }),
+    btn('인스타그램에 올리기…', () => upInsta(path), 'main wide', !path), hint('비공개로 먼저 올리는 기능은 인스타그램에 없습니다. 올리면 바로 공개되니, 완성 영상을 끝까지 본 다음 올리세요.'));
+  return box;
+}
+async function upInsta(path) {
+  document.activeElement?.blur?.(); const r = await checkPost(); if (!r) return;
+  const u = { path, feed: send2.feed, ai: send2.ai, cover: send2.cover };
+  const m = modal('인스타그램에 올릴까요?', el('div', { className: 'pad' }, el('p', { className: 'lines', textContent: `계정: @${insta.name}\n영상: ${base(path)}\n설명: ${r.body ? r.body.slice(0, 200) + (r.body.length > 200 ? '…' : '') : '(없음)'}\n\n바로 공개됩니다.` }), hint('이 영상을 올릴 권리가 있고, 인스타그램의 이용 약관을 지킨다는 것에 동의하는 것이 됩니다.'), el('div', { className: 'two' }, btn('인스타그램 이용 약관', () => visit('instaTerms'))), el('div', { className: 'ends' }, btn('취소', () => m.shut()), btn('공개로 올리기', () => { m.shut(); invoke('insta_upload', { u }).catch(e => toast(String(e))); }, 'main'))));
+}
+PAGES.instagram = async box => {
+  instaPage = box; insta = await invoke('insta_view'); const again = () => PAGES.instagram(box);
+  const legal = section('알아 두기', hint(`받는 권한은 릴스 올리기와, 그에 필요한 계정과 페이지의 이름 보기입니다. 메시지나 댓글은 보지 않습니다.
+받은 열쇠와 앱 시크릿 코드는 ${VAULT}에만 둡니다. 탐색기에서 넣은 토큰은 바꾼 뒤 버립니다.
+올리는 것은 '올리기' 탭에서 직접 누를 때만 합니다. AI와 메신저는 올리지 못합니다.`), el('div', { className: 'two' }, btn('인스타그램 이용 약관', () => visit('instaTerms')), btn('메타 개인정보처리방침', () => visit('metaPrivacy')), btn('DuoCut의 개인정보 안내', () => visit('privacy'))));
+  if (insta.name) return fill(box, section('인스타그램 계정', line('이어진 계정', el('span', { textContent: '@' + insta.name })), btn('연결 끊기', () => confirmBox('인스타그램 연결을 끊을까요?', '메타에 준 권한을 거두고, 이 컴퓨터에 둔 열쇠와 계정 이름을 지웁니다. 이미 올린 릴스는 그대로 있습니다.', '끊기', async () => { toast(await invoke('insta_disconnect').catch(String)); again(); }))), legal);
+  const app = el('input', { type: 'text', inputMode: 'numeric', placeholder: '숫자로 된 앱 ID', spellcheck: false }), secret = el('input', { type: 'password', autocomplete: 'off', placeholder: '앱 시크릿 코드' }), token = el('input', { type: 'password', autocomplete: 'off', placeholder: 'EAA…' }), names = el('div', { className: 'two' });
+  const go1 = async pick => { try { const r = await invoke('insta_connect', { app: app.value, secret: secret.value, token: token.value, pick }); if (r.choose) return fill(names, ...r.choose.map(n => btn('@' + n, () => go1(n)))), toast('올릴 계정을 골라 주세요'); toast(`@${r.name} 계정과 이어졌습니다`); again(); } catch (e) { toast(String(e)); } };
+  const step = (t, ...b) => el('li', {}, t, b.length ? el('div', { className: 'two' }, ...b) : null);
+  fill(box, section('처음 한 번: 내 메타 앱 만들기', hint('인스타그램은 앱마다 메타(페이스북) 개발자 앱을 요구합니다. 무료입니다. DuoCut에는 키를 넣어 나눠 주지 않아서, 자기 것을 만들어 씁니다.'),
+      el('ol', { className: 'steps' }, step('휴대폰의 인스타그램에서 계정을 비즈니스나 크리에이터로 바꾸고, 내 페이스북 페이지에 연결합니다.'), step('메타 개발자 화면에서 앱을 만들고, 인스타그램 콘텐츠를 관리하는 사용 사례를 고릅니다.', btn('메타 앱 만들기', () => visit('metaApps'))),
+        step('앱의 "앱 설정 > 기본 설정"에서 앱 ID와 앱 시크릿 코드를 아래에 복사합니다.'),
+        step('그래프 API 탐색기에서 그 앱을 고르고, 권한 instagram_basic, instagram_content_publish, pages_show_list, pages_read_engagement를 더한 뒤 토큰을 만들어 아래에 복사합니다. 한두 시간 안에 넣어야 합니다.', btn('그래프 API 탐색기', () => visit('metaExplorer'))),
+        step('앱을 "라이브"로 바꿉니다. 개발 모드로 두면 올린 것이 앱에 등록된 사람에게만 보일 수 있습니다.')), btn('더 자세한 순서', () => visit('instaGuide'))),
+    section('넣기', field('앱 ID', app), field(`앱 시크릿 코드 (${VAULT}에만 저장)`, secret), field('탐색기에서 만든 토큰', token), btn('연결', () => go1(null), 'main wide'), names), legal);
 };
