@@ -1,0 +1,351 @@
+//! 편집 내용을 "결과 영상의 몇 초에 어떤 파일의 어디를 보여 주고 들려줄지"로 푼다.
+//! 맥 엔진의 Builder.build와 같은 규칙이다.
+use super::media::{blank_hex, is_video, name, Media};
+use crate::{Probe, Res};
+use duocut_core::{Kind, Layout, Project, Proposal, Segment, Settings, BLANK_LENGTH};
+use std::{collections::HashMap, path::Path};
+
+/// 결과 영상의 한 조각(그림).
+#[derive(Clone, Debug)]
+pub struct Shot {
+    pub out: f64,
+    pub len: f64,
+    /// 화면 파일과, 조각이 시작할 때 그 파일 안의 시간
+    pub path: String,
+    pub at: f64,
+    /// 구성은 얼굴을 쓸 수 없으면 "화면만"으로 바뀐 값이다
+    pub seg: Segment,
+    /// 바로 앞 조각의 구성(이어져 있고 다를 때만). 부드럽게 바꿀 때 쓴다
+    pub previous: Option<Layout>,
+    pub face: Option<Face>,
+    pub blank: Option<String>,
+    /// 인트로·아웃트로: 자막·효과·얼굴을 얹지 않는다
+    pub plain: bool,
+}
+/// 얼굴 파일. at은 조각이 시작할 때의 파일 시간이고, lo~hi 안에서만 그림이 있다.
+#[derive(Clone, Debug)]
+pub struct Face { pub path: String, pub at: f64, pub lo: f64, pub hi: f64 }
+
+/// 결과 영상에 섞이는 소리 한 줄기.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tone {
+    pub path: String,
+    pub track: usize,
+    pub out: f64,
+    pub len: f64,
+    /// 시작할 때 파일 안의 시간
+    pub at: f64,
+    pub volume: f64,
+    /// 파일이 끝나면 처음부터 되풀이한다(배경 음악). 값은 파일 길이
+    pub repeat: Option<f64>,
+    /// 끝에서 이만큼(초) 동안 줄어든다
+    pub fade: f64,
+}
+
+/// 영상으로 된 레이어: (레이어, 파일 길이)
+#[derive(Clone, Debug)]
+pub struct Moving { pub layer: Proposal, pub length: f64 }
+
+#[derive(Clone, Debug)]
+pub struct Plan {
+    pub shots: Vec<Shot>,
+    pub tones: Vec<Tone>,
+    pub size: (usize, usize),
+    pub length: f64,
+    pub settings: Settings,
+    /// 자막·제목·효과·이미지·소리 레이어
+    pub layers: Vec<Proposal>,
+    pub moving: Vec<Moving>,
+    /// 결과 시간(out_start)이 인트로만큼 밀린 조각들
+    pub segments: Vec<Segment>,
+    /// 같은 파일을 같은 자리에 놓았는지 견줄 때 쓴다
+    pub key: String,
+}
+
+fn exists(path: &str) -> bool { Path::new(path).is_file() }
+
+impl Plan {
+    pub fn new(p: &Project, media: &dyn Media, max_height: Option<f64>) -> Res<Plan> {
+        let (track, starts) = (p.track(), p.clip_starts());
+        if track.is_empty() { return Err("아직 넣은 것이 없습니다".into()); }
+        let mut seen: HashMap<String, Probe> = HashMap::new();
+        let mut info = |path: &str| -> Res<Probe> {
+            if let Some(i) = seen.get(path) { return Ok(i.clone()); }
+            // 빈 화면은 색만 칠하므로 파일을 열지 않는다.
+            let i = if blank_hex(path).is_some() { Probe { duration: BLANK_LENGTH, width: 64.0, height: 64.0, audio: 0 } } else {
+                if !exists(path) { return Err(format!("파일을 찾을 수 없습니다: {}", name(path))); }
+                media.probe(path).map(Probe::sane)?
+            };
+            seen.insert(path.into(), i.clone());
+            Ok(i)
+        };
+        for c in &track {
+            if info(&c.path)?.width < 1.0 { return Err(format!("영상이 아닌 파일입니다: {}", name(&c.path))); }
+            if let Some(f) = &c.face { info(f)?; }
+        }
+        // 화면 크기는 처음 연 녹화를 따른다.
+        let natural = match &p.canvas {
+            Some(c) if c.len() == 2 => (c[0] as f64, c[1] as f64),
+            _ => {
+                let known = track.iter().any(|c| c.path == p.screen_path || c.face.as_deref() == Some(p.screen_path.as_str()));
+                let i = info(if known { &p.screen_path } else { &track[0].path })?;
+                (i.width, i.height)
+            }
+        };
+        let segs = p.segments();
+        if segs.is_empty() { return Err("남는 구간이 없습니다. 자르기 제안을 줄여 주세요.".into()); }
+        let layers = p.spoken_layers();
+        // 영상으로 된 레이어는 몇 개든 쓰되 같은 때에는 여덟 개까지 나온다(맥과 같다). rows는 줄마다 마지막 레이어가 끝나는 때다.
+        let (mut moving, mut rows): (Vec<Moving>, Vec<f64>) = (vec![], vec![]);
+        let mut images: Vec<&Proposal> = layers.iter().filter(|l| l.kind == Kind::Image).collect();
+        images.sort_by(|a, b| a.start.total_cmp(&b.start));
+        for l in images {
+            let Some(path) = &l.path else { continue };
+            if !is_video(path) || !exists(path) { continue; }
+            let Ok(i) = info(path) else { continue };
+            if i.width < 1.0 || i.duration <= 0.1 { continue; }
+            match rows.iter().position(|&end| end <= l.start + 0.001) {
+                Some(r) => rows[r] = l.end,
+                None if rows.len() < 8 => rows.push(l.end),
+                None => continue,
+            }
+            moving.push(Moving { layer: l.clone(), length: i.duration });
+        }
+        let (mut shots, mut tones, mut placed): (Vec<Shot>, Vec<Tone>, Vec<Segment>) = (vec![], vec![], vec![]);
+        let mut cursor = 0.0f64;
+        let mut key = String::new();
+        // 인트로·아웃트로: 편집한 영상의 앞뒤에 그대로 붙인다.
+        let attach = |path: &Option<String>, cursor: &mut f64, shots: &mut Vec<Shot>, tones: &mut Vec<Tone>, key: &mut String, info: &mut dyn FnMut(&str) -> Res<Probe>| {
+            let Some(path) = path else { return };
+            if !is_video(path) || !exists(path) { return; }
+            let Ok(i) = info(path) else { return };
+            if i.width < 1.0 || i.duration <= 0.1 { return; }
+            let seg = Segment { start: -100_000.0, end: -100_000.0 + i.duration, layout: Layout::ScreenOnly, out_start: *cursor, after_cut: false, before_cut: false, clip: 0, run: 0 };
+            shots.push(Shot { out: *cursor, len: i.duration, path: path.clone(), at: 0.0, seg, previous: None, face: None, blank: None, plain: true });
+            if i.audio > 0 { tones.push(Tone { path: path.clone(), track: 0, out: *cursor, len: i.duration, at: 0.0, volume: 1.0, repeat: None, fade: 0.0 }); }
+            *key += &format!("{path}|{cursor}\n");
+            *cursor += i.duration;
+        };
+        attach(&p.settings.intro_path, &mut cursor, &mut shots, &mut tones, &mut key, &mut info);
+        for (i, s) in segs.iter().enumerate() {
+            // 타임라인 시간을 그 영상 파일 안의 시간으로 바꾼다.
+            let c = &track[s.clip];
+            let (m, shift, off, len) = (info(&c.path)?, c.start - starts[s.clip], p.face_offset(c), s.end - s.start);
+            let (s0, s1) = (s.start + shift, s.end + shift);
+            key += &format!("{}|{s0}|{len}|{cursor}|{}|{off}\n", c.path, c.face.as_deref().unwrap_or(""));
+            for t in 0..m.audio {
+                // 말소리 트랙과 나머지(컴퓨터 소리)는 크기를 따로 정한다.
+                let base = if t == p.settings.voice_track(m.audio) { p.settings.mic_volume } else { p.settings.system_volume };
+                tones.push(Tone { path: c.path.clone(), track: t, out: cursor, len, at: s0, volume: base * c.volume.unwrap_or(1.0), repeat: None, fade: 0.0 });
+            }
+            let mut seg = s.clone();
+            seg.out_start = cursor;
+            // 얼굴 영상이 조금 짧거나 늦게 시작해도, 겹치는 부분만큼은 쓴다.
+            let face = c.face.as_ref().and_then(|f| {
+                let fi = info(f).ok()?;
+                let (fa, fb) = ((s0 + off).max(0.0), fi.duration.min(s1 + off));
+                (fi.width >= 1.0 && fb - fa > 0.05).then(|| Face { path: f.clone(), at: s0 + off, lo: fa, hi: fb })
+            });
+            if face.is_none() { seg.layout = Layout::ScreenOnly; }
+            let previous = if i > 0 && !s.after_cut { placed.last().map(|x| x.layout) } else { None }.filter(|&l| l != seg.layout);
+            shots.push(Shot { out: cursor, len, path: c.path.clone(), at: s0, seg: seg.clone(), previous, face, blank: blank_hex(&c.path), plain: false });
+            placed.push(seg);
+            cursor += len;
+        }
+        attach(&p.settings.outro_path, &mut cursor, &mut shots, &mut tones, &mut key, &mut info);
+
+        // 소리 레이어(음성·효과음): 시작한 자리에서 끊지 않고 끝까지 낸다.
+        let mut sounds: Vec<&Proposal> = layers.iter().filter(|l| l.kind == Kind::Sound).collect();
+        sounds.sort_by(|a, b| a.start.total_cmp(&b.start));
+        for q in sounds {
+            let (Some(path), Some(seg)) = (&q.path, placed.iter().find(|s| s.end > q.start && s.start < q.end)) else { continue };
+            let Ok(m) = info(path) else { continue };
+            if m.audio == 0 { continue; }
+            let at = seg.out_start + (q.start - seg.start).max(0.0);
+            let len = m.duration.min(q.end - q.start).min(cursor - at);
+            if len <= 0.02 { continue; }
+            tones.push(Tone { path: path.clone(), track: 0, out: at, len, at: 0.0, volume: q.volume.unwrap_or(1.0), repeat: None, fade: 0.0 });
+            key += &format!("{path}|{at}|{len}\n");
+        }
+        // 배경 음악: 작게 깔고, 영상보다 짧으면 되풀이하고, 끝 2초에서 줄인다.
+        if let Some(mp) = p.settings.music_path.as_ref().filter(|m| exists(m)) {
+            if let Ok(m) = info(mp) {
+                if m.audio > 0 && m.duration > 0.5 {
+                    tones.push(Tone { path: mp.clone(), track: 0, out: 0.0, len: cursor, at: 0.0, volume: p.settings.music_volume, repeat: Some(m.duration), fade: cursor.min(2.0) });
+                    key += &format!("music {mp}\n");
+                }
+            }
+        }
+        let mut size = natural;
+        if let Some(mh) = max_height {
+            let short = natural.0.min(natural.1);
+            if short > mh { let k = mh / short; size = ((natural.0 * k / 2.0).round() * 2.0, (natural.1 * k / 2.0).round() * 2.0); }   // 짧은 쪽을 기준으로 줄인다
+        }
+        // 영상 압축은 짝수 크기만 받는다.
+        let even = |v: f64| ((v / 2.0).round() as usize * 2).max(2);
+        Ok(Plan { shots, tones, size: (even(size.0), even(size.1)), length: cursor, settings: p.settings.clone(), layers, moving, segments: placed, key })
+    }
+
+    /// 결과 시간에 보이는 조각과, 그 안에서 흐른 시간.
+    pub fn shot(&self, out: f64) -> Option<(&Shot, f64)> {
+        let i = self.shots.iter().rposition(|s| s.out <= out + 1e-9).unwrap_or(0);
+        let s = self.shots.get(i)?;
+        Some((s, (out - s.out).clamp(0.0, (s.len - 1e-4).max(0.0))))
+    }
+    /// 타임라인 시간 → 결과 시간(인트로만큼 밀린 값).
+    pub fn output(&self, t: f64) -> f64 {
+        for s in &self.segments {
+            if t < s.start { return s.out_start; }
+            if t < s.end { return s.out_start + t - s.start; }
+        }
+        self.segments.last().map_or(0.0, |s| s.out_start + s.end - s.start)
+    }
+    /// 결과 시간 → 타임라인 시간.
+    pub fn source(&self, out: f64) -> f64 {
+        for s in &self.segments { if out < s.out_start + s.end - s.start { return s.start + (out - s.out_start).max(0.0); } }
+        self.segments.last().map_or(0.0, |s| s.end)
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::soft::fake::Fake;
+    use duocut_core::{Clip, Effect, Status};
+
+    fn cut(a: f64, b: f64) -> Proposal { Proposal::manual(Kind::Cut, a, b) }
+
+    #[test]
+    fn 자른_곳을_건너뛴다() {
+        let fake = Fake::new().file("s.mp4", 20.0, (1920, 1080), 2).file("f.mp4", 20.0, (1280, 720), 0);
+        let mut p = Project::new(&fake.path("s.mp4"), Some(&fake.path("f.mp4")), 20.0, 20.0);
+        p.proposals = vec![cut(0.0, 3.0), cut(10.0, 12.0), Proposal { offset: Some(0.5), ..Proposal::manual(Kind::Sync, 0.0, 0.0) }];
+        let plan = Plan::new(&p, &fake, None).unwrap();
+        assert_eq!(plan.size, (1920, 1080));
+        assert!((plan.length - 15.0).abs() < 1e-9);
+        assert_eq!(plan.shots.len(), 2);
+        let (a, b) = (&plan.shots[0], &plan.shots[1]);
+        assert_eq!((a.out, a.len, a.at), (0.0, 7.0, 3.0));
+        assert_eq!((b.out, b.len, b.at), (7.0, 8.0, 12.0));
+        assert_eq!(a.seg.layout, Layout::Pip);
+        let f = a.face.as_ref().unwrap();
+        assert_eq!((f.at, f.lo, f.hi), (3.5, 3.5, 10.5));
+        let f = b.face.as_ref().unwrap();
+        assert!((f.hi - 20.0).abs() < 1e-9, "얼굴 파일이 끝나는 곳까지만: {}", f.hi);
+        assert!(b.previous.is_none() && b.seg.after_cut && a.seg.before_cut);
+        // 소리: 조각마다 마이크와 컴퓨터 소리.
+        assert_eq!(plan.tones.len(), 4);
+        assert_eq!(plan.tones[1], Tone { path: fake.path("s.mp4"), track: 1, out: 0.0, len: 7.0, at: 3.0, volume: 1.0, repeat: None, fade: 0.0 });
+        // 시간 바꾸기.
+        assert_eq!(plan.output(5.0), 2.0);
+        assert_eq!(plan.output(11.0), 7.0);
+        assert_eq!(plan.source(7.5), 12.5);
+        assert_eq!(plan.shot(7.5).map(|(s, l)| (s.out, l)), Some((7.0, 0.5)));
+        assert_eq!(plan.shot(99.0).map(|(s, l)| (s.out, (l * 1000.0).round())), Some((7.0, 8000.0)));
+        assert_eq!(plan.shot(-1.0).map(|(s, l)| (s.out, l)), Some((0.0, 0.0)));
+    }
+
+    #[test]
+    fn 영상_레이어는_몇_개든_나오고_같은_때에는_여덟_개까지_나온다() {
+        let fake = Fake::new().file("s.mp4", 40.0, (1920, 1080), 1).file("m.mp4", 40.0, (1280, 720), 0);
+        let mut p = Project::new(&fake.path("s.mp4"), None, 40.0, 0.0);
+        let layer = |a: f64, b: f64| Proposal { path: Some(fake.path("m.mp4")), ..Proposal::manual(Kind::Image, a, b) };
+        let count = |p: &Project| Plan::new(p, &fake, None).unwrap().moving.len();
+        // 잇달아 놓은 스무 개. 넣은 차례는 시간과 상관없다.
+        p.proposals = (0..20).rev().map(|i| layer(i as f64, i as f64 + 1.0)).collect();
+        assert_eq!(count(&p), 20);
+        p.proposals = (0..10).map(|i| layer(i as f64 * 0.1, 5.0)).collect();
+        assert_eq!(count(&p), 8);
+        p.proposals.push(layer(5.0, 6.0));   // 여덟 개가 끝난 자리에는 다시 놓인다
+        assert_eq!(count(&p), 9);
+    }
+
+    #[test]
+    fn 구성이_바뀌면_앞의_구성을_기억한다() {
+        let fake = Fake::new().file("s.mp4", 10.0, (1920, 1080), 1).file("f.mp4", 3.0, (1280, 720), 0);
+        let mut p = Project::new(&fake.path("s.mp4"), Some(&fake.path("f.mp4")), 10.0, 3.0);
+        p.proposals = vec![Proposal { layout: Some(Layout::FaceFull), ..Proposal::manual(Kind::Layout, 1.0, 2.0) }];
+        let plan = Plan::new(&p, &fake, Some(540.0)).unwrap();
+        assert_eq!(plan.size, (960, 540));
+        let l: Vec<(Layout, Option<Layout>)> = plan.shots.iter().map(|s| (s.seg.layout, s.previous)).collect();
+        assert_eq!(l, vec![(Layout::Pip, None), (Layout::FaceFull, Some(Layout::Pip)), (Layout::Pip, Some(Layout::FaceFull))]);
+        // 얼굴 영상은 3초에서 끝난다: 마지막 조각(2~10초)은 3초까지만 얼굴이 있다.
+        let f = plan.shots[2].face.as_ref().unwrap();
+        assert_eq!((f.lo, f.hi), (2.0, 3.0));
+        // 얼굴이 전혀 겹치지 않는 조각은 화면만 쓴다.
+        p.proposals.push(cut(0.0, 3.0));
+        let plan = Plan::new(&p, &fake, None).unwrap();
+        assert_eq!(plan.shots.len(), 1);
+        assert!(plan.shots[0].face.is_none());
+        assert_eq!(plan.shots[0].seg.layout, Layout::ScreenOnly);
+    }
+
+    #[test]
+    fn 이어_붙인_영상과_인트로와_소리() {
+        let fake = Fake::new().file("a.mp4", 10.0, (1920, 1080), 1).file("b.mp4", 8.0, (1280, 720), 2).file("intro.mp4", 2.0, (640, 360), 1)
+            .file("outro.mp4", 1.5, (640, 360), 0).file("bgm.wav", 4.0, (0, 0), 1).file("ding.wav", 0.5, (0, 0), 1).file("over.mp4", 3.0, (320, 180), 1).file("pic.png", 0.0, (100, 100), 0);
+        let mut p = Project::new(&fake.path("a.mp4"), None, 9.0, 0.0);
+        p.clips = Some(vec![
+            Clip { id: "1".into(), path: fake.path("a.mp4"), face: None, start: 2.0, end: 6.0, offset: None, volume: Some(0.5) },
+            Clip { id: "2".into(), path: fake.path("b.mp4"), face: None, start: 1.0, end: 6.0, offset: None, volume: None },
+        ]);
+        p.settings.intro_path = Some(fake.path("intro.mp4"));
+        p.settings.outro_path = Some(fake.path("outro.mp4"));
+        p.settings.music_path = Some(fake.path("bgm.wav"));
+        p.settings.system_volume = 0.3;
+        let sound = |a: f64, b: f64| Proposal { path: Some(fake.path("ding.wav")), volume: Some(0.8), ..Proposal::manual(Kind::Sound, a, b) };
+        p.proposals = vec![
+            sound(5.0, 5.4), sound(8.9, 12.0),
+            Proposal { path: Some(fake.path("over.mp4")), ..Proposal::manual(Kind::Image, 1.0, 9.0) },
+            Proposal { path: Some(fake.path("pic.png")), ..Proposal::manual(Kind::Image, 1.0, 9.0) },
+            Proposal { effect: Some(Effect::Mono), status: Status::Rejected, ..Proposal::manual(Kind::Effect, 0.0, 9.0) },
+        ];
+        let plan = Plan::new(&p, &fake, None).unwrap();
+        assert!((plan.length - (2.0 + 9.0 + 1.5)).abs() < 1e-9);
+        let s: Vec<(f64, f64, f64, bool)> = plan.shots.iter().map(|s| (s.out, s.len, s.at, s.plain)).collect();
+        assert_eq!(s, vec![(0.0, 2.0, 0.0, true), (2.0, 4.0, 2.0, false), (6.0, 5.0, 1.0, false), (11.0, 1.5, 0.0, true)]);
+        assert_eq!(plan.size, (1920, 1080), "처음 연 영상의 크기");
+        assert_eq!(plan.moving.len(), 1, "영상 레이어만");
+        assert_eq!(plan.layers.len(), 4, "거절한 것은 빠진다");
+        let t = |path: &str, track: usize| -> Vec<&Tone> { plan.tones.iter().filter(|t| t.path == fake.path(path) && t.track == track).collect() };
+        assert_eq!(t("intro.mp4", 0).len(), 1);
+        assert!(t("outro.mp4", 0).is_empty(), "소리 없는 아웃트로");
+        assert_eq!(t("a.mp4", 0)[0].volume, 0.5);
+        assert_eq!((t("b.mp4", 0)[0].volume, t("b.mp4", 1)[0].volume), (1.0, 0.3));
+        // 효과음: 인트로만큼 밀려서, 파일 길이까지만.
+        let d = t("ding.wav", 0);
+        assert!(d[0].out == 7.0 && (d[0].len - 0.4).abs() < 1e-9 && d[0].volume == 0.8);
+        assert!((d[1].out - 10.9).abs() < 1e-9 && (d[1].len - 0.5).abs() < 1e-9);
+        // 음악: 전체에 깔고 되풀이하며 끝 2초에서 줄어든다.
+        let m = t("bgm.wav", 0)[0];
+        assert_eq!((m.out, m.len, m.repeat, m.fade, m.volume), (0.0, 12.5, Some(4.0), 2.0, 0.15));
+        assert_eq!(plan.output(0.0), 2.0);
+        assert_eq!(plan.source(2.5), 0.5);
+        // 같은 편집은 같은 열쇠, 자리가 바뀌면 다른 열쇠.
+        assert_eq!(plan.key, Plan::new(&p, &fake, Some(360.0)).unwrap().key);
+        p.proposals.push(cut(0.0, 1.0));
+        assert_ne!(plan.key, Plan::new(&p, &fake, None).unwrap().key);
+    }
+
+    #[test]
+    fn 빈_화면과_잘못된_것() {
+        let fake = Fake::new().file("a.mp4", 10.0, (1920, 1080), 1).file("snd.wav", 3.0, (0, 0), 1);
+        let blank = "/x/DuoCutRust/blank/빈 화면 14213D.mp4".to_string();
+        let mut p = Project::new("project-1", None, 5.0, 0.0);
+        assert_eq!(Plan::new(&p, &fake, None).unwrap_err(), "아직 넣은 것이 없습니다");
+        p.clips = Some(vec![Clip { id: "1".into(), path: blank.clone(), face: None, start: 0.0, end: 5.0, offset: None, volume: None }]);
+        p.canvas = Some(vec![1080, 1920]);
+        let plan = Plan::new(&p, &fake, Some(540.0)).unwrap();
+        assert_eq!(plan.size, (540, 960), "세로 영상은 짧은 쪽을 기준으로 줄인다");
+        assert_eq!(plan.shots[0].blank.as_deref(), Some("#14213D"));
+        assert!(plan.tones.is_empty());
+        p.proposals = vec![cut(0.0, 5.0)];
+        assert!(Plan::new(&p, &fake, None).unwrap_err().starts_with("남는 구간이 없습니다"));
+        p.proposals.clear();
+        p.clips.as_mut().unwrap()[0].path = fake.path("snd.wav");
+        assert!(Plan::new(&p, &fake, None).unwrap_err().starts_with("영상이 아닌 파일입니다"));
+        p.clips.as_mut().unwrap()[0].path = "/없는/파일.mp4".into();
+        assert!(Plan::new(&p, &fake, None).unwrap_err().starts_with("파일을 찾을 수 없습니다"));
+    }
+}

@@ -1,0 +1,28 @@
+[workspace]
+resolver = "2"
+members = ["core", "engine", "ai", "messenger", "app", "tools/notices"]
+default-members = ["core", "engine", "ai", "messenger", "app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.94.1"
+license = "MIT"
+repository = "https://github.com/jabiuscom/duocut"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+debug = false
+strip = true
+
+# 짓는 동안 컴파일러가 불러 쓰는 부품에서는 이름표를 빼지 않는다. 빼면 맥의 가장 낮은 판을 정해 두었을 때 불러오지 못해 짓기가 멈춘다.
+[profile.release.build-override]
+strip = false
+
+# 소리 계산은 개발 중에도 빨라야 해서 늘 최적화한다.
+[profile.dev.package.duocut-core]
+opt-level = 3

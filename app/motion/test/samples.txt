@@ -1,0 +1,554 @@
+//// 튀어나오는 제목과 밑줄
+import React from 'react';
+import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
+
+type Props = { lines: string[]; accent?: string };
+
+export default function Title({ lines, accent = '#21CCD6' }: Props) {
+  const frame = useCurrentFrame();
+  const { fps, durationInFrames } = useVideoConfig();
+
+  const enter = spring({ frame, fps, config: { damping: 14, stiffness: 120, mass: 0.8 } });
+  const exit = interpolate(frame, [durationInFrames - 15, durationInFrames - 1], [1, 0], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  const underline = interpolate(frame, [10, 30], [0, 100], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+
+  return (
+    <AbsoluteFill style={{ justifyContent: 'center', alignItems: 'center', opacity: exit }}>
+      <div
+        style={{
+          padding: '36px 64px',
+          borderRadius: 28,
+          background: 'rgba(12,12,16,.88)',
+          transform: `scale(${0.8 + enter * 0.2}) translateY(${(1 - enter) * 60}px)`,
+          boxShadow: `0 ${20 * enter}px 60px rgba(0, 0, 0, 0.45)`,
+        }}
+      >
+        <h1 style={{ margin: 0, fontSize: 96, fontWeight: 900, color: '#fff' }}>{lines[0]}</h1>
+        <div style={{ height: 8, width: `${underline}%`, background: accent, borderRadius: 4, marginTop: 18 }} />
+        {lines.length > 1 && <p style={{ fontSize: 42, color: '#c9d1d9' }}>{lines.slice(1).join(' · ')}</p>}
+      </div>
+    </AbsoluteFill>
+  );
+}
+
+//// 선이 그려지는 SVG 꺾은선 그래프
+import React, { useMemo } from 'react';
+import { AbsoluteFill, Easing, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
+
+// url(#area) 는 아래 defs에 적은 그라데이션을 가리킨다. 바깥에서 import 하는 것은 없다.
+const DATA = [
+  { label: '1월', value: 12 }, { label: '2월', value: 19 }, { label: '3월', value: 15 },
+  { label: '4월', value: 28 }, { label: '5월', value: 34 }, { label: '6월', value: 51 },
+];
+
+export default ({ accent }: any) => {
+  const frame = useCurrentFrame();
+  const { width, height } = useVideoConfig();
+  const pad = { left: 160, right: 120, top: 200, bottom: 180 };
+  const max = Math.max(...DATA.map((d) => d.value));
+  const points = useMemo(
+    () => DATA.map((d, i) => ({
+      x: pad.left + (i / (DATA.length - 1)) * (width - pad.left - pad.right),
+      y: height - pad.bottom - (d.value / max) * (height - pad.top - pad.bottom),
+    })),
+    [width, height],
+  );
+  const d = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
+  const total = points.reduce((sum, p, i) => (i === 0 ? 0 : sum + Math.hypot(p.x - points[i - 1].x, p.y - points[i - 1].y)), 0);
+  const progress = interpolate(frame, [0, 45], [0, 1], { easing: Easing.bezier(0.16, 1, 0.3, 1), extrapolateRight: 'clamp' });
+
+  return (
+    <AbsoluteFill style={{ background: 'linear-gradient(160deg, #0f172a 0%, #1e293b 60%, #0b1120 100%)' }}>
+      <svg viewBox={`0 0 ${width} ${height}`} width={width} height={height} xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="area" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={accent} stopOpacity={0.45} />
+            <stop offset="100%" stopColor={accent} stopOpacity={0} />
+          </linearGradient>
+          <clipPath id="reveal"><rect x={0} y={0} width={width * progress} height={height} /></clipPath>
+        </defs>
+        <path d={`${d} L ${points[points.length - 1].x} ${height - pad.bottom} L ${points[0].x} ${height - pad.bottom} Z`} fill="url(#area)" clipPath="url(#reveal)" />
+        <path d={d} fill="none" stroke={accent} strokeWidth={10} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={total} strokeDashoffset={total * (1 - progress)} />
+        {points.map((p, i) => {
+          const show = interpolate(progress, [i / points.length, i / points.length + 0.1], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+          return (
+            <g key={DATA[i].label} opacity={show}>
+              <circle cx={p.x} cy={p.y} r={14 * show} fill="#fff" stroke={accent} strokeWidth={6} />
+              <text x={p.x} y={height - pad.bottom + 70} fontSize={40} fill="#94a3b8" textAnchor="middle">{DATA[i].label}</text>
+              <text x={p.x} y={p.y - 40} fontSize={44} fontWeight={700} fill="#fff" textAnchor="middle">{DATA[i].value}%</text>
+            </g>
+          );
+        })}
+      </svg>
+    </AbsoluteFill>
+  );
+};
+
+//// 캔버스에 그리는 알갱이
+import React, {useEffect, useRef} from 'react';
+import {AbsoluteFill, random, useCurrentFrame, useVideoConfig} from 'remotion';
+
+interface Particle { x: number; y: number; r: number; hue: number; speed: number }
+
+const COUNT = 220;
+const particles: Particle[] = new Array(COUNT).fill(0).map((_, i) => ({
+  x: random(`x-${i}`), y: random(`y-${i}`), r: 2 + random(`r-${i}`) * 9, hue: 170 + random(`h-${i}`) * 60, speed: 0.2 + random(`s-${i}`) * 0.8,
+}));
+
+export default () => {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const frame = useCurrentFrame();
+  const {width, height, fps} = useVideoConfig();
+
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d')!;
+    ctx.clearRect(0, 0, width, height);
+    const bg = ctx.createRadialGradient(width / 2, height / 2, 0, width / 2, height / 2, width / 1.5);
+    bg.addColorStop(0, '#13293d');
+    bg.addColorStop(1, '#06090f');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, width, height);
+    for (const p of particles) {
+      const t = (frame / fps) * p.speed;
+      const y = (((p.y - t * 0.15) % 1) + 1) % 1;
+      ctx.globalAlpha = 0.35 + 0.65 * Math.abs(Math.sin(t * 2 + p.x * 10));
+      ctx.fillStyle = `hsl(${p.hue}, 85%, 65%)`;
+      ctx.beginPath();
+      ctx.arc(p.x * width + Math.sin(t + p.y * 6) * 30, y * height, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }, [frame, width, height, fps]);
+
+  return (
+    <AbsoluteFill>
+      <canvas ref={ref} width={width} height={height} />
+    </AbsoluteFill>
+  );
+};
+
+//// 차례로 나오는 장면 (Sequence와 Series)
+import React from 'react';
+import {AbsoluteFill, Sequence, Series, interpolate, spring, useCurrentFrame, useVideoConfig} from 'remotion';
+
+const font = "'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif";
+
+const Fade: React.FC<{children: React.ReactNode; delay?: number}> = ({children, delay = 0}) => {
+  const frame = useCurrentFrame();
+  const opacity = interpolate(frame - delay, [0, 12], [0, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
+  return <div style={{opacity, transform: `translateY(${(1 - opacity) * 30}px)`}}>{children}</div>;
+};
+
+const Step = ({n, title, body, color}: {n: number; title: string; body: string; color: string}) => {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const s = spring({frame, fps, config: {damping: 200}});
+  return (
+    <AbsoluteFill style={{background: color, justifyContent: 'center', padding: 140, fontFamily: font}}>
+      <div style={{fontSize: 320, fontWeight: 900, opacity: 0.18, position: 'absolute', right: 100, top: 40, transform: `scale(${s})`}}>{n}</div>
+      <Fade><h2 style={{fontSize: 110, margin: 0}}>{title}</h2></Fade>
+      <Fade delay={8}><p style={{fontSize: 52, lineHeight: 1.5}}>{body}</p></Fade>
+    </AbsoluteFill>
+  );
+};
+
+const steps = [
+  {title: '기획', body: '무엇을 말할지 한 줄로 적습니다', color: '#fde68a'},
+  {title: '녹화', body: '화면과 얼굴을 함께 담습니다', color: '#a7f3d0'},
+  {title: '편집', body: '군말을 덜어 내고 자막을 붙입니다', color: '#bfdbfe'},
+] as const;
+
+export default function Scenes() {
+  const {durationInFrames} = useVideoConfig();
+  const each = Math.floor(durationInFrames / steps.length);
+  return (
+    <AbsoluteFill>
+      <Series>
+        {steps.map((s, i) => (
+          <Series.Sequence key={s.title} durationInFrames={i === steps.length - 1 ? durationInFrames - each * i : each}>
+            <Step n={i + 1} {...s} />
+          </Series.Sequence>
+        ))}
+      </Series>
+      <Sequence from={10} layout="none">
+        <div style={{position: 'absolute', left: 0, right: 0, bottom: 0, height: 14, background: 'rgba(0,0,0,.12)'}} />
+      </Sequence>
+    </AbsoluteFill>
+  );
+}
+
+//// 숫자가 올라가는 막대그래프
+import {AbsoluteFill, Easing, interpolate, interpolateColors, useCurrentFrame, useVideoConfig} from 'remotion';
+
+const bars: Array<{name: string; value: number}> = [
+  {name: '서울', value: 941}, {name: '부산', value: 329}, {name: '인천', value: 300}, {name: '대구', value: 236}, {name: '대전', value: 144},
+];
+
+export default ({lines, accent}: {lines: string[]; accent: string}) => {
+  const f = useCurrentFrame();
+  const {height} = useVideoConfig();
+  const max = bars.reduce((a, b) => Math.max(a, b.value), 0);
+  return (
+    <AbsoluteFill style={{backgroundColor: 'white', padding: '90px 120px', fontFamily: 'sans-serif', color: '#111827'}}>
+      <h1 style={{fontSize: 72, margin: '0 0 48px'}}>{lines[0] || '도시별 인구 (만 명)'}</h1>
+      {bars.map(({name, value}, i) => {
+        const p = interpolate(f, [i * 5, i * 5 + 30], [0, 1], {easing: Easing.out(Easing.cubic), extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
+        const color = interpolateColors(p, [0, 1], ['#e5e7eb', accent]);
+        return (
+          <div key={name} style={{display: 'flex', alignItems: 'center', gap: 28, marginBottom: height * 0.025}}>
+            <div style={{width: 130, fontSize: 40, textAlign: 'right'}}>{name}</div>
+            <div style={{height: 72, width: `${(value / max) * 70 * p}%`, background: color, borderRadius: '0 16px 16px 0'}} />
+            <div style={{fontSize: 40, fontWeight: 700, fontVariantNumeric: 'tabular-nums'}}>{Math.round(value * p).toLocaleString('ko-KR')}</div>
+          </div>
+        );
+      })}
+    </AbsoluteFill>
+  );
+};
+
+//// 타자 치듯 나오는 글과 깜박이는 커서
+import React from 'react';
+import {AbsoluteFill, useCurrentFrame, useVideoConfig} from 'remotion';
+
+const CODE = `const hello = (name) => {
+  console.log("안녕, " + name + "!");
+};`;
+
+export default () => {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const chars = Math.min(CODE.length, Math.floor(frame * 1.6));
+  const blink = Math.floor((frame / fps) * 2) % 2 === 0;
+  return (
+    <AbsoluteFill style={{background: '#0d1117', alignItems: 'center', justifyContent: 'center'}}>
+      <style>{`
+        .window { width: 1300px; border-radius: 24px; background: #161b22; box-shadow: 0 40px 120px rgba(0,0,0,.6); }
+        .window pre { margin: 0; padding: 56px; font: 500 44px/1.6 Menlo, Consolas, monospace; color: #e6edf3; }
+        .dot { width: 22px; height: 22px; border-radius: 50%; display: inline-block; margin-right: 12px; }
+      `}</style>
+      <div className="window">
+        <div style={{padding: '26px 30px', borderBottom: '1px solid #30363d'}}>
+          {['#ff5f56', '#ffbd2e', '#27c93f'].map((c) => <span key={c} className="dot" style={{background: c}} />)}
+        </div>
+        <pre>
+          {CODE.slice(0, chars)}
+          <span style={{opacity: blink ? 1 : 0, color: '#58a6ff'}}>▍</span>
+        </pre>
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+//// 도형이 도는 배경 (gradient, conic, blur)
+import React from 'react';
+import * as Remotion from 'remotion';
+import {AbsoluteFill, interpolate, useVideoConfig} from 'remotion';
+
+export default ({accent}: any) => {
+  const frame = Remotion.useCurrentFrame();
+  const {durationInFrames, width} = useVideoConfig();
+  const angle = interpolate(frame, [0, durationInFrames], [0, 360]);
+  const blobs = [0, 1, 2, 3].map((i) => ({
+    left: `${15 + i * 20}%`,
+    top: `${30 + Math.sin((frame + i * 25) / 20) * 18}%`,
+    size: width * (0.18 + i * 0.04),
+    color: ['#7c3aed', '#ec4899', '#f59e0b', accent][i],
+  }));
+  return (
+    <AbsoluteFill style={{backgroundImage: `conic-gradient(from ${angle}deg at 50% 50%, #0ea5e9, #6366f1, #ec4899, #0ea5e9)`}}>
+      {blobs.map(({left, top, size, color}, i) => (
+        <div key={i} style={{position: 'absolute', left, top, width: size, height: size, borderRadius: '50%', background: `radial-gradient(circle at 30% 30%, ${color}, transparent 70%)`, filter: 'blur(40px)', mixBlendMode: 'screen'}} />
+      ))}
+      <Remotion.AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', backdropFilter: 'blur(8px)'}}>
+        <span style={{fontSize: 140, fontWeight: 900, color: '#fff', letterSpacing: '-0.03em'}}>새 소식</span>
+      </Remotion.AbsoluteFill>
+    </AbsoluteFill>
+  );
+};
+
+//// 흐름도와 화살표
+import React from 'react';
+import {AbsoluteFill, spring, useCurrentFrame, useVideoConfig} from 'remotion';
+
+type Node = {id: string; x: number; y: number; label: string; parent?: string};
+const nodes: Node[] = [
+  {id: 'a', x: 960, y: 200, label: '요청'},
+  {id: 'b', x: 560, y: 560, label: '검사', parent: 'a'},
+  {id: 'c', x: 1360, y: 560, label: '기록', parent: 'a'},
+  {id: 'd', x: 960, y: 900, label: '응답', parent: 'b'},
+];
+const byId = Object.fromEntries(nodes.map((n) => [n.id, n])) as Record<string, Node>;
+
+const Box: React.FC<{node: Node; delay: number}> = ({node, delay}) => {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const s = spring({frame: frame - delay, fps, config: {damping: 12}});
+  return (
+    <g transform={`translate(${node.x} ${node.y}) scale(${s})`}>
+      <rect x={-160} y={-64} width={320} height={128} rx={26} fill="#fff" stroke="#0f172a" strokeWidth={6} />
+      <text textAnchor="middle" dominantBaseline="central" fontSize={52} fontWeight={700} fill="#0f172a">{node.label}</text>
+    </g>
+  );
+};
+
+export default function Flow() {
+  const frame = useCurrentFrame();
+  return (
+    <AbsoluteFill style={{background: '#f8fafc'}}>
+      <svg viewBox="0 0 1920 1080">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b" />
+          </marker>
+        </defs>
+        {nodes.filter((n) => n.parent).map((n, i) => {
+          const parent = byId[n.parent!];
+          const p = Math.min(1, Math.max(0, (frame - 10 - i * 12) / 15));
+          return p > 0 ? (
+            <line key={n.id} x1={parent.x} y1={parent.y + 64} x2={parent.x + (n.x - parent.x) * p} y2={parent.y + 64 + (n.y - parent.y - 136) * p} stroke="#64748b" strokeWidth={8} markerEnd="url(#arrow)" />
+          ) : null;
+        })}
+        {nodes.map((n, i) => <Box key={n.id} node={n} delay={i * 12} />)}
+      </svg>
+    </AbsoluteFill>
+  );
+}
+
+//// 글자가 길을 따라 흐르는 원형 배지
+import React, {useMemo} from 'react';
+import {AbsoluteFill, Loop, useCurrentFrame, useVideoConfig} from 'remotion';
+
+const Badge = ({text, r = 260}: {text: string; r?: number}) => {
+  const frame = useCurrentFrame();
+  const id = useMemo(() => `ring-${text.length}-${r}`, [text, r]);
+  return (
+    <svg width={r * 3} height={r * 3} viewBox={`${-r * 1.5} ${-r * 1.5} ${r * 3} ${r * 3}`}>
+      <defs>
+        <path id={id} d={`M ${-r} 0 A ${r} ${r} 0 1 1 ${r} 0 A ${r} ${r} 0 1 1 ${-r} 0`} />
+        <filter id="glow"><feGaussianBlur stdDeviation="6" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
+      </defs>
+      <g transform={`rotate(${frame * 1.5})`} style={{filter: 'url(#glow)'}}>
+        <text fontSize={64} fontWeight={800} fill="#fde047"><textPath href={`#${id}`}>{text}</textPath></text>
+      </g>
+      <use href="#none" />
+      <circle r={r * 0.7} fill="#dc2626" />
+    </svg>
+  );
+};
+
+export default () => {
+  const {fps} = useVideoConfig();
+  return (
+    <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', background: '#1c1917'}}>
+      <Loop durationInFrames={fps * 2}><Badge text="지금 시작하세요 ★ 지금 시작하세요 ★ " /></Loop>
+    </AbsoluteFill>
+  );
+};
+
+//// 묶음 글자와 정규식으로 강조한 자막
+import React from 'react';
+import {AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig, type VideoConfig} from 'remotion';
+
+/* 별표로 감싼 말을 강조한다. 예: "오늘은 *중요한* 날"
+   (import 나 require 같은 말이 주석에 있어도 괜찮아야 한다) */
+const parse = (s: string) => s.split(/(\*[^*]+\*)/g).filter(Boolean).map((t) => ({hot: /^\*.*\*$/.test(t), t: t.replace(/\*/g, '')}));
+const words = (s: string): string[] => s.trim().split(/\s+/);
+const fit = ({width}: VideoConfig, n: number) => Math.min(120, (width * 0.8) / Math.max(6, n));
+
+export default ({lines = []}: {lines?: string[]}) => {
+  const frame = useCurrentFrame();
+  const config = useVideoConfig();
+  const line = lines[0] ?? '오늘은 *중요한* 날';
+  let k = 0;
+  return (
+    <AbsoluteFill style={{justifyContent: 'flex-end', alignItems: 'center', paddingBottom: 120}}>
+      <p style={{fontSize: fit(config, line.length), fontWeight: 800, color: 'white', textShadow: '0 0 12px #000, 0 6px 18px rgba(0,0,0,.6)', margin: 0}}>
+        {parse(line).map(({hot, t}, i) => (
+          <React.Fragment key={i}>
+            {words(t).map((w) => {
+              const at = k++ * 4;
+              const y = interpolate(frame, [at, at + 8], [40, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
+              return <span key={w + at} style={{display: 'inline-block', marginRight: '0.28em', opacity: 1 - y / 40, transform: `translateY(${y}px)`, color: hot ? '#facc15' : 'inherit'}}>{w}</span>;
+            })}
+          </React.Fragment>
+        ))}
+      </p>
+    </AbsoluteFill>
+  );
+};
+
+//// 초읽기 (타입, 클래스, 제네릭)
+import React from 'react';
+import type { FC, ReactNode } from 'react';
+import { AbsoluteFill, Easing, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
+
+enum Phase { Ready = 'ready', Go = 'go' }
+type Keyed<T> = { [key: string]: T };
+const COLORS: Keyed<string> = { ready: '#f97316', go: '#22c55e' };
+
+class Clock {
+  private readonly fps: number;
+  constructor(fps: number) { this.fps = fps; }
+  left(frame: number, total: number): number { return Math.max(0, Math.ceil(total - frame / this.fps)); }
+}
+function last<T>(list: T[]): T | undefined { return list[list.length - 1]; }
+const clamp = (v: number, lo = 0, hi = 1): number => (v < lo ? lo : v > hi ? hi : v);
+
+const Ring: FC<{ p: number; color: string; children?: ReactNode }> = ({ p, color, children }) => {
+  const r = 300, c = 2 * Math.PI * r;
+  return (
+    <div style={{ position: 'relative', width: 720, height: 720, display: 'grid', placeItems: 'center' }}>
+      <svg width={720} height={720} style={{ position: 'absolute', inset: 0, transform: 'rotate(-90deg)' }}>
+        <circle cx={360} cy={360} r={r} fill="none" stroke="rgba(255,255,255,.12)" strokeWidth={40} />
+        <circle cx={360} cy={360} r={r} fill="none" stroke={color} strokeWidth={40} strokeDasharray={c} strokeDashoffset={c * (1 - clamp(p))} strokeLinecap="round" />
+      </svg>
+      {children}
+    </div>
+  );
+};
+
+const Countdown: FC = () => {
+  const frame = useCurrentFrame();
+  const { fps, durationInFrames } = useVideoConfig();
+  const clock = new Clock(fps);
+  const n = clock.left(frame, 3);
+  const phase: Phase = n > 0 ? Phase.Ready : Phase.Go;
+  const beat = interpolate(frame % fps, [0, fps / 3], [1.25, 1], { easing: Easing.out(Easing.quad), extrapolateRight: 'clamp' });
+  const marks = Array.from({ length: 3 }, (_, i) => (i + 1) * fps);
+  const end = last(marks) ?? durationInFrames;
+  return (
+    <AbsoluteFill style={{ background: '#111', alignItems: 'center', justifyContent: 'center' }}>
+      <Ring p={frame / end} color={COLORS[phase]}>
+        <span style={{ fontSize: 260, fontWeight: 900, color: '#fff', transform: `scale(${beat})` }}>{phase === Phase.Go ? '출발!' : n}</span>
+      </Ring>
+    </AbsoluteFill>
+  );
+};
+
+export default Countdown;
+
+//// 비트로 섞는 난수와 물결 (비트 연산, while, 캔버스)
+import React from 'react';
+import {AbsoluteFill, continueRender, delayRender, useCurrentFrame, useVideoConfig} from 'remotion';
+
+function mulberry32(a: number) {
+  return () => {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const hash = (s: string) => { let h = 5381; let i = s.length; while (i--) h = ((h << 5) + h) ^ s.charCodeAt(i); return h >>> 0; };
+
+export default ({accent}: any) => {
+  const frame = useCurrentFrame();
+  const {width, height} = useVideoConfig();
+  const ref = React.useRef<HTMLCanvasElement | null>(null);
+  const [handle] = React.useState(() => delayRender('폰트를 기다린다'));
+  React.useEffect(() => { document.fonts.ready.then(() => continueRender(handle)); }, [handle]);
+  React.useLayoutEffect(() => {
+    const c = ref.current?.getContext('2d');
+    if (!c) return;
+    const rand = mulberry32(hash('물결'));
+    c.clearRect(0, 0, width, height);
+    for (let layer = 0; layer < 4; layer++) {
+      const amp = 40 + rand() * 60, len = 200 + rand() * 300, phase = rand() * Math.PI * 2;
+      c.beginPath();
+      c.moveTo(0, height);
+      for (let x = 0; x <= width; x += 12) c.lineTo(x, height * (0.55 + layer * 0.1) + Math.sin(x / len + phase + frame / 14) * amp);
+      c.lineTo(width, height);
+      c.closePath();
+      c.fillStyle = accent;
+      c.globalAlpha = 0.25 + layer * 0.15;
+      c.fill();
+    }
+  });
+  return <AbsoluteFill style={{backgroundColor: '#ecfeff'}}><canvas ref={ref} width={width} height={height} style={{width: '100%', height: '100%'}} /></AbsoluteFill>;
+};
+
+//// 견주기 표와 글 안의 특수 글자
+import React from 'react';
+import {AbsoluteFill, spring, useCurrentFrame, useVideoConfig} from 'remotion';
+
+const rows: [string, string, string][] = [
+  ['가격', '월 9,900원', '무료'],
+  ['설치', 'https://example.com/get', '필요 없음'],
+  ['팀', '5명 이상 & 회사', '1~3명'],
+];
+
+export default function Compare({lines}: {lines: string[]}) {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const pop = (i: number) => spring({frame: frame - i * 6, fps, config: {damping: 18, mass: .6}});
+  return (
+    <AbsoluteFill style={{background: 'linear-gradient(to right, #fff7ed 50%, #f0f9ff 50%)', fontFamily: 'sans-serif'}}>
+      <h1 style={{textAlign: 'center', fontSize: 84}}>{lines?.[0] ?? "A &amp; B"} &middot; 무엇이 다를까? <small>&#40;2026&#41;</small></h1>
+      <div style={{display: 'grid', gridTemplateColumns: '1fr 2fr 2fr', gap: '18px 40px', padding: '20px 140px', fontSize: 46}}>
+        {rows.map(([name, a, b], i) => (
+          <React.Fragment key={name}>
+            <b style={{opacity: pop(i)}}>{name}</b>
+            <span style={{transform: `translateX(${(1 - pop(i + 1)) * -80}px)`}}>{a}</span>
+            <span style={{transform: `translateX(${(1 - pop(i + 1)) * 80}px)`, color: b === '무료' ? 'green' : undefined}}>{b}</span>
+          </React.Fragment>
+        ))}
+      </div>
+      <p style={{position: 'absolute', left: 0, right: 0, bottom: 60, textAlign: 'center', fontSize: 40, color: '#64748b'}}>
+        import, fetch, window 같은 말도 화면에 적을 수 있다. 1 {'<'} 2, 값은 {'{ }'} 안에.
+      </p>
+    </AbsoluteFill>
+  );
+}
+
+//// 휴대폰 화면 흉내 (중첩 삼항, 기본값, 펼치기)
+import React, {Fragment, memo, useCallback} from 'react';
+import {AbsoluteFill, Freeze, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig} from 'remotion';
+
+const BUBBLES = [
+  {me: false, text: '이번 영상 봤어?', at: 5},
+  {me: true, text: '응! 자막이 정말 깔끔하더라 👍', at: 25},
+  {me: false, text: '3분 만에 만든 거래', at: 45},
+];
+
+const Bubble = memo(function Bubble({me, text, ...rest}: {me: boolean; text: string} & React.HTMLAttributes<HTMLDivElement>) {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const s = spring({frame, fps, config: {damping: 13}});
+  const base: React.CSSProperties = {maxWidth: '78%', padding: '26px 34px', borderRadius: 40, fontSize: 38, lineHeight: 1.35, transformOrigin: me ? '100% 100%' : '0 100%', transform: `scale(${s})`};
+  return <div {...rest} style={{...base, ...(me ? {alignSelf: 'flex-end', background: '#2563eb', color: '#fff'} : {alignSelf: 'flex-start', background: '#e5e7eb', color: '#111'})}}>{text}</div>;
+});
+
+export default () => {
+  const frame = useCurrentFrame();
+  const {height, fps} = useVideoConfig();
+  const lift = useCallback((n: number) => interpolate(spring({frame: frame - n, fps}), [0, 1], [height * 0.2, 0]), [frame, fps, height]);
+  const mood = frame < 20 ? 'calm' : frame < 40 ? 'warm' : 'hot';
+  const glow = ({calm: '#38bdf8', warm: '#fb923c', hot: '#f43f5e'} as Record<string, string>)[mood];
+  return (
+    <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', background: '#0f172a'}}>
+      <div style={{width: 640, height: 940, borderRadius: 80, border: '18px solid #1e293b', background: '#fff', display: 'flex', flexDirection: 'column', gap: 26, padding: '90px 40px', boxShadow: `0 0 140px ${glow}`, transform: `translateY(${lift(0)}px)`}}>
+        {BUBBLES.map(({at, ...b}, i) => (
+          <Fragment key={i}><Sequence from={at} layout="none"><Bubble {...b} data-n={i} /></Sequence></Fragment>
+        ))}
+      </div>
+      <Freeze frame={10}><div style={{position: 'absolute', top: 40, right: 60, color: '#fff', fontSize: 30}}>● 녹화 중</div></Freeze>
+    </AbsoluteFill>
+  );
+};
+
+//// createElement만 쓴 코드 (JSX 없이)
+import React from 'react';
+import {AbsoluteFill, useCurrentFrame} from 'remotion';
+
+const e1 = (text, i, frame) => React.createElement('li', {key: i, style: {opacity: Math.min(1, Math.max(0, (frame - i * 8) / 10)), fontSize: 64, listStyle: 'none'}}, text);
+export default function List({lines}) {
+  const frame = useCurrentFrame();
+  return React.createElement(AbsoluteFill, {style: {justifyContent: 'center', paddingLeft: 160, background: '#fff'}},
+    React.createElement('ul', null, lines.map((t, i) => e1(t, i, frame))),
+  );
+}

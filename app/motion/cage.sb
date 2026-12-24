@@ -1,0 +1,18 @@
+; 맥에서 draw.cjs와 크롬을 가두는 규칙(sandbox-exec). 크롬에 아직 모르는 구멍이 있어 AI의 코드가 화면 밖으로 나와도
+; 내 파일과 클립보드를 읽지 못하고, 작업 폴더 말고는 쓰지 못하고, 인터넷에 닿지 못하고, 다른 프로그램을 띄우거나 멈추지 못한다. 아래에 적은 것이 위를 이긴다.
+(version 1)
+(allow default)
+(deny network*)
+; 듣는 주소는 이렇게 적어도 이 컴퓨터 안으로 좁혀지지 않는다(공유기 쪽 내 주소로 온 연결도 받았다). 밖으로 먼저 거는 연결은 막힌다.
+(allow network-bind network-inbound (local ip "localhost:*"))
+(allow network-outbound (remote ip "localhost:*"))
+(deny file-write*)
+(allow file-write* (subpath (param "JOB")) (literal "/dev/null"))
+(deny file-read-data (subpath "/Users") (subpath "/Volumes") (subpath "/private/tmp") (subpath "/private/var/tmp") (subpath "/private/var/folders") (subpath "/opt/homebrew/var") (subpath "/usr/local/var"))
+(allow file-read-data (subpath (param "ROOT")) (literal (param "NODE")) (subpath (param "LIB")) (subpath (param "FONTS")))
+(deny process-exec)
+(allow process-exec (subpath (param "ROOT")) (literal (param "NODE")))
+(deny signal)
+(allow signal (target same-sandbox))
+(deny lsopen appleevent-send job-creation user-preference-write)
+(deny mach-lookup (global-name "com.apple.pasteboard.1"))

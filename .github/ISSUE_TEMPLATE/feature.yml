@@ -1,0 +1,16 @@
+name: 이런 기능이 있으면 좋겠어요
+description: 새 기능이나 바꿨으면 하는 것
+labels: [enhancement]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: 무엇을 하고 싶은가요?
+      description: 만들고 싶은 결과와, 지금은 어디서 막히는지 적어 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: 어떻게 되면 좋을까요?
+      description: 생각해 둔 방법이나 다른 앱의 예가 있으면 적어 주세요. 비워 두어도 됩니다.

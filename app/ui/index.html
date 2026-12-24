@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>DuoCut</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header id="top"></header>
+<main id="editor" hidden>
+  <section id="left"><nav id="tabs" role="tablist"></nav><div id="panel" class="scroll"></div></section>
+  <section id="center">
+    <div id="stagebox"><div id="stage"><p id="stagemsg"></p></div></div>
+    <div id="transport"></div>
+  </section>
+  <section id="right" class="scroll"></section>
+</main>
+<footer id="bottom" hidden>
+  <div id="tools"></div>
+  <div id="tlbox"><canvas id="tl" tabindex="-1" aria-label="타임라인"></canvas></div>
+</footer>
+<section id="home" class="scroll" hidden></section>
+<div id="modals"></div>
+<div id="toast" role="status" hidden></div>
+<script src="app.js"></script><script src="stage.js"></script><script src="timeline.js"></script><script src="left.js"></script><script src="right.js"></script><script src="ai.js"></script><script src="home.js"></script><script src="keys.js"></script>
+</body></html>

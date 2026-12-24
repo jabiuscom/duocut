@@ -1,0 +1,7 @@
+# 맥에 들어 있는 Swift 실행 부품을 찾는 길
+[target.'cfg(target_os = "macos")']
+rustflags = ["-C", "link-arg=-Wl,-rpath,/usr/lib/swift"]
+
+# 앱이 열리는 가장 낮은 맥의 판. engine/mac/Package.swift, packaging/Info.plist와 같아야 한다.
+[env]
+MACOSX_DEPLOYMENT_TARGET = "13.0"

@@ -1,0 +1,172 @@
+# 올릴 때마다 맥과 윈도우에서 시험하고, 앱을 만들고, 만든 앱을 실제로 켜 본다.
+# 두 운영체제의 영상 처리가 서로 다른 코드라서, 한쪽 컴퓨터만 있어도 여기서 나머지를 확인할 수 있게 한다.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  DUOCUT_KEYS: memory # 시험이 운영체제의 키 보관함을 열지 않게 한다
+
+# 시험은 폴더마다 따로 돌린다. 하나가 실패해도 나머지 결과를 볼 수 있다.
+jobs:
+  mac:
+    name: 맥
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust 준비 (rust-toolchain.toml에 적힌 판)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: 시험용 영상을 만드는 ffmpeg 준비
+        run: command -v ffmpeg || brew install ffmpeg
+      - name: 시험 - core
+        if: ${{ !cancelled() }}
+        run: cargo test --release --locked -p duocut-core
+      - name: 시험 - engine
+        if: ${{ !cancelled() }}
+        run: cargo test --release --locked -p duocut-engine
+      - name: 시험 - ai
+        if: ${{ !cancelled() }}
+        run: cargo test --release --locked -p duocut-ai
+      - name: 시험 - messenger
+        if: ${{ !cancelled() }}
+        run: cargo test --release --locked -p duocut-messenger
+      - name: 시험 - app
+        if: ${{ !cancelled() }}
+        run: cargo test --release --locked -p duocut
+      - name: 시험 - tools
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p duocut-notices && python3 tools/test_smoke.py
+      - name: 맥에서 하는 윈도우용 컴파일 검사
+        if: ${{ !cancelled() }}
+        run: ./check-windows.sh --tests
+      - name: 앱 만들기
+        id: app
+        if: ${{ !cancelled() }}
+        run: ./build-mac.sh
+      - name: 앱을 켜서 확인
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        run: python3 tools/smoke.py
+      - name: 디스크 이미지(DMG)로 묶기
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        run: ./packaging/make-dmg.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        with:
+          name: DuoCut-mac-arm64
+          path: build/DuoCut-mac-arm64.dmg
+          if-no-files-found: error
+
+  windows:
+    name: 윈도우
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env:
+      # 암호화 라이브러리(aws-lc)가 어셈블러(NASM) 없이도 빌드되게 한다.
+      AWS_LC_SYS_PREBUILT_NASM: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 영상 기능(Media Foundation) 켜기 - 서버용 윈도우에는 꺼져 있다
+        run: |
+          if (-not (Test-Path "$env:SystemRoot\System32\mfplat.dll")) { Install-WindowsFeature Server-Media-Foundation }
+          if (-not (Test-Path "$env:SystemRoot\System32\mfplat.dll")) { throw "Media Foundation을 켜지 못했습니다." }
+      - name: 화면을 그리는 WebView2 준비
+        # 있는지는 마이크로소프트 문서대로 두 곳의 pv 값으로 본다.
+        # https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution
+        run: |
+          function Find-WebView2 {
+            "HKLM:\SOFTWARE\WOW6432Node", "HKCU:\Software" |
+              ForEach-Object { (Get-ItemProperty "$_\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue).pv } |
+              Where-Object { $_ -and $_ -ne "0.0.0.0" } | Select-Object -First 1
+          }
+          if (-not (Find-WebView2)) {
+            Invoke-WebRequest "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile "$env:RUNNER_TEMP\webview2.exe"
+            Start-Process "$env:RUNNER_TEMP\webview2.exe" -ArgumentList "/silent", "/install" -PassThru | Wait-Process -Timeout 300
+          }
+          if (-not (Find-WebView2)) { throw "WebView2를 설치하지 못했습니다." }
+          "WebView2 $(Find-WebView2)"
+      - name: Rust 준비 (rust-toolchain.toml에 적힌 판)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: 시험 - core
+        if: ${{ !cancelled() }}
+        run: cargo test --release --locked -p duocut-core
+      - name: 시험 - engine (영상을 실제로 쓰고 읽는다)
+        if: ${{ !cancelled() }}
+        run: cargo test --release --locked -p duocut-engine
+      - name: 시험 - ai
+        if: ${{ !cancelled() }}
+        run: cargo test --release --locked -p duocut-ai
+      - name: 시험 - messenger
+        if: ${{ !cancelled() }}
+        run: cargo test --release --locked -p duocut-messenger
+      - name: 시험 - app
+        if: ${{ !cancelled() }}
+        run: cargo test --release --locked -p duocut
+      - name: 시험 - tools
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --locked -p duocut-notices
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python tools/test_smoke.py
+      - name: 앱 만들기
+        id: app
+        if: ${{ !cancelled() }}
+        run: ./build-windows.ps1
+      - name: 앱을 켜서 확인
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        run: python tools/smoke.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        with:
+          name: DuoCut-windows-x64
+          path: build/DuoCut/DuoCut.exe
+          if-no-files-found: error
+
+  # 만든 앱을 다른 판의 운영체제에서도 켜 본다. 여기서는 짓지 않고, 사람이 내려받을 파일을 그대로 받아서 쓴다.
+  tried:
+    name: 켜 보기 - ${{ matrix.name }}
+    needs: [mac, windows]
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS 15, runner: macos-15, file: DuoCut-mac-arm64 }
+          - { name: 윈도우 11, runner: windows-11-arm, file: DuoCut-windows-x64 } # ARM 컴퓨터가 인텔용 앱을 대신 돌려 준다
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.file }}
+      - name: 맥에서 켜기
+        if: ${{ runner.os == 'macOS' }}
+        run: |
+          hdiutil attach -quiet -nobrowse -readonly -mountpoint "$RUNNER_TEMP/DuoCut" DuoCut-mac-arm64.dmg
+          codesign --verify --strict "$RUNNER_TEMP/DuoCut/DuoCut.app"
+          python3 tools/smoke.py "$RUNNER_TEMP/DuoCut/DuoCut.app/Contents/MacOS/duocut"
+      - name: 윈도우에서 켜기
+        if: ${{ runner.os == 'Windows' }}
+        run: python tools/smoke.py DuoCut.exe

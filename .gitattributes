@@ -1,0 +1,9 @@
+# 어느 컴퓨터에서 받아도 줄바꿈이 같다. 소스는 LF, 윈도우의 PowerShell 글은 CRLF여야 한다.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.icns binary
+*.mov binary

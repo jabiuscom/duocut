@@ -1,0 +1,44 @@
+[package]
+name = "duocut"
+description = "화면과 얼굴 녹화를 함께 편집하는 데스크톱 앱"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+duocut-core = { path = "../core" }
+duocut-engine = { path = "../engine" }
+duocut-ai = { path = "../ai" }
+duocut-messenger = { path = "../messenger" }
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2" }
+tauri-plugin-dialog = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "process", "io-util"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+base64 = "0.22"
+futures-util = { version = "0.3", default-features = false }
+dirs = "6"
+unicode-normalization = "0.1"
+reqwest = { version = "0.13.5", features = ["json"] }
+uuid = { version = "1", features = ["v4"] }
+trash = "5"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_System_Power"] }
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+default = ["custom-protocol"]

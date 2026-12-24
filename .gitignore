@@ -1,0 +1,101 @@
+# 빌드할 때 만들어지는 것
+target/
+build/
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+app/gen/schemas/
+node_modules/
+__pycache__/
+
+# 시험할 때 쓰는 편집 파일과 결과. 실제 녹화의 장면과 대본이 들어 있을 수 있다
+out/
+
+# 영상과 소리, 휴대폰 사진. 개인 녹화가 섞여 올라가지 않게 모두 뺀다
+*.mp4
+*.m4v
+*.mov
+*.mkv
+*.webm
+*.avi
+*.wmv
+*.mts
+*.m2ts
+*.mpg
+*.mpeg
+*.3gp
+*.dv
+*.mp3
+*.m4a
+*.aac
+*.wav
+*.aif
+*.aiff
+*.caf
+*.flac
+*.ogg
+*.opus
+*.wma
+*.pcm
+*.srt
+*.vtt
+*.heic
+*.heif
+# 시험에 쓰는 것은 녹화가 아니라 만들어 낸 그림과 소리다(engine/tests/sync.py, samples.py)
+!engine/tests/sync.mov
+!engine/tests/clock.mp4
+!engine/tests/clock.mkv
+!engine/tests/tracks.mov
+
+# 비밀 값과 서명에 쓰는 파일, 앱의 기록
+.env
+.env.*
+mcp-key
+*.key
+*.pem
+*.p8
+*.p12
+*.pfx
+*.cer
+*.certSigningRequest
+*.provisionprofile
+*.mobileprovision
+*.log
+
+# 편집기와 운영체제가 만드는 것
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+.claude/
+*.swp
+*~
+
+# 만든 앱
+*.dmg
+*.exe
+*.pdb
+*.zip
+
+# 앱이 저장 폴더에 만드는 것. 폴더 위치와 메신저로 짝을 맺은 사람이 들어 있다
+/ai.json
+/engines.json
+/links.json
+/remote.json
+/hidden.json
+/settings.json
+/projects/
+snapshot.jpg
+*.bak
+
+# 다른 도구의 비밀 파일
+.envrc
+.npmrc
+.netrc
+.mcp.json
+credentials*
+id_rsa*
+id_ed25519*
+CLAUDE.local.md

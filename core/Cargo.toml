@@ -1,0 +1,15 @@
+[package]
+name = "duocut-core"
+description = "화면·얼굴 녹화 편집 계산(자르기, 대본, 자막, 되돌리기)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+uuid = { version = "1", features = ["v4"] }
+unicode-normalization = "0.1"

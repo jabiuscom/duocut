@@ -1,0 +1,300 @@
+# 검사(scan.rs)가 받지 않아야 하는 코드. 한 줄에 하나씩이고 ⏎는 줄바꿈이다. export default가 없는 줄에는 시험할 때 붙여 준다.
+
+# 다른 코드나 파일을 불러오기
+import fs from 'fs';
+import  fs  from  'fs';
+import fs⏎from⏎'fs';
+import/**/fs/**/from/**/'fs';
+import fs from /* 'react' */ 'fs';
+import fs from // 'react'⏎ 'fs';
+import 'http://a';
+import'fs';
+import * as fs from "node:fs";
+import React, {useState} from 'react'; import{readFileSync}from'fs';
+import x from '!!./Motion.tsx!./Motion.tsx';
+import x from '!!raw-loader!react';
+import x from 'react/../../package.json';
+import {createPortal} from 'react-dom';
+import x from 'react/jsx-runtime';
+import x from 'remotion/no-react';
+import x from '@remotion/renderer';
+import x from '\x66s';
+import x from 'react\u002f..';
+import x from 'react' with {type: 'json'};
+import fs = require('fs');
+import * as R from 'react'; import X = R.Foo;
+export default () => import('fs');
+export default () => import  (  'fs');
+export default () => import/* x */('fs');
+export default () => import⏎('fs');
+export default () => import(`fs`);
+export default () => import.source('fs');
+const u = new URL('/etc/passwd', import.meta.url);
+const u = import . meta . url;
+const u = import/**/./**/meta.url;
+function f() { import fs from 'fs'; }
+type X = import('fs').Stats;
+const fs = require('fs');
+const fs = require  ('fs');
+const fs = require(`fs`);
+const r = require; r('fs');
+const fs = \u0072equire('fs');
+const fs = r\u{65}quire('fs');
+const fs = require.context('/', true);
+module.exports = 1;
+exports.default = 1;
+const f = __webpack_require__('x');
+const f = __non_webpack_require__('fs');
+export {readFileSync} from 'fs';
+export {readFileSync}/**/from/**/'fs';
+export * from 'fs';
+export * as x from 'fs';
+export {default} from './secret';
+export type {X} from './secret';
+const s = `${require('fs')}`;
+const s = `a${`b${require('fs')}`}`;
+export default () => <b>{require('fs')}</b>;
+export default () => <b title={require('fs')}>a</b>;
+export default () => <b>a {<i>{`${import('fs')}`}</i>} c</b>;
+const r = /[/'"`]/; require('fs');
+const r = /\//; fetch('x');
+const a = 4 / 2; fetch('x'); const b = 1 / 2;
+/* a *//* b */fetch('x');
+const s = 'a\\'; fetch('x'); const t = 'b';
+const s = 'a\⏎ b'; fetch('x');
+
+# 뒤의 코드를 글이나 주석으로 착각하게 하기
+const f = <T,>(x: T) => x; fetch('x'); const g = '</T>';
+let f: <T>(a: T) => void; fetch('x'); // </T>
+let f: <T>/*x*/(a: T) => void; fetch('x'); // </T>
+interface A { <T>(x: T): void } fetch('x'); // </T>
+let f: <T>(any); fetch('x') </T>/.x;
+let f: any | | <T>(any); fetch('x') </T>/.x;
+class A { a?<T>(x) {} b = fetch('x') </T>/.x }
+class A { return<T>(x) {} b = fetch('x') </T>/.x }
+const f = function*<T>(x) {}; fetch('x') </T>/.x;
+const f = <T extends string>(x: T) => x; fetch('x'); // </T>
+const f = <const T,>(x: T) => x; fetch('x');
+let x: any⏎/'/; fetch('x'); /'/
+const a = 1⏎/'/g; fetch('x'); '/'
+{}⏎/'/; fetch('x'); /'/
+if (1) {} /'/.test(fetch('x')); '/'
+let a = 1; ++/'/.x; fetch('x'); '/'
+if (1) /'/.test(fetch('x')); // '
+const a = 1 > /'/; fetch('x'); '/'
+const a = typeof /'/; fetch('x'); '/'
+export default () => <b>'</b>; fetch('x'); // '
+export default () => <b>/*</b>; fetch('x'); // */
+export default () => <b>`</b>; fetch(`x`);
+export default () => <b title='\'/>; fetch('x'); // '
+export default () => <b title="\"/>; fetch('x'); // "
+export default () => <b/>; fetch('x'); // </b>
+export default () => <b /* > */ title='a'>x</b>; fetch('x');
+export default () => <>'</>; fetch('x'); // '
+export default () => <b title='&#39;'/>; fetch('x');
+<!-- '⏎fetch('x'); // '
+/*⏎*/--> '⏎fetch('x'); // '
+/** @jsx fetch */⏎export default () => <div/>;
+// @jsx fetch⏎export default () => <div/>;
+/* @jsxImportSource ./evil */⏎export default () => <div/>;
+const s = String.raw`u\rl(https://a)`;
+const s = String.raw<any>`u\rl(https://a)`;
+const s = function(t) { return t.raw[0] }`u\rl(https://a)`;
+const of = String.raw, s = of`u\rl(https://a)`;
+@fetch class A {}
+
+# 글을 코드로 돌리기
+eval('1');
+(0, eval)/**/('1');
+\u0065val('1');
+new Function('return 1')();
+(() => 0).constructor('return 1')();
+(() => 0)?.constructor('return 1')();
+(() => 0)['constructor']('return 1')();
+(() => 0)['\x63onstructor']('return 1')();
+(() => 0)['con' + 'structor']('return 1')();
+(() => 0)[`con${'structor'}`]('return 1')();
+(() => 0)[`constructor`]('return 1')();
+const k = 'constructor'; (() => 0)[k]('return 1')();
+const {constructor: F} = () => 0; F('return 1')();
+const {constructor} = () => 0;
+const {['constructor']: F} = () => 0; F('1')();
+const {['con' + 'structor']: F} = () => 0; F('1')();
+(() => 0)[['con', 'structor'].join('')]('1')();
+(() => 0)['con'.concat('structor')]('1')();
+const p = (() => 0).__proto__;
+const p = Object.getPrototypeOf(() => 0);
+Reflect.get(1, 'x');
+setTimeout('fetch(1)', 0);
+new Worker('data:text/javascript,1');
+new SharedWorker('a.js');
+WebAssembly.compile(new Uint8Array(1));
+
+# 브라우저와 문서 다루기
+const e = process.env;
+const e = proc\u0065ss.env;
+globalThis['fe' + 'tch']('x');
+window.fetch('x');
+window['fetch']('x');
+window['fe' + 'tch']('x');
+(window as any)[k]('x');
+window . fetch('x');
+window!.x;
+typeof window['fe' + 'tch']('x');
+self.fetch('x');
+top['fe' + 'tch']('x');
+top['fetch']('x');
+parent['fetch']('x');
+top?.['fetch']('x');
+top!['fetch']('x');
+top.location = 'https://a';
+top.location.href = 'https://a';
+location.href = 'https://a';
+location = 'https://a';
+location.assign('https://a');
+location['href'] = 'https://a';
+const f = () => { location = 'https://a' };
+open('https://a');
+document.write('<script>');
+document . writeln('x');
+document.body.append('x');
+document.defaultView.fetch('x');
+const e = document.createElement('script');
+const e = document.createElement('SCRIPT');
+const e = document.createElement(`iframe`);
+const e = document.createElement("link");
+const e = document.createElement('i\x66rame');
+const e = document.createElement('scr' + 'ipt');
+const t = 'script'; const e = document.createElement(t);
+const e = document['createElement']('script');
+import React from 'react'; const e = React['createElement']('link', {rel: 'stylesheet', href: 'https://a'});
+const c = React.createElement; c('iframe', {});
+import {createElement as c} from 'react'; c('iframe', {});
+import React from 'react'; export default () => React.createElement('iframe', null);
+import React from 'react'; export default () => React.createElement('img', null);
+export default () => <b ref={(e) => e.ownerDocument.defaultView.fetch('x')}/>;
+export default () => <b ref={(e) => { e.innerHTML = '<img>'; }}/>;
+export default () => <b ref={(e) => { e['innerHTML'] = '<img>'; }}/>;
+export default () => <b dangerouslySetInnerHTML={{__html: '<img>'}}/>;
+export default () => <b {...{dangerouslySetInnerHTML: {__html: '<img>'}}}/>;
+export default () => <b {...{'dangerouslySetInnerHTML': {}}}/>;
+
+# 페이지를 옮기거나 새 창 열기
+import {createElement as h} from 'react'; h('script', {src: 'http://a'});
+import {createElement} from 'react'; createElement('script', {src: 'http://a'});
+import {createElement} from 'react'; const h = createElement;
+top['open']('http://a');
+top.open('http://a');
+top.open?.('http://a');
+parent['navigation']['navigate']('http://a');
+top['location']['href'] = 'http://a';
+top['location'].href = 'http://a';
+top['location'] = 'http://a';
+top.location = 'http://a';
+top!.location!.href = 'http://a';
+location = 'http://a';
+top[`location`][`assign`]('http://a');
+
+# 인터넷에 연결하기
+fetch('https://a');
+fetch/**/('https://a');
+const f = fetch; f('https://a');
+f\u0065tch('https://a');
+f\u{000065}tch('https://a');
+new XMLHttpRequest();
+new WebSocket('wss://a');
+new EventSource('https://a');
+navigator.sendBeacon('https://a', 'x');
+new RTCPeerConnection();
+new webkitRTCPeerConnection();
+new WebTransport('https://a');
+new Image().src = 'https://a';
+export default () => <b ref={(e) => { e.src = 'https://a'; }}/>;
+new FontFace('a', 'url(https://a)');
+
+# Remotion에서 파일을 읽거나 안쪽을 건드리는 것
+import {Img} from 'remotion'; export default () => <Img src='https://a'/>;
+import {Img as Picture} from 'remotion'; export default () => <Picture/>;
+import type, {Img as Picture} from 'remotion'; export default () => <Picture/>;
+import * as R from 'remotion'; import * as Q from 'remotion'; const k = 'I' + 'mg'; export default () => R[k];
+import {default as R} from 'remotion'; export default () => <R.Loop/>;
+import {staticFile} from 'remotion';
+import {Video} from 'remotion';
+import {AbsoluteFill, OffthreadVideo} from 'remotion';
+import {Audio} from 'remotion';
+import {IFrame} from 'remotion';
+import {AnimatedImage} from 'remotion';
+import {CanvasImage} from 'remotion';
+import {Html5Video} from 'remotion';
+import {Artifact} from 'remotion';
+import {Internals} from 'remotion';
+import {prefetch} from 'remotion';
+import {Composition} from 'remotion';
+import {registerRoot} from 'remotion';
+import * as R from 'remotion'; export default () => <R.Img/>;
+import * as R from 'remotion'; export default () => R['Img'];
+import * as R from 'remotion'; const k = 'I' + 'mg'; export default () => R[k];
+import * as R from 'remotion'; const Q = R; export default () => null;
+import * as R from 'remotion'; const {Img} = R; export default () => null;
+import * as R from 'remotion'; export default () => R.Internals;
+import * as R from 'remotion'; export default () => <R.Composition/>;
+import R from 'remotion'; export default () => R.Img;
+import {'Img' as X} from 'remotion';
+
+# 파일이나 주소를 불러오는 태그와 속성
+export default () => <img alt='a'/>;
+export default () => <iframe/>;
+export default () => <iFrame/>;
+export default () => <script>{'1'}</script>;
+export default () => <link rel='stylesheet' href='#a'/>;
+export default () => <video/>;
+export default () => <object data='https://a'/>;
+export default () => <svg><image href='https://a'/></svg>;
+export default () => <svg><filter><feImage href='https://a'/></filter></svg>;
+export default () => <meta httpEquiv='refresh' content='0;url=https://a'/>;
+export default () => <svg><use href='https://a#b'/></svg>;
+export default () => <svg><use xlinkHref='https://a#b'/></svg>;
+export default () => <svg><use xlink:href='https://a#b'/></svg>;
+const u = 'https://a#b'; export default () => <svg><use href={u}/></svg>;
+export default () => <a href='https://a'>x</a>;
+export default () => <b src='https://a'/>;
+export default () => <b src /* x */ = 'https://a'/>;
+export default () => <b {...{src: 'https://a'}}/>;
+export default () => <b {...{'src': 'https://a'}}/>;
+export default () => <b srcSet='https://a 1x'/>;
+export default () => <b srcDoc='<img>'/>;
+export default () => <table background='https://a'/>;
+const T = 'iframe'; export default () => <T src='https://a'/>;
+
+# CSS로 불러오기
+export default () => <b style={{background: 'url(https://a)'}}/>;
+export default () => <b style={{background: 'url("https://a")'}}/>;
+export default () => <b style={{background: 'url(  https://a)'}}/>;
+export default () => <b style={{background: 'URL(https://a)'}}/>;
+export default () => <b style={{background: `url(⏎'https://a')`}}/>;
+export default () => <b style={{background: 'url(/etc/passwd)'}}/>;
+export default () => <b style={{background: 'url(a.png)'}}/>;
+export default ({a}) => <b style={{background: `url(${a})`}}/>;
+export default ({a}) => <b style={{background: `url('${a}')`}}/>;
+export default ({a}) => <b style={{background: 'url(' + a + ')'}}/>;
+export default () => <b style={{background: '\x75rl(https://a)'}}/>;
+export default () => <b style={{background: '\\75 rl(https://a)'}}/>;
+export default () => <b style={{background: '\\000075rl(https://a)'}}/>;
+export default () => <b style={{background: 'u\\rl(https://a)'}}/>;
+export default () => <b style={{background: 'url(#a), url(https://a)'}}/>;
+export default () => <b style={{background: 'image-set("https://a" 1x)'}}/>;
+export default () => <b style={{background: '-webkit-image-set("https://a" 1x)'}}/>;
+export default () => <style>{`@import 'https://a';`}</style>;
+export default () => <style>@import 'https://a';</style>;
+export default () => <style>{`@\\69mport 'https://a';`}</style>;
+export default () => <style>&#64;import 'https://a';</style>;
+export default () => <style>&#x40;import 'https://a';</style>;
+export default () => <style>b [ color: red ] url(https://a)</style>;
+export default () => <svg><rect fill='url(https://a#b)'/></svg>;
+export default () => <svg><rect filter='&#117;rl(https://a#b)'/></svg>;
+export default () => <style>{`@font-face { font-family: x; src: url('https://a') }`}</style>;
+
+# 끝나지 않은 글과 주석
+const a = 'x
+const a = `x
+/* x

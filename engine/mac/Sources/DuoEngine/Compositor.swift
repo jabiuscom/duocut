@@ -1,0 +1,728 @@
+import AVFoundation
+import CoreImage
+import CoreImage.CIFilterBuiltins
+import Vision
+import CoreText
+
+/// 조각 하나를 어떻게 그릴지 담는다.
+final class DuoInstruction: NSObject, AVVideoCompositionInstructionProtocol {
+    let timeRange: CMTimeRange
+    let enablePostProcessing = false
+    let containsTweening = true
+    let requiredSourceTrackIDs: [NSValue]?
+    let passthroughTrackID = kCMPersistentTrackID_Invalid
+    let seg: Segment
+    let previous: Layout?        // 바로 앞 조각의 구성. 이어져 있을 때만 넣어 부드럽게 바꾼다
+    let screenID: CMPersistentTrackID
+    let faceID: CMPersistentTrackID?
+    let settings: Settings
+    let layers: [Proposal]       // 이 조각과 겹치는 자막·제목·효과·이미지
+    let highQuality: Bool
+    let turn: CGImagePropertyOrientation          // 휴대폰 영상처럼 돌려서 봐야 하는 방향
+    let blank: String?                            // 빈 화면이면 그 색
+    let overlays: [String: CMPersistentTrackID]   // 영상으로 된 레이어: 레이어 id → 트랙
+    let sure: [CMPersistentTrackID: [CMTimeRange]]  // 트랙마다 장면이 꼭 있어야 하는 구간들. 여기서 장면이 오지 않으면 해독기에 탈이 난 것이다
+
+    init(range: CMTimeRange, seg: Segment, previous: Layout?, screenID: CMPersistentTrackID, faceID: CMPersistentTrackID?,
+         settings: Settings, layers: [Proposal], highQuality: Bool, overlays: [String: CMPersistentTrackID] = [:], turn: CGImagePropertyOrientation = .up, blank: String? = nil,
+         sure: [CMPersistentTrackID: [CMTimeRange]] = [:]) {
+        timeRange = range
+        self.sure = sure
+        self.blank = blank
+        self.seg = seg
+        self.previous = previous
+        self.screenID = screenID
+        self.faceID = faceID
+        self.settings = settings
+        self.layers = layers
+        self.highQuality = highQuality
+        var ids = [NSNumber(value: screenID) as NSValue]
+        if let f = faceID { ids.append(NSNumber(value: f)) }
+        self.overlays = overlays
+        self.turn = turn
+        for id in Set(overlays.values).sorted() { ids.append(NSNumber(value: id)) }
+        requiredSourceTrackIDs = ids
+    }
+}
+
+/// 얼굴을 어디에 얼마나 크게 놓을지. 구성이 바뀔 때 이 값들을 섞어 움직임을 만든다.
+private struct FaceState {
+    var x: CGFloat, y: CGFloat, h: CGFloat, alpha: CGFloat, bg: CGFloat
+    func mixed(_ o: FaceState, _ p: CGFloat) -> FaceState {
+        func m(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * p }
+        return FaceState(x: m(x, o.x), y: m(y, o.y), h: m(h, o.h), alpha: m(alpha, o.alpha), bg: m(bg, o.bg))
+    }
+}
+
+private func ease(_ x: Double) -> CGFloat {
+    let t = CGFloat(min(1, max(0, x)))
+    return t * t * (3 - 2 * t)
+}
+
+/// 화면과 얼굴, 그 위의 레이어를 한 프레임으로 합친다. 미리보기와 내보내기가 같이 쓴다.
+final class DuoCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
+    /// 한 장면을 그릴 때마다 다 쓴 것을 바로 비운다. 그러지 않으면 일이 쉬지 않고 이어지는 내보내기에서
+    /// 원본 장면(4K는 한 장에 몇십 MB)이 끝날 때까지 남아, 배경 지우기로 2분을 내보낼 때 수십 GB까지 쌓인다.
+    private let queue = DispatchQueue(label: "duocut.render", autoreleaseFrequency: .workItem)
+    private let ci = CIContext(options: [.cacheIntermediates: false])
+    /// 영상 프레임을 읽는다. 보통 영상(BT.709·sRGB)은 값을 그대로 쓴다.
+    /// 맥이 알아서 바꾸게 두면 읽을 때(감마 1.96)와 쓸 때의 기준이 달라서, 만든 영상이 원본보다 밝게 뜬다.
+    /// 색 범위가 넓은 영상(HDR, P3)만 맥이 바꿔 주게 둔다.
+    private func src(_ pb: CVPixelBuffer) -> CIImage {
+        let tag = { (k: CFString) in CVBufferCopyAttachment(pb, k, nil) as? String }
+        let wide = [kCVImageBufferColorPrimaries_ITU_R_2020, kCVImageBufferColorPrimaries_P3_D65, kCVImageBufferColorPrimaries_DCI_P3].contains { tag(kCVImageBufferColorPrimariesKey) == $0 as String }
+            || [kCVImageBufferTransferFunction_ITU_R_2100_HLG, kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ].contains { tag(kCVImageBufferTransferFunctionKey) == $0 as String }
+        return wide ? CIImage(cvPixelBuffer: pb) : CIImage(cvPixelBuffer: pb, options: [.colorSpace: colorSpace])
+    }
+    private let person = VNGeneratePersonSegmentationRequest()
+    /// 읽을 때와 쓸 때 같은 기준을 쓴다. 그래야 영상의 색이 그대로 남고, 위에 얹는 글자·그림의 색도 바뀌지 않는다.
+    private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+    private var textCache: [String: CIImage] = [:]
+    private var lastMask: CVPixelBuffer?
+    private var lastMaskTime = -1.0
+    /// 최근 프레임들을 그리는 데 걸린 시간(ms). 느린지 확인할 때 본다.
+    nonisolated(unsafe) private static var recentValues: [Double] = []
+    private static let recentLock = NSLock()
+    static var recent: [Double] { recentLock.withLock { recentValues } }
+    private static func record(_ ms: Double) {
+        recentLock.withLock {
+            recentValues.append(ms)
+            if recentValues.count > 120 { recentValues.removeFirst(recentValues.count - 120) }
+        }
+    }
+    private var imageCache: [String: CIImage] = [:]
+    /// 있어야 하는데 해독기에서 오지 않은 장면의 수. 이 값이 0이 아니면 저장한 장면이나 내보낸 영상을 믿을 수 없다.
+    var missed: Int { queue.sync { lost } }
+    private var lost = 0
+    private var held: [CMPersistentTrackID: (frame: CVPixelBuffer, time: CMTime)] = [:]
+    /// 이 트랙의 지금 장면. 와야 할 장면이 오지 않으면 적어 두고 바로 앞 장면을 다시 쓴다. 비워 두면 검은 장면이 번쩍인다.
+    private func take(_ id: CMPersistentTrackID, _ r: AVAsynchronousVideoCompositionRequest, _ ins: DuoInstruction) -> CVPixelBuffer? {
+        let now = r.compositionTime
+        if let pb = r.sourceFrame(byTrackID: id) { held[id] = (pb, now); return pb }
+        guard ins.sure[id]?.contains(where: { $0.containsTime(now) }) == true else { return nil }
+        lost += 1
+        guard let h = held[id], ins.timeRange.containsTime(h.time), abs((now - h.time).seconds) < 1 else { return nil }
+        return h.frame
+    }
+    /// 마지막으로 그린 장면에서 글자·그림·얼굴이 놓인 자리. 미리보기에서 끌어 옮길 때 쓴다. (가운데 x,y와 w,h, 화면에 대한 비율, y는 위에서부터)
+    nonisolated(unsafe) private static var lastBoxes: (time: Double, boxes: [(String, String, CGRect)]) = (-1, [])
+    static var boxes: (time: Double, boxes: [(String, String, CGRect)]) { recentLock.withLock { lastBoxes } }
+
+    var sourcePixelBufferAttributes: [String: any Sendable]? {
+        [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+         kCVPixelBufferMetalCompatibilityKey as String: true]
+    }
+    var requiredPixelBufferAttributesForRenderContext: [String: any Sendable] {
+        [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+         kCVPixelBufferMetalCompatibilityKey as String: true]
+    }
+
+    func renderContextChanged(_ newRenderContext: AVVideoCompositionRenderContext) {}
+    func cancelAllPendingVideoCompositionRequests() {}
+
+    func startRequest(_ request: AVAsynchronousVideoCompositionRequest) {
+        queue.async {
+            let t0 = CFAbsoluteTimeGetCurrent()
+            defer {
+                Self.record((CFAbsoluteTimeGetCurrent() - t0) * 1000)
+            }
+            if let pb = self.render(request) {
+                request.finish(withComposedVideoFrame: pb)
+            } else {
+                request.finish(with: DuoError("프레임을 만들지 못했습니다"))
+            }
+        }
+    }
+
+    private func render(_ r: AVAsynchronousVideoCompositionRequest) -> CVPixelBuffer? {
+        guard let ins = r.videoCompositionInstruction as? DuoInstruction,
+              let out = r.renderContext.newPixelBuffer() else { return nil }
+        let W = r.renderContext.size.width, H = r.renderContext.size.height
+        let frame = CGRect(x: 0, y: 0, width: W, height: H)
+        let st = ins.settings
+        let local = (r.compositionTime - ins.timeRange.start).seconds   // 이 조각 안에서 흐른 시간
+        let t = ins.seg.start + local                                    // 원본 기준 시간
+        let live = ins.layers.filter { t >= $0.start && t < $0.end }
+        var boxes: [(String, String, CGRect)] = []
+        func mark(_ id: String, _ kind: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) {
+            boxes.append((id, kind, CGRect(x: (x + w / 2) / W, y: 1 - (y + h / 2) / H, width: w / W, height: h / H)))
+        }
+        /// 레이어가 나타나고 사라질 때 0→1→0으로 움직이는 값.
+        func ramp(_ l: Proposal, _ d: Double) -> CGFloat { ease(min((t - l.start) / d, (l.end - t) / d)) }
+
+        /// 말하는 흐름을 따르는 스타일에서, 지금까지 말한 단어 수.
+        func spoken(_ l: Proposal, _ look: CaptionStyle) -> Int {
+            guard look.timed, l.end > l.start else { return -1 }
+            return CaptionText.spoken(CaptionText.parse(l.text ?? ""), (t - l.start) / (l.end - l.start))
+        }
+
+        // 1. 화면 (확대 효과는 화면에만 건다)
+        // 빈 화면은 색을 바로 칠한다. 작은 영상을 늘리면 색이 달라지고 세로 화면에서 테두리가 생긴다.
+        var screen = ins.blank.flatMap { Blank.color($0, colorSpace) }.map { CIImage(color: $0).cropped(to: frame) } ?? take(ins.screenID, r, ins).map { frameIn(src($0).oriented(ins.turn), W, H) } ?? CIImage(color: .black).cropped(to: frame)
+        for l in live where l.kind == .effect && l.effect == .zoom {
+            screen = scaled(screen, 1 + (CGFloat(l.scale ?? 1.3) - 1) * ramp(l, 0.4), frame)
+        }
+        var result = screen
+
+        // 2. 얼굴
+        if let fid = ins.faceID, let fpb = take(fid, r, ins) {
+            let raw = src(fpb)
+            let aspect = raw.extent.width / raw.extent.height
+            func state(_ l: Layout) -> FaceState {
+                // 자리는 화면 비율로 정해 두고(끌어 옮긴 값 포함) 여기서 픽셀로 바꾼다. 그림 좌표는 아래가 0이다.
+                let b = st.pipBox(faceAspect: Double(aspect), frameAspect: Double(W / H))
+                let h = H * CGFloat(b.h), w = h * aspect
+                let pip = FaceState(x: W * CGFloat(b.x) - w / 2, y: H * CGFloat(1 - b.y) - h / 2, h: h, alpha: 1, bg: 0)
+                switch l {
+                case .pip: return pip
+                case .screenOnly: return FaceState(x: pip.x, y: pip.y, h: pip.h, alpha: 0, bg: 0)
+                case .faceFull: return FaceState(x: (W - H * aspect) / 2, y: 0, h: H, alpha: 1, bg: st.removeBackground ? 1 : 0)
+                }
+            }
+            var s = state(ins.seg.layout)
+            if let prev = ins.previous, st.layoutTransition > 0.01, local < st.layoutTransition {
+                s = state(prev).mixed(s, ease(local / st.layoutTransition))
+            }
+            if s.bg > 0.01 {
+                // 화면을 흐리고 어둡게 깔고 그 위에 사람만 올린다.
+                // 흐림은 작게 줄여서 하고 다시 키운다. 결과는 거의 같고 훨씬 빠르다.
+                let k: CGFloat = 0.25
+                let blur = CIFilter.gaussianBlur()
+                blur.inputImage = result.transformed(by: CGAffineTransform(scaleX: k, y: k)).clampedToExtent()
+                blur.radius = Float(H / 20 * s.bg * k)
+                let dim = CIFilter.colorControls()
+                dim.inputImage = blur.outputImage?.transformed(by: CGAffineTransform(scaleX: 1 / k, y: 1 / k))
+                dim.saturation = Float(1 - 0.2 * s.bg)
+                // 어둡게 할 때는 빼지 않고 곱한다. 빼면 어두운 곳이 0 밑으로 잘려 얼룩덜룩해진다.
+                let m = CGFloat(1 - 0.35 * s.bg)
+                let dark = (dim.outputImage ?? result).applyingFilter("CIColorMatrix", parameters: [
+                    "inputRVector": CIVector(x: m, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: m, z: 0, w: 0), "inputBVector": CIVector(x: 0, y: 0, z: m, w: 0)])
+                result = dark.cropped(to: frame)
+            }
+            if s.alpha > 0.01 {
+                var face = st.removeBackground ? cutout(fpb, raw, high: ins.highQuality, at: r.compositionTime.seconds) : raw
+                if st.faceFlip { face = face.transformed(by: CGAffineTransform(scaleX: -1, y: 1).translatedBy(x: -raw.extent.width - 2 * raw.extent.minX, y: 0)) }
+                result = faded(place(face, height: s.h, x: s.x, y: s.y), s.alpha).composited(over: result)
+                if ins.seg.layout == .pip { mark("", "face", s.x, s.y, s.h * aspect, s.h) }
+            }
+        }
+
+        // 3. 컷마다 살짝 확대해 튀는 느낌을 줄인다
+        if st.cutStyle == "punch", ins.seg.run % 2 == 1 { result = scaled(result.cropped(to: frame), 1.06, frame) }
+
+        // 4. 색 효과
+        for l in live where l.kind == .effect {
+            let a = ramp(l, 0.25)
+            var fx: CIImage?
+            switch l.effect {
+            case .mono:
+                // 빛의 양의 밝기(ITU-R BT.709)만 남긴다. Core Image는 빛의 양으로 계산하므로 비율을 그대로 쓰면 된다. 윈도우 엔진(soft/image.rs)과 같은 식이다.
+                let luma = CIVector(x: 0.2126, y: 0.7152, z: 0.0722, w: 0)
+                fx = result.applyingFilter("CIColorMatrix", parameters: ["inputRVector": luma, "inputGVector": luma, "inputBVector": luma])
+            case .vivid:
+                let f = CIFilter.colorControls()
+                f.inputImage = result; f.saturation = 1.35; f.contrast = 1.08
+                fx = f.outputImage
+            case .warm:
+                let f = CIFilter.temperatureAndTint()
+                f.inputImage = result; f.neutral = CIVector(x: 6500, y: 0); f.targetNeutral = CIVector(x: 4600, y: 0)
+                fx = f.outputImage
+            case .blur:
+                let f = CIFilter.gaussianBlur()
+                f.inputImage = result.clampedToExtent(); f.radius = Float(H / 50)
+                fx = f.outputImage?.cropped(to: frame)
+            case .zoom, .none: break
+            }
+            if let fx { result = faded(fx.cropped(to: frame), a).composited(over: result) }
+        }
+
+        // 5. 이미지
+        for l in live where l.kind == .image {
+            let img: CIImage
+            if let tid = ins.overlays[l.id] {
+                guard let pb = take(tid, r, ins) else { continue }   // 영상 레이어: 지금 프레임
+                img = src(pb)
+            } else {
+                guard let path = l.path, !MediaFile.isVideo(path), let still = image(path) else { continue }
+                img = still
+            }
+            let h = H * CGFloat(l.scale ?? 0.15), w = h * img.extent.width / img.extent.height
+            let o = spot(l, .topRight, w, h, W, H)
+            result = faded(place(img, height: h, x: o.x, y: o.y), ramp(l, 0.2)).composited(over: result)
+            mark(l.id, "image", o.x, o.y, w, h)
+        }
+
+        // 6. 글자 (제목, 자막 순)
+        for l in live where l.kind == .text {
+            let look = CaptionStyle(rawValue: l.style ?? "") ?? .plain
+            guard let text = l.text, let img = textImage(text, size: H * 0.075 * CGFloat(l.scale ?? 1), maxWidth: W * 0.84, style: look, accent: st.captionAccent, spoken: spoken(l, look)) else { continue }
+            let o = spot(l, .center, img.extent.width, img.extent.height, W, H)
+            result = faded(img.transformed(by: CGAffineTransform(translationX: o.x, y: o.y)), ramp(l, 0.25)).composited(over: result)
+            mark(l.id, "text", o.x, o.y, img.extent.width, img.extent.height)
+        }
+        // 같은 때 나오는 자막이 여럿이면 겹치지 않게 차례로 쌓는다(끌어 놓은 자막은 제자리).
+        var stackTop: CGFloat = 0, stackBottom: CGFloat = 0
+        for l in live where l.kind == .caption {
+            let look = CaptionStyle(rawValue: l.style ?? "") ?? st.captionLook
+            guard let text = l.text, !text.isEmpty,
+                  let img = textImage(text, size: min(H, W * 1.1) * 0.042 * CGFloat(st.captionSize * (l.scale ?? 1)), maxWidth: W * 0.72, style: look, accent: st.captionAccent, spoken: spoken(l, look)) else { continue }
+            var o = spot(l, st.captionPlace, img.extent.width, img.extent.height, W, H)
+            if l.y == nil {
+                let gap = img.extent.height + H * 0.008
+                switch l.place ?? st.captionPlace {
+                case .top, .topLeft, .topRight: o.y -= stackTop; stackTop += gap
+                case .bottom, .bottomLeft, .bottomRight: o.y += stackBottom; stackBottom += gap
+                case .center: break
+                }
+            }
+            result = img.transformed(by: CGAffineTransform(translationX: o.x, y: o.y)).composited(over: result)
+            mark(l.id, "caption", o.x, o.y, img.extent.width, img.extent.height)
+        }
+        if !ins.highQuality { Self.recentLock.withLock { Self.lastBoxes = (t, boxes) } }
+
+        // 7. 컷 앞뒤로 잠깐 어두워지는 전환
+        if st.cutStyle == "fade" {
+            var a: CGFloat = 1
+            if ins.seg.afterCut { a = min(a, ease(local / 0.15)) }
+            if ins.seg.beforeCut { a = min(a, ease((ins.seg.length - local) / 0.15)) }
+            if a < 0.999 { result = faded(result.cropped(to: frame), a).composited(over: CIImage(color: .black).cropped(to: frame)) }
+        }
+
+        ci.render(result.cropped(to: frame), to: out, bounds: frame, colorSpace: colorSpace)
+        return out
+    }
+
+    /// 맥 내장 인물 분리로 배경을 투명하게 만든다.
+    private func cutout(_ pb: CVPixelBuffer, _ image: CIImage, high: Bool, at time: Double) -> CIImage {
+        // 미리보기에서는 사람 찾기를 두 프레임에 한 번만 한다(가장 느린 부분). 내보낼 때는 매 프레임 한다.
+        let reuse = !high && lastMask != nil && time > lastMaskTime && time - lastMaskTime < 0.07
+        if !reuse {
+            person.qualityLevel = .accurate   // 미리보기도 정밀하게 (대신 아래처럼 몇 프레임씩 다시 쓴다)
+            person.outputPixelFormat = kCVPixelFormatType_OneComponent8
+            try? VNImageRequestHandler(cvPixelBuffer: pb, options: [:]).perform([person])
+            lastMask = person.results?.first?.pixelBuffer
+            lastMaskTime = time
+        }
+        guard let m = lastMask else { return image }
+        var mask = CIImage(cvPixelBuffer: m)
+        mask = mask.transformed(by: CGAffineTransform(scaleX: image.extent.width / mask.extent.width,
+                                                      y: image.extent.height / mask.extent.height))
+        // 1) 살짝 흐려 계단 모양을 없애고 2) 대비를 올려 안쪽은 완전히 불투명하게, 가장자리만 부드럽게 남긴다.
+        //    기준을 가운데보다 조금 높게 잡아 윤곽을 한두 픽셀 안으로 당긴다(뒤 배경이 테두리처럼 묻어나는 것을 줄인다).
+        let unit = image.extent.height / 1080
+        mask = mask.clampedToExtent().applyingGaussianBlur(sigma: 1.6 * unit).cropped(to: image.extent)
+        mask = mask.applyingFilter("CIColorMatrix", parameters: [
+            "inputRVector": CIVector(x: 2.4, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: 2.4, z: 0, w: 0),
+            "inputBVector": CIVector(x: 0, y: 0, z: 2.4, w: 0), "inputBiasVector": CIVector(x: -0.8, y: -0.8, z: -0.8, w: 0),
+        ]).applyingFilter("CIColorClamp")
+        let f = CIFilter.blendWithMask()
+        f.inputImage = image
+        f.backgroundImage = CIImage.empty()
+        f.maskImage = mask
+        let person = (f.outputImage ?? image).cropped(to: image.extent)
+        // 사람 뒤에 옅은 그림자를 깔아 화면 위에 떠 보이지 않게 한다.
+        let soft = mask.clampedToExtent().applyingGaussianBlur(sigma: 14 * unit).cropped(to: image.extent)
+        let sh = CIFilter.blendWithMask()
+        sh.inputImage = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0.32)).cropped(to: image.extent)
+        sh.backgroundImage = CIImage.empty()
+        sh.maskImage = soft
+        let shadow = (sh.outputImage ?? CIImage.empty()).transformed(by: CGAffineTransform(translationX: 0, y: -5 * unit))
+        return person.composited(over: shadow).cropped(to: image.extent)
+    }
+
+    /// 비율이 비슷하면 꽉 채우고, 많이 다르면(세로 영상 등) 전체가 보이게 넣고 빈 곳은 흐린 화면으로 채운다.
+    private func frameIn(_ img: CIImage, _ W: CGFloat, _ H: CGFloat) -> CIImage {
+        let ratio = (img.extent.width / img.extent.height) / (W / H)
+        if ratio > 0.88, ratio < 1.14 { return fill(img, W, H) }
+        let k: CGFloat = 0.1
+        let back = fill(img.transformed(by: CGAffineTransform(scaleX: k, y: k)), W * k, H * k).clampedToExtent().applyingGaussianBlur(sigma: H / 40 * k)
+            .transformed(by: CGAffineTransform(scaleX: 1 / k, y: 1 / k)).cropped(to: CGRect(x: 0, y: 0, width: W, height: H))
+            .applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: 0.6, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: 0.6, z: 0, w: 0), "inputBVector": CIVector(x: 0, y: 0, z: 0.6, w: 0)])
+        let s = min(W / img.extent.width, H / img.extent.height)
+        let h = img.extent.height * s, w = img.extent.width * s
+        return place(img, height: h, x: (W - w) / 2, y: (H - h) / 2).composited(over: back).cropped(to: CGRect(x: 0, y: 0, width: W, height: H))
+    }
+
+    private func fill(_ img: CIImage, _ W: CGFloat, _ H: CGFloat) -> CIImage {
+        let s = max(W / img.extent.width, H / img.extent.height)
+        let t = img.transformed(by: CGAffineTransform(scaleX: s, y: s))
+        return t.transformed(by: CGAffineTransform(translationX: (W - t.extent.width) / 2 - t.extent.minX,
+                                                   y: (H - t.extent.height) / 2 - t.extent.minY))
+            .cropped(to: CGRect(x: 0, y: 0, width: W, height: H))
+    }
+
+    private func place(_ img: CIImage, height: CGFloat, x: CGFloat, y: CGFloat) -> CIImage {
+        let s = height / img.extent.height
+        let t = img.transformed(by: CGAffineTransform(scaleX: s, y: s))
+        return t.transformed(by: CGAffineTransform(translationX: x - t.extent.minX, y: y - t.extent.minY))
+    }
+
+    /// 가운데를 기준으로 키운다.
+    private func scaled(_ img: CIImage, _ k: CGFloat, _ frame: CGRect) -> CIImage {
+        guard abs(k - 1) > 0.0005 else { return img }
+        let t = CGAffineTransform(translationX: frame.midX, y: frame.midY).scaledBy(x: k, y: k).translatedBy(x: -frame.midX, y: -frame.midY)
+        return img.transformed(by: t).cropped(to: frame)
+    }
+
+    private func faded(_ img: CIImage, _ a: CGFloat) -> CIImage {
+        a >= 0.999 ? img : img.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: max(0, a))])
+    }
+
+    /// 자리 이름을 왼쪽 아래 기준 좌표로 바꾼다.
+    /// 직접 끌어 놓은 위치가 있으면 그곳(가운데 기준), 없으면 정해 둔 자리. 가로나 세로 하나만 정했으면 나머지는 정해 둔 자리대로 둔다.
+    private func spot(_ l: Proposal, _ fallback: Place, _ w: CGFloat, _ h: CGFloat, _ W: CGFloat, _ H: CGFloat) -> CGPoint {
+        var o = origin(l.place ?? fallback, w, h, W, H)
+        if let x = l.x { o.x = max(0, min(W - w, W * x - w / 2)).rounded() }
+        if let y = l.y { o.y = max(0, min(H - h, H * (1 - y) - h / 2)).rounded() }
+        return o
+    }
+
+    private func origin(_ p: Place, _ w: CGFloat, _ h: CGFloat, _ W: CGFloat, _ H: CGFloat) -> CGPoint {
+        let mx = W * 0.035, my = H * 0.06
+        let x: CGFloat, y: CGFloat
+        switch p {
+        case .topLeft, .bottomLeft: x = mx
+        case .topRight, .bottomRight: x = W - w - mx
+        default: x = (W - w) / 2
+        }
+        switch p {
+        case .top, .topLeft, .topRight: y = H - h - my
+        case .bottom, .bottomLeft, .bottomRight: y = my
+        case .center: y = (H - h) / 2
+        }
+        return CGPoint(x: x.rounded(), y: y.rounded())
+    }
+
+    private func image(_ path: String) -> CIImage? {
+        if let c = imageCache[path] { return c }
+        guard let img = CIImage(contentsOf: URL(fileURLWithPath: path), options: [.applyOrientationProperty: true]) else { return nil }
+        imageCache[path] = img
+        return img
+    }
+
+    /// 글자를 그림으로 만든다. 같은 글자는 한 번만 그린다.
+    private func textImage(_ raw: String, size baseSize: CGFloat, maxWidth: CGFloat, style: CaptionStyle, accent: String, spoken: Int) -> CIImage? {
+        let key = "\(raw)|\(Int(baseSize))|\(Int(maxWidth))|\(style.rawValue)|\(accent)|\(spoken)"
+        if let c = textCache[key] { return c }
+        if textCache.count > 400 { textCache.removeAll() }
+        var words = CaptionText.parse(raw)
+        guard !words.isEmpty else { return nil }
+        var size = baseSize
+        var current = spoken - 1                      // 지금 말하는 단어
+        if style == .pop {
+            // 지금 말하는 단어 하나만 크게 보여 준다.
+            let w = words[min(words.count - 1, max(0, current))]
+            words = [CaptionText.Word(text: w.text, emph: w.emph, sep: "")]
+            current = -1
+            size *= 1.7
+        }
+        func cg(_ r: Double, _ g: Double, _ b: Double, _ a: Double = 1) -> CGColor { CGColor(red: r, green: g, blue: b, alpha: a) }
+        let a = CaptionText.rgb(accent), hi = cg(a.r, a.g, a.b), white = cg(1, 1, 1)
+        func color(_ i: Int, _ w: CaptionText.Word) -> CGColor {
+            switch style {
+            case .karaoke: return i < spoken || w.emph ? hi : white
+            case .word: return i == current || w.emph ? hi : white
+            case .color: return w.emph ? white : hi
+            case .bar: return w.emph ? cg(0.86, 0.12, 0.2) : cg(0.08, 0.08, 0.1)
+            default: return w.emph ? hi : white
+            }
+        }
+        let font = CTFontCreateUIFontForLanguage(.emphasizedSystem, size, "ko" as CFString) ?? CTFontCreateWithName("AppleSDGothicNeo-Bold" as CFString, size, nil)
+        var align = CTTextAlignment.center
+        let para = withUnsafePointer(to: &align) { p in
+            CTParagraphStyleCreate([CTParagraphStyleSetting(spec: .alignment, valueSize: MemoryLayout<CTTextAlignment>.size, value: p)], 1)
+        }
+        let fontKey = NSAttributedString.Key(kCTFontAttributeName as String), colorKey = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
+        let paraKey = NSAttributedString.Key(kCTParagraphStyleAttributeName as String)
+        let fill = NSMutableAttributedString(), edge = NSMutableAttributedString()
+        /// 한글은 글자마다 줄이 바뀔 수 있어 "충분해/요"처럼 끊긴다. 짧은 단어는 보이지 않는 이음표로 묶는다.
+        func whole(_ s: String) -> String {
+            s.split(separator: " ", omittingEmptySubsequences: false).map { $0.count > 1 && $0.count <= 10 ? $0.map(String.init).joined(separator: "\u{2060}") : String($0) }.joined(separator: " ")
+        }
+        for (i, w) in words.enumerated() {
+            fill.append(NSAttributedString(string: whole(w.text) + w.sep, attributes: [fontKey: font, colorKey: color(i, w), paraKey: para]))
+            // 외곽선용: 같은 글자를 굵은 검은 선으로만 그린다 (글자 안쪽을 먹지 않게 따로 그려 밑에 깐다).
+            edge.append(NSAttributedString(string: whole(w.text) + w.sep, attributes: [
+                fontKey: font, paraKey: para, colorKey: cg(0, 0, 0),
+                NSAttributedString.Key(kCTStrokeWidthAttributeName as String): 16,
+                NSAttributedString.Key(kCTStrokeColorAttributeName as String): cg(0, 0, 0),
+            ]))
+        }
+        let setter = CTFramesetterCreateWithAttributedString(fill)
+        let fit = CTFramesetterSuggestFrameSizeWithConstraints(setter, CFRange(), nil, CGSize(width: maxWidth, height: .greatestFiniteMagnitude), nil)
+        let boxed = style == .box || style == .bar
+        let padX = size * (boxed ? 0.55 : 0.5), padY = size * (boxed ? 0.3 : 0.45)
+        let tw = ceil(fit.width) + 2, th = ceil(fit.height) + 2
+        let w = Int(tw + padX * 2), h = Int(th + padY * 2)
+        guard w > 0, h > 0, w < 8000, h < 8000,
+              let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let path = CGPath(rect: CGRect(x: padX, y: padY, width: tw, height: th), transform: nil)
+        func draw(_ s: NSAttributedString) { CTFrameDraw(CTFramesetterCreateFrame(CTFramesetterCreateWithAttributedString(s), CFRange(), path, nil), ctx) }
+        func noShadow() { ctx.setShadow(offset: .zero, blur: 0, color: nil) }
+        switch style {
+        case .box, .bar:
+            ctx.setFillColor(style == .box ? cg(0, 0, 0, 0.6) : cg(1, 1, 1, 0.95))
+            ctx.addPath(CGPath(roundedRect: CGRect(x: 0, y: 0, width: w, height: h), cornerWidth: size * 0.3, cornerHeight: size * 0.3, transform: nil))
+            ctx.fillPath()
+            draw(fill)
+        case .plain:
+            ctx.setShadow(offset: CGSize(width: 0, height: -size * 0.04), blur: size * 0.14, color: cg(0, 0, 0, 0.85))
+            draw(fill)
+        case .neon:
+            ctx.setShadow(offset: .zero, blur: size * 0.32, color: hi)
+            draw(fill); draw(fill)
+            noShadow()
+            draw(fill)
+        case .outline, .color, .karaoke, .word, .pop:
+            ctx.setLineJoin(.round)
+            ctx.setShadow(offset: CGSize(width: 0, height: -size * 0.05), blur: size * 0.1, color: cg(0, 0, 0, 0.6))
+            draw(edge)
+            noShadow()
+            draw(fill)
+        }
+        guard let image = ctx.makeImage() else { return nil }
+        let img = CIImage(cgImage: image)
+        textCache[key] = img
+        return img
+    }
+}
+
+struct Built {
+    let composition: AVMutableComposition
+    let video: AVMutableVideoComposition
+    let audioMix: AVMutableAudioMix
+    let segments: [Segment]
+    let key: String            // 어떤 파일의 어디를 어디에 놓았는지. 같으면 영상을 갈아 끼울 필요가 없다
+    let sources: [AVURLAsset]  // 트랙은 원본 파일을 붙잡지 않으므로 여기서 살려 둔다
+}
+
+enum Builder {
+    /// 프로젝트의 편집 내용을 재생/내보내기용 합성으로 만든다.
+    static func build(_ p: Project, maxHeight: CGFloat?, highQuality: Bool) async throws -> Built {
+        let track = p.track, starts = p.clipStarts
+        guard !track.isEmpty else { throw DuoError("아직 넣은 것이 없습니다") }
+        var sources: [AVURLAsset] = []
+        var key = ""
+        struct Media { var video: AVAssetTrack?; var audio: [AVAssetTrack]; var duration: Double; var turn: CGImagePropertyOrientation; var size: CGSize; var cover: CMTimeRange }
+        var media: [String: Media] = [:]
+        func load(_ name: String) async throws -> Media {
+            if let m = media[name] { return m }
+            let path = try await Blank.file(name)
+            guard FileManager.default.fileExists(atPath: path) else { throw DuoError("파일을 찾을 수 없습니다: \((path as NSString).lastPathComponent)") }
+            let asset = AVURLAsset(url: URL(fileURLWithPath: path))
+            sources.append(asset)
+            let v = try await asset.loadTracks(withMediaType: .video).first
+            var size = try await v?.load(.naturalSize) ?? .zero
+            var turn = CGImagePropertyOrientation.up
+            if let m = try await v?.load(.preferredTransform) {
+                switch Int((atan2(m.b, m.a) * 180 / .pi).rounded()) {
+                case 90: turn = .right; size = CGSize(width: size.height, height: size.width)
+                case -90, 270: turn = .left; size = CGSize(width: size.height, height: size.width)
+                case 180, -180: turn = .down
+                default: break
+                }
+            }
+            let m = Media(video: v, audio: try await asset.loadTracks(withMediaType: .audio), duration: seconds(try await asset.load(.duration)), turn: turn, size: size, cover: try await v?.load(.timeRange) ?? .zero)
+            media[name] = m
+            return m
+        }
+        for c in track {
+            guard try await load(c.path).video != nil else { throw DuoError("영상이 아닌 파일입니다: \(c.name)") }
+            if let f = c.face { _ = try await load(f) }
+        }
+        // 화면 크기는 처음 연 녹화를 따른다.
+        let natural = p.canvas.map { CGSize(width: $0[0], height: $0[1]) } ?? (media[p.screenPath] ?? media[track[0].path])!.size
+        let audioCount = track.map { media[$0.path]!.audio.count }.max() ?? 0
+
+        let comp = AVMutableComposition()
+        guard let cS = comp.addMutableTrack(withMediaType: .video, preferredTrackID: 1) else { throw DuoError("트랙을 만들지 못했습니다") }
+        let cF = !p.hasFace ? nil : comp.addMutableTrack(withMediaType: .video, preferredTrackID: 2)
+        let cA = (0..<audioCount).compactMap { comp.addMutableTrack(withMediaType: .audio, preferredTrackID: CMPersistentTrackID(10 + $0)) }
+
+        func time(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 600) }
+        /// 원본의 range를 at에 놓았을 때 장면이 꼭 있어야 하는 구간. 소리보다 영상이 짧은 파일이 있어 실제로 장면이 든 곳만 치고, 양 끝은 조금 뺀다.
+        func sure(_ range: CMTimeRange, _ cover: CMTimeRange, at: CMTime) -> CMTimeRange {
+            let have = range.intersection(cover), edge = time(0.1)
+            guard have.duration > edge + edge else { return .zero }
+            return CMTimeRange(start: at + (have.start - range.start) + edge, duration: have.duration - edge - edge)
+        }
+        /// 이 구간 내내 같은 크기로 낸다. 시작할 때의 크기만 적으면(setVolume) 맥은 다음에 적은 곳까지 서서히 바꿔 가서, 이웃한 영상의 크기까지 달라진다.
+        func level(_ q: AVMutableAudioMixInputParameters, _ v: Double, _ range: CMTimeRange) { q.setVolumeRamp(fromStartVolume: Float(v), toEndVolume: Float(v), timeRange: range) }
+        let segs = p.segments()
+        guard !segs.isEmpty else { throw DuoError("남는 구간이 없습니다. 자르기 제안을 줄여 주세요.") }
+        let layers = p.spokenLayers
+        // 영상으로 된 레이어를 놓을 트랙(소리는 넣지 않는다). 겹치지 않는 레이어끼리 트랙 하나를 나눠 쓴다.
+        // 그래서 레이어는 몇 개든 나오고, 같은 때에는 여덟 개까지 나온다(트랙마다 해독기가 하나씩 든다).
+        var rows: [(comp: AVMutableCompositionTrack, end: Double)] = []
+        var clips: [(layer: Proposal, track: AVAssetTrack, comp: AVMutableCompositionTrack, length: Double, cover: CMTimeRange)] = []
+        for l in layers.filter({ $0.kind == .image }).sorted(by: { $0.start < $1.start }) {
+            guard let path = l.path, MediaFile.isVideo(path), FileManager.default.fileExists(atPath: path) else { continue }
+            let asset = AVURLAsset(url: URL(fileURLWithPath: path))
+            guard let tr = try? await asset.loadTracks(withMediaType: .video).first, let dur = try? await asset.load(.duration).seconds, dur > 0.1 else { continue }
+            var row = rows.firstIndex { $0.end <= l.start + 0.001 }
+            if row == nil, rows.count < 8, let t = comp.addMutableTrack(withMediaType: .video, preferredTrackID: CMPersistentTrackID(40 + rows.count)) {
+                rows.append((t, 0))
+                row = rows.count - 1
+            }
+            guard let row else { continue }
+            rows[row].end = l.end
+            sources.append(asset)
+            clips.append((l, tr, rows[row].comp, dur, (try? await tr.load(.timeRange)) ?? .zero))
+        }
+        var cursor = CMTime.zero
+        var instructions: [DuoInstruction] = []
+        // 인트로·아웃트로: 편집한 영상의 앞뒤에 그대로 붙인다. 자막·효과·얼굴은 얹지 않는다.
+        var plain = p.settings
+        plain.cutStyle = "none"
+        var endTrack: AVMutableCompositionTrack?, endAudio: AVMutableCompositionTrack?
+        func attach(_ path: String?) async {
+            guard let path, MediaFile.isVideo(path), FileManager.default.fileExists(atPath: path) else { return }
+            let asset = AVURLAsset(url: URL(fileURLWithPath: path))
+            guard let v = try? await asset.loadTracks(withMediaType: .video).first, let dur = try? await asset.load(.duration), dur.seconds > 0.1 else { return }
+            if endTrack == nil { endTrack = comp.addMutableTrack(withMediaType: .video, preferredTrackID: 3) }
+            guard let vt = endTrack else { return }
+            let range = CMTimeRange(start: .zero, duration: dur)
+            if vt.timeRange.end < cursor { vt.insertEmptyTimeRange(CMTimeRange(start: vt.timeRange.end, end: cursor)) }
+            guard (try? vt.insertTimeRange(range, of: v, at: cursor)) != nil else { return }
+            if let a = try? await asset.loadTracks(withMediaType: .audio).first {
+                if endAudio == nil { endAudio = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: 4) }
+                if let at = endAudio {
+                    if at.timeRange.end < cursor { at.insertEmptyTimeRange(CMTimeRange(start: at.timeRange.end, end: cursor)) }
+                    try? at.insertTimeRange(range, of: a, at: cursor)
+                }
+            }
+            sources.append(asset)
+            key += "\(path)|\(cursor.seconds)\n"
+            let seg = Segment(start: -100_000, end: -100_000 + dur.seconds, layout: .screenOnly, outStart: cursor.seconds)
+            instructions.append(DuoInstruction(range: CMTimeRange(start: cursor, duration: dur), seg: seg, previous: nil, screenID: vt.trackID, faceID: nil,
+                                               settings: plain, layers: [], highQuality: highQuality))
+            cursor = cursor + dur
+        }
+        await attach(p.settings.introPath)
+        var placed: [Segment] = []
+        var volumes: [(range: CMTimeRange, volume: Double, tracks: Int)] = []
+        for (i, s) in segs.enumerated() {
+            // 타임라인 시간을 그 영상 파일 안의 시간으로 바꾼다.
+            let c = track[s.clip], m = media[c.path]!, shift = c.start - starts[s.clip], off = p.faceOffset(c)
+            let range = CMTimeRange(start: time(s.start + shift), end: time(s.end + shift))
+            // 앞에 인트로가 있으면 그만큼 비워 두고 넣는다.
+            if cS.timeRange.end < cursor { cS.insertEmptyTimeRange(CMTimeRange(start: cS.timeRange.end, end: cursor)) }
+            try cS.insertTimeRange(range, of: m.video!, at: cursor)
+            key += "\(c.path)|\(range.start.value)|\(range.duration.value)|\(cursor.seconds)|\(c.face ?? "")|\(off)\n"
+            for (i, t) in cA.enumerated() where i < m.audio.count {
+                if t.timeRange.end < cursor { t.insertEmptyTimeRange(CMTimeRange(start: t.timeRange.end, end: cursor)) }
+                try? t.insertTimeRange(range, of: m.audio[i], at: cursor)
+            }
+            // 크기가 바뀌는 데 0.02초쯤 걸린다. 첫 영상의 크기는 맨 앞에서부터 정해 두어, 인트로 바로 뒤에서 꺼 둔 소리가 새지 않게 한다.
+            volumes.append((CMTimeRange(start: i == 0 ? .zero : cursor, end: cursor + range.duration), c.volume ?? 1, m.audio.count))
+            var expect = [cS.trackID: [sure(range, m.cover, at: cursor)]]
+            var seg = s
+            seg.outStart = cursor.seconds
+            var faceID: CMPersistentTrackID?
+            // 얼굴은 구성과 상관없이 늘 넣어 둔다(구성이 바뀔 때 움직임을 그리려면 필요하다).
+            // 얼굴 영상이 조금 짧거나 늦게 시작해도, 겹치는 부분만큼은 넣는다.
+            let s0 = s.start + shift, s1 = s.end + shift
+            let face = c.face.flatMap { media[$0] }, faceDuration = face?.duration ?? 0
+            let fa = max(0, s0 + off), fb = min(faceDuration, s1 + off)
+            if let fV = face?.video, let cF, fb - fa > 0.05 {
+                // 화면 조각과 길이를 프레임 단위까지 똑같이 맞춘다. 어긋나면 뒤 조각이 밀려 재생이 멈춘다.
+                let lead = time(fa - (s0 + off))
+                let length = s1 + off <= faceDuration ? range.duration - lead : CMTimeMinimum(range.duration - lead, time(fb - fa))
+                if cF.timeRange.end < cursor { cF.insertEmptyTimeRange(CMTimeRange(start: cF.timeRange.end, end: cursor)) }
+                let part = CMTimeRange(start: time(fa), duration: length)
+                try cF.insertTimeRange(part, of: fV, at: cursor + lead)
+                faceID = cF.trackID
+                expect[cF.trackID] = [sure(part, face!.cover, at: cursor + lead)]
+            } else {
+                seg.layout = .screenOnly
+            }
+            var overlays: [String: CMPersistentTrackID] = [:]
+            for c in clips {
+                // 이 조각과 겹치는 만큼만, 영상 레이어의 같은 시점을 넣는다.
+                let a = max(s.start, c.layer.start), b = min(s.end, c.layer.end, c.layer.start + c.length - (c.layer.trim ?? 0))
+                guard b - a > 0.05 else { continue }
+                var at = cursor + time(a - s.start), part = CMTimeRange(start: time(a - c.layer.start + (c.layer.trim ?? 0)), duration: time(b - a))
+                let free = c.comp.timeRange.end.isNumeric ? c.comp.timeRange.end : .zero
+                if free < at { c.comp.insertEmptyTimeRange(CMTimeRange(start: free, end: at)) }
+                if free > at { (at, part) = (free, CMTimeRange(start: part.start + (free - at), duration: part.duration - (free - at))) }   // 앞 레이어와 반올림만큼 겹쳤다
+                guard (try? c.comp.insertTimeRange(part, of: c.track, at: at)) != nil else { continue }
+                overlays[c.layer.id] = c.comp.trackID
+                expect[c.comp.trackID, default: []].append(sure(part, c.cover, at: at))
+                key += "\(c.layer.path ?? "")|\(c.comp.trackID)|\(a - c.layer.start + (c.layer.trim ?? 0))|\(b - a)|\(at.seconds)\n"
+            }
+            let previous = i > 0 && !s.afterCut ? placed[i - 1].layout : nil
+            instructions.append(DuoInstruction(range: CMTimeRange(start: cursor, duration: range.duration), seg: seg,
+                                               previous: previous == seg.layout ? nil : previous, screenID: cS.trackID, faceID: faceID,
+                                               settings: p.settings, layers: layers.filter { $0.end > s.start && $0.start < s.end },
+                                               highQuality: highQuality, overlays: overlays, turn: m.turn, blank: Blank.hex(track[seg.clip].path), sure: expect))
+            placed.append(seg)
+            cursor = cursor + range.duration
+        }
+
+        await attach(p.settings.outroPath)
+
+        // 소리: 원본 트랙들은 그대로 섞고, 배경 음악은 작게 깔아 끝에서 줄인다.
+        let mix = AVMutableAudioMix()
+        var params = cA.enumerated().map { i, t in
+            let q = AVMutableAudioMixInputParameters(track: t)
+            // 말소리 트랙과 나머지(컴퓨터 소리)는 크기를 따로 정한다. 거기에 영상마다 정한 크기를 곱한다.
+            for v in volumes { level(q, (i == p.settings.voiceTrack(v.tracks) ? p.settings.micVolume : p.settings.systemVolume) * v.volume, v.range) }
+            return q
+        }
+        // 소리 레이어(음성·효과음): 시작한 자리에서 끊지 않고 끝까지 낸다. 겹치면 다른 트랙에 놓는다.
+        var lanes: [(track: AVMutableCompositionTrack, param: AVMutableAudioMixInputParameters)] = []
+        for q in layers.filter({ $0.kind == .sound }).sorted(by: { $0.start < $1.start }) {
+            guard let path = q.path, let seg = placed.first(where: { $0.end > q.start && $0.start < q.end }),
+                  let m = try? await load(path), let a = m.audio.first else { continue }
+            let at = time(seg.outStart + max(0, q.start - seg.start))
+            let len = CMTimeMinimum(time(min(m.duration, q.end - q.start)), cursor - at)
+            guard len.seconds > 0.02 else { continue }
+            var i = lanes.firstIndex { $0.track.timeRange.end <= at }
+            if i == nil, lanes.count < 16, let t = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: CMPersistentTrackID(60 + lanes.count)) {
+                lanes.append((t, AVMutableAudioMixInputParameters(track: t)))
+                i = lanes.count - 1
+            }
+            guard let i else { continue }
+            let t = lanes[i].track, free = t.timeRange.end.isNumeric ? t.timeRange.end : .zero   // 앞의 소리가 끝난 자리. 빈 트랙의 끝은 숫자가 아니다
+            if t.timeRange.end < at { t.insertEmptyTimeRange(CMTimeRange(start: t.timeRange.end, end: at)) }
+            guard (try? t.insertTimeRange(CMTimeRange(start: .zero, duration: len), of: a, at: at)) != nil else { continue }
+            level(lanes[i].param, q.volume ?? 1, CMTimeRange(start: free, end: at + len))
+            key += "\(path)|\(at.seconds)|\(len.seconds)\n"
+        }
+        params += lanes.map(\.param)
+        if let mp = p.settings.musicPath, FileManager.default.fileExists(atPath: mp) {
+            let mAsset = AVURLAsset(url: URL(fileURLWithPath: mp))
+            if let mT = try? await mAsset.loadTracks(withMediaType: .audio).first, let mDur = try? await mAsset.load(.duration), mDur.seconds > 0.5,
+               let cM = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: 30) {
+                sources.append(mAsset)
+                key += "music \(mp)\n"
+                var at = CMTime.zero
+                while at < cursor {   // 영상보다 짧은 음악은 되풀이한다
+                    let len = CMTimeMinimum(mDur, cursor - at)
+                    try cM.insertTimeRange(CMTimeRange(start: .zero, duration: len), of: mT, at: at)
+                    at = at + len
+                }
+                let mp = AVMutableAudioMixInputParameters(track: cM)
+                let v = Float(p.settings.musicVolume)
+                mp.setVolume(v, at: .zero)
+                let tail = CMTimeMinimum(time(2), cursor)
+                mp.setVolumeRamp(fromStartVolume: v, toEndVolume: 0, timeRange: CMTimeRange(start: cursor - tail, duration: tail))
+                params.append(mp)
+            }
+        }
+        mix.inputParameters = params
+
+        var size = natural
+        if let mh = maxHeight, min(natural.width, natural.height) > mh {   // 짧은 쪽을 기준으로 줄인다(세로 영상도 또렷하게)
+            let k = mh / min(natural.width, natural.height)
+            size = CGSize(width: (natural.width * k / 2).rounded() * 2, height: (natural.height * k / 2).rounded() * 2)
+        }
+        let video = AVMutableVideoComposition()
+        video.customVideoCompositorClass = DuoCompositor.self
+        video.frameDuration = CMTime(value: 1, timescale: 30)
+        video.renderSize = size
+        video.instructions = instructions
+        return Built(composition: comp, video: video, audioMix: mix, segments: placed, key: key, sources: sources)
+    }
+}

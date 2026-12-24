@@ -1,0 +1,616 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+pub fn new_id() -> String {
+    uuid::Uuid::new_v4().simple().to_string()[..8].to_string()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Layout { ScreenOnly, Pip, FaceFull }
+impl Layout {
+    pub fn label(self) -> &'static str {
+        match self { Layout::ScreenOnly => "화면만", Layout::Pip => "화면+얼굴", Layout::FaceFull => "얼굴 크게" }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Kind { Sync, Cut, Layout, Caption, Text, Effect, Image, Sound }
+impl Kind {
+    /// 검토 목록에 나오는 종류. 나머지는 타임라인 레이어다.
+    pub fn reviewable(self) -> bool { matches!(self, Kind::Sync | Kind::Cut | Kind::Layout) }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Effect { Zoom, Mono, Vivid, Warm, Blur }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Place { Top, Center, Bottom, TopLeft, TopRight, BottomLeft, BottomRight }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Status { #[default] Pending, Accepted, Rejected }
+
+/// 모든 편집은 "제안" 하나로 표현한다. 시간은 타임라인 초(잘라내기 전).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Proposal {
+    pub id: String,
+    pub kind: Kind,
+    pub status: Status,
+    pub origin: String,
+    pub start: f64,
+    pub end: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub layout: Option<Layout>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub offset: Option<f64>,
+    pub note: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub effect: Option<Effect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub place: Option<Place>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub scale: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub style: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub x: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub y: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub volume: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub trim: Option<f64>,
+}
+impl Proposal {
+    pub fn new(kind: Kind, start: f64, end: f64) -> Self {
+        Proposal { id: new_id(), kind, status: Status::Pending, origin: "auto".into(), start, end, layout: None, offset: None, note: String::new(),
+            text: None, effect: None, path: None, place: None, scale: None, style: None, x: None, y: None, volume: None, trim: None }
+    }
+    pub fn manual(kind: Kind, start: f64, end: f64) -> Self {
+        Proposal { status: Status::Accepted, origin: "manual".into(), ..Self::new(kind, start, end) }
+    }
+    pub fn note(mut self, n: impl Into<String>) -> Self { self.note = n.into(); self }
+    /// 거절된 것만 결과에서 빠진다.
+    pub fn active(&self) -> bool { self.status != Status::Rejected }
+}
+
+/// 이름으로 고르는 값들. 두 엔진과 화면이 같은 이름을 쓴다. 엔진은 모르는 이름을 기본 모양으로 그리므로, 받을 때 걸러야 한다.
+pub const LOOKS: [&str; 9] = ["box", "plain", "outline", "color", "bar", "neon", "karaoke", "word", "pop"];
+pub const ACCENTS: [&str; 6] = ["yellow", "teal", "pink", "green", "orange", "white"];
+pub const CUTS: [&str; 3] = ["none", "fade", "punch"];
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub remove_background: bool,
+    pub silence_min: f64,
+    pub silence_pad: f64,
+    #[serde(rename = "silenceThresholdDB", skip_serializing_if = "Option::is_none")] pub silence_threshold_db: Option<f64>,
+    pub default_layout: Layout,
+    pub pip_scale: f64,
+    pub pip_left: bool,
+    pub face_flip: bool,
+    #[serde(skip_serializing_if = "Option::is_none")] pub pip_x: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub pip_y: Option<f64>,
+    pub layout_transition: f64,
+    pub cut_style: String,
+    pub caption_size: f64,
+    pub caption_box: bool,
+    #[serde(skip_serializing_if = "Option::is_none")] pub caption_style: Option<String>,
+    pub caption_accent: String,
+    pub caption_place: Place,
+    #[serde(skip_serializing_if = "Option::is_none")] pub music_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub intro_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub outro_path: Option<String>,
+    pub music_volume: f64,
+    pub mic_volume: f64,
+    pub keep_active_silence: bool,
+    pub system_volume: f64,
+    /// 화면 영상의 2번 소리 트랙이 말소리인가. 보통은 1번이 말소리(마이크), 2번부터가 컴퓨터 소리다.
+    pub swap_audio: bool,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { remove_background: true, silence_min: 1.0, silence_pad: 0.2, silence_threshold_db: None, default_layout: Layout::Pip, pip_scale: 0.36,
+            pip_left: false, face_flip: false, pip_x: None, pip_y: None, layout_transition: 0.35, cut_style: "none".into(), caption_size: 1.0, caption_box: true,
+            caption_style: None, caption_accent: "yellow".into(), caption_place: Place::Bottom, music_path: None, intro_path: None, outro_path: None,
+            music_volume: 0.15, mic_volume: 1.0, keep_active_silence: true, system_volume: 1.0, swap_audio: false }
+    }
+}
+impl Settings {
+    /// 소리 트랙이 count개인 영상에서 말소리가 몇 번째(0부터)인가. 트랙이 하나뿐이면 바꿀 것이 없어서 그것이 말소리다.
+    pub fn voice_track(&self, count: usize) -> usize { (self.swap_audio && count > 1) as usize }
+}
+
+/// 이어 붙인 영상 하나. start~end는 파일 안에서 쓰는 구간.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Clip {
+    pub id: String,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub face: Option<String>,
+    pub start: f64,
+    pub end: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub offset: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub volume: Option<f64>,
+}
+impl Clip {
+    pub fn length(&self) -> f64 { (self.end - self.start).max(0.0) }
+}
+
+/// 인식한 낱말. s~e는 그 파일 안의 시간.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Spoken { pub s: f64, pub e: f64, pub t: String }
+impl Spoken { pub fn mid(&self) -> f64 { (self.s + self.e) / 2.0 } }
+
+/// 자르기와 구성을 반영한 최종 조각.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Segment {
+    pub start: f64, pub end: f64, pub layout: Layout, pub out_start: f64,
+    pub after_cut: bool, pub before_cut: bool, pub clip: usize, pub run: usize,
+}
+
+/// 영상을 옮기고 나눌 때 쓰는 조각.
+#[derive(Clone, Debug)]
+pub struct Piece { pub clip: Clip, pub base: Option<f64>, pub lo: f64, pub hi: f64 }
+impl Piece { fn mid(&self) -> f64 { (self.lo + self.hi) / 2.0 } }
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Project {
+    pub screen_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub face_path: Option<String>,
+    pub duration: f64,
+    pub face_duration: f64,
+    pub settings: Settings,
+    pub proposals: Vec<Proposal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub clips: Option<Vec<Clip>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub canvas: Option<Vec<i64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub background: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub words: Option<BTreeMap<String, Vec<Spoken>>>,
+    /// 처음 연 녹화 파일의 길이. 영상을 잘라 낸 뒤에는 편집만 보고 알 수 없어서, 이름이 같은 다른 녹화와 가리려고 적어 둔다.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub screen_duration: Option<f64>,
+}
+
+const STANDALONE: &str = "project-";
+/// 다룰 수 있는 가장 긴 시간(초). 하루보다 긴 영상은 없다고 본다.
+pub const DAY: f64 = 86400.0;
+
+impl Project {
+    pub fn new(screen: &str, face: Option<&str>, duration: f64, face_duration: f64) -> Self {
+        Project { screen_path: screen.into(), face_path: face.map(Into::into), duration, face_duration, settings: Settings::default(), proposals: vec![],
+            clips: None, title: None, canvas: None, background: None, words: None, screen_duration: None }
+    }
+
+    /// 하나가 깨졌다고 편집 전체를 버리지 않게, 항목마다 따로 읽는다.
+    pub fn load(data: &[u8]) -> Option<Project> {
+        let mut v: Value = serde_json::from_slice(data).ok()?;
+        let o = v.as_object_mut()?;
+        fn each<T: serde::de::DeserializeOwned>(v: Option<Value>) -> Vec<T> {
+            match v { Some(Value::Array(a)) => a.into_iter().filter_map(|x| serde_json::from_value(x).ok()).collect(), _ => vec![] }
+        }
+        let settings = o.remove("settings").and_then(|s| serde_json::from_value(s).ok()).unwrap_or_default();
+        let proposals: Vec<Proposal> = each(o.remove("proposals"));
+        let clips: Vec<Clip> = each(o.remove("clips"));
+        let words = o.remove("words").and_then(|w| w.as_object().map(|m| {
+            m.iter().filter_map(|(k, v)| serde_json::from_value(v.clone()).ok().map(|x| (k.clone(), x))).collect::<BTreeMap<_, _>>()
+        }));
+        let s = |k: &str| o.get(k).and_then(Value::as_str).map(String::from);
+        let canvas = o.get("canvas").and_then(|c| serde_json::from_value::<Vec<i64>>(c.clone()).ok()).filter(|c| c.len() == 2 && c.iter().all(|x| (64..=8192).contains(x)));
+        let duration = o.get("duration").and_then(Value::as_f64);
+        let mut p = Project {
+            screen_path: s("screenPath")?, face_path: s("facePath"), duration: duration.unwrap_or(0.0),
+            face_duration: o.get("faceDuration").and_then(Value::as_f64).unwrap_or(0.0),
+            settings, proposals, clips: Some(clips), title: s("title"), canvas, background: s("background"), words,
+            screen_duration: o.get("screenDuration").and_then(Value::as_f64).map(|x| x.clamp(0.0, DAY)),
+        };
+        p.tidy();
+        // 영상이 있으면 길이는 다시 셀 수 있다. 없으면 적힌 길이 말고는 알 길이 없다.
+        if p.clips.is_none() && duration.is_none() { return None; }
+        Some(p)
+    }
+
+    /// 손으로 고쳤거나 깨진 파일의 말이 안 되는 숫자를 바로잡는다. 그대로 두면 뒤에서 메모리를 다 쓰거나 음수 자리를 읽다가 앱이 죽는다.
+    /// 앱에서 고를 수 있는 값은 모두 이 범위 안이라서 정상 파일은 하나도 바뀌지 않는다.
+    fn tidy(&mut self) {
+        fn fit(x: &mut f64, lo: f64, hi: f64) { *x = x.clamp(lo, hi); }
+        fn opt(x: &mut Option<f64>, lo: f64, hi: f64) { if let Some(x) = x { fit(x, lo, hi); } }
+        let mut t = 0.0;
+        let mut clips = self.clips.take().unwrap_or_default();
+        clips.retain_mut(|c| {
+            fit(&mut c.start, 0.0, DAY); fit(&mut c.end, 0.0, DAY);
+            c.end = c.end.min(c.start + (DAY - t).max(0.0));   // 다 이어도 하루를 넘지 않게
+            opt(&mut c.offset, -DAY, DAY); opt(&mut c.volume, 0.0, 2.0);
+            t += c.length();
+            c.start < c.end
+        });
+        // 영상이 없는 새 프로젝트에 길이만 적혀 있으면, 없는 영상을 찾다가 죽는다.
+        if self.standalone() { self.duration = 0.0; }
+        if clips.is_empty() { fit(&mut self.duration, 0.0, DAY); } else { self.duration = clips.iter().map(Clip::length).sum(); self.clips = Some(clips); }
+        fit(&mut self.face_duration, 0.0, DAY);
+        self.proposals.retain_mut(|p| {
+            fit(&mut p.start, 0.0, DAY); fit(&mut p.end, 0.0, DAY);
+            opt(&mut p.offset, -DAY, DAY); opt(&mut p.trim, 0.0, DAY); opt(&mut p.volume, 0.0, 2.0);
+            opt(&mut p.scale, 0.01, 10.0); opt(&mut p.x, -1.0, 2.0); opt(&mut p.y, -1.0, 2.0);
+            p.kind == Kind::Sync || p.start < p.end   // 싱크는 시간이 없는 제안이다
+        });
+        let s = &mut self.settings;
+        fit(&mut s.silence_min, 0.05, 3600.0); fit(&mut s.silence_pad, 0.0, 60.0); opt(&mut s.silence_threshold_db, -200.0, 100.0);
+        fit(&mut s.pip_scale, 0.01, 2.0); opt(&mut s.pip_x, -1.0, 2.0); opt(&mut s.pip_y, -1.0, 2.0);
+        fit(&mut s.layout_transition, 0.0, 10.0); fit(&mut s.caption_size, 0.1, 10.0);
+        for v in [&mut s.music_volume, &mut s.mic_volume, &mut s.system_volume] { fit(v, 0.0, 2.0); }
+        for w in self.words.iter_mut().flat_map(|m| m.values_mut()) { w.retain(|w| w.s.abs() <= DAY && w.e.abs() <= DAY); }
+    }
+
+    /// 계산이 잘못돼 숫자가 아닌 값이 섞였는가. 저장하면 빈칸(null)이 되어, 다음에 열 때 그 항목이나 편집 전체를 잃는다.
+    pub fn broken(&self) -> bool {
+        let s = &self.settings;
+        let some = [s.silence_threshold_db, s.pip_x, s.pip_y].into_iter()
+            .chain(self.clips.iter().flatten().flat_map(|c| [Some(c.start), Some(c.end), c.offset, c.volume]))
+            .chain(self.proposals.iter().flat_map(|p| [Some(p.start), Some(p.end), p.offset, p.scale, p.x, p.y, p.volume, p.trim])).flatten();
+        [self.duration, self.face_duration, s.silence_min, s.silence_pad, s.pip_scale, s.layout_transition, s.caption_size, s.music_volume, s.mic_volume, s.system_volume].into_iter()
+            .chain(some).chain(self.words.iter().flat_map(|m| m.values()).flatten().flat_map(|w| [w.s, w.e])).any(|x| !x.is_finite())
+    }
+
+    pub fn standalone(&self) -> bool { self.screen_path.starts_with(STANDALONE) }
+
+    /// 이어 붙인 영상들. 하나만 연 프로젝트는 녹화 전체가 유일한 영상이다.
+    pub fn track(&self) -> Vec<Clip> {
+        match &self.clips {
+            Some(c) if !c.is_empty() => c.clone(),
+            _ if self.standalone() => vec![],
+            _ => vec![Clip { id: "main".into(), path: self.screen_path.clone(), face: self.face_path.clone(), start: 0.0, end: self.duration, offset: None, volume: None }],
+        }
+    }
+    pub fn has_face(&self) -> bool { self.track().iter().any(|c| c.face.is_some()) }
+    pub fn clip_starts(&self) -> Vec<f64> {
+        let mut t = 0.0;
+        self.track().iter().map(|c| { let a = t; t += c.length(); a }).collect()
+    }
+    pub fn sync_offset(&self) -> f64 {
+        self.proposals.iter().rev().find(|p| p.kind == Kind::Sync && p.active()).and_then(|p| p.offset).unwrap_or(0.0)
+    }
+
+    /// 겹치지 않게 합친 자르기 구간.
+    pub fn cuts(&self) -> Vec<(f64, f64)> {
+        let d = self.duration;
+        let mut raw: Vec<(f64, f64)> = self.proposals.iter().filter(|p| p.kind == Kind::Cut && p.active())
+            .map(|p| (p.start.max(0.0).min(d), p.end.max(0.0).min(d))).filter(|c| c.1 > c.0).collect();
+        raw.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut out: Vec<(f64, f64)> = vec![];
+        for c in raw {
+            match out.last_mut() { Some(l) if c.0 <= l.1 => l.1 = l.1.max(c.1), _ => out.push(c) }
+        }
+        out
+    }
+
+    pub fn segments(&self) -> Vec<Segment> {
+        let (track, starts) = (self.track(), self.clip_starts());
+        let mut keeps = vec![];
+        let mut cursor = 0.0f64;
+        for c in self.cuts() {
+            if c.0 > cursor { keeps.push((cursor, c.0)); }
+            cursor = cursor.max(c.1);
+        }
+        if cursor < self.duration { keeps.push((cursor, self.duration)); }
+        let layouts: Vec<&Proposal> = self.proposals.iter().filter(|p| p.kind == Kind::Layout && p.active()).collect();
+        let marks: Vec<f64> = layouts.iter().flat_map(|p| [p.start, p.end]).chain(starts.iter().copied()).collect();
+        let clip_at = |t: f64| starts.iter().rposition(|&a| a <= t + 0.0005).unwrap_or(0);
+        let layout_at = |t: f64| {
+            if track.get(clip_at(t)).map_or(true, |c| c.face.is_none()) { return Layout::ScreenOnly; }
+            // 자동 제안 위에 직접 지시가 덮어쓴다.
+            let hit = |manual: bool| layouts.iter().rev().find(|p| (p.origin == "manual") == manual && t >= p.start && t < p.end && p.layout.is_some()).and_then(|p| p.layout);
+            hit(true).or_else(|| hit(false)).unwrap_or(self.settings.default_layout)
+        };
+        let mut out: Vec<Segment> = vec![];
+        let (mut out_cursor, mut run) = (0.0, 0);
+        for (n, k) in keeps.iter().enumerate() {
+            let first = out.len();
+            if n > 0 { run += 1; }
+            let mut pts: Vec<f64> = [k.0, k.1].into_iter().chain(marks.iter().copied().filter(|&m| m > k.0 && m < k.1)).collect();
+            pts.sort_by(f64::total_cmp);
+            for w in pts.windows(2) {
+                let (a, b) = (w[0], w[1]);
+                if b - a < 0.05 { continue; }
+                let (l, c) = (layout_at((a + b) / 2.0), clip_at((a + b) / 2.0));
+                match out.last_mut() {
+                    Some(last) if last.layout == l && last.clip == c && (last.end - a).abs() < 0.0005 => last.end = b,
+                    _ => {
+                        let mut seg = Segment { start: a, end: b, layout: l, out_start: out_cursor, after_cut: false, before_cut: false, clip: c, run };
+                        if out.len() > first {
+                            let last = out.last_mut().unwrap();
+                            if last.clip != c {
+                                // 같은 파일을 나누기만 한 곳은 이어진 것으로 본다.
+                                let (x, y) = (&track[last.clip], &track[c]);
+                                if x.path != y.path || (x.end - y.start).abs() > 0.002 {
+                                    run += 1; seg.run = run; seg.after_cut = true; last.before_cut = true;
+                                }
+                            }
+                        }
+                        out.push(seg);
+                    }
+                }
+                out_cursor += b - a;
+            }
+            if out.len() > first {
+                if n > 0 { out[first].after_cut = true; }
+                if n + 1 < keeps.len() { out.last_mut().unwrap().before_cut = true; }
+            }
+        }
+        out
+    }
+
+    pub fn pieces(&self, times: &[f64]) -> Vec<Piece> {
+        let mut out = vec![];
+        for (c, a) in self.track().into_iter().zip(self.clip_starts()) {
+            let b = a + c.length();
+            let mut pts: Vec<f64> = times.iter().copied().filter(|&t| t > a + 0.05 && t < b - 0.05).collect();
+            pts.sort_by(f64::total_cmp);
+            pts.insert(0, a); pts.push(b);
+            for (i, w) in pts.windows(2).enumerate() {
+                if w[1] - w[0] <= 0.001 { continue; }
+                let mut n = c.clone();
+                if i > 0 { n.id = new_id(); }
+                n.start = c.start + w[0] - a; n.end = c.start + w[1] - a;
+                out.push(Piece { clip: n, base: Some(w[0]), lo: w[0], hi: w[1] });
+            }
+        }
+        out
+    }
+
+    /// 영상 순서를 바꾸고, 그 위에 있던 자막·자르기·효과를 함께 옮긴다.
+    pub fn arrange(&mut self, pieces: &[Piece]) {
+        let (mut starts, mut t) = (vec![], 0.0);
+        for p in pieces { starts.push(t); t += p.clip.length(); }
+        let mut moved = vec![];
+        for q in &self.proposals {
+            if q.kind == Kind::Sync { moved.push(q.clone()); continue; }
+            struct Part { a: f64, b: f64, old: f64, old_end: f64 }
+            let mut parts: Vec<Part> = vec![];
+            for (p, &ns) in pieces.iter().zip(&starts) {
+                let Some(base) = p.base else { continue };
+                let (lo, hi) = (p.lo.max(base), p.hi.min(base + p.clip.length()));
+                if q.kind == Kind::Sound {
+                    // 소리는 나누지 않고 시작한 곳을 따라 통째로 움직인다.
+                    if q.start >= lo - 0.0005 && q.start < hi - 0.0005 {
+                        let a = ns + q.start - base;
+                        parts.push(Part { a, b: t.min(a + q.end - q.start), old: q.start, old_end: q.end });
+                    }
+                    continue;
+                }
+                let (a, b) = (q.start.max(lo), q.end.min(hi));
+                if b - a <= 0.02 { continue; }
+                match parts.last_mut() {
+                    Some(l) if (l.b - (ns + a - base)).abs() < 0.001 && (l.old_end - a).abs() < 0.001 => { l.b = ns + b - base; l.old_end = b; }
+                    _ => parts.push(Part { a: ns + a - base, b: ns + b - base, old: a, old_end: b }),
+                }
+            }
+            for (i, r) in parts.iter().enumerate() {
+                if r.b - r.a < 0.05 { continue; }
+                let mut n = q.clone();
+                if i > 0 { n.id = new_id(); }
+                n.start = r.a; n.end = r.b;
+                if q.kind == Kind::Image && r.old - q.start > 0.001 { n.trim = Some(q.trim.unwrap_or(0.0) + r.old - q.start); }
+                moved.push(n);
+            }
+        }
+        self.clips = Some(pieces.iter().map(|p| p.clip.clone()).collect());
+        self.duration = t;
+        self.proposals = moved;
+    }
+
+    pub fn insert(&mut self, new: Vec<Clip>, at: f64) {
+        let mut ps = self.pieces(&[at]);
+        let i = ps.iter().position(|p| p.mid() > at).unwrap_or(ps.len());
+        ps.splice(i..i, new.into_iter().map(|clip| Piece { clip, base: None, lo: 0.0, hi: 0.0 }));
+        self.arrange(&ps);
+    }
+    pub fn remove_range(&mut self, a: f64, b: f64) {
+        let ps: Vec<Piece> = self.pieces(&[a, b]).into_iter().filter(|p| !(p.mid() > a && p.mid() < b)).collect();
+        self.arrange(&ps);
+    }
+    pub fn move_range(&mut self, a: f64, b: f64, to: f64) {
+        if to > a && to < b { return; }
+        let (picked, mut rest): (Vec<Piece>, Vec<Piece>) = self.pieces(&[a, b, to]).into_iter().partition(|p| p.mid() > a && p.mid() < b);
+        let i = rest.iter().position(|p| p.mid() > to).unwrap_or(rest.len());
+        rest.splice(i..i, picked);
+        self.arrange(&rest);
+    }
+
+    /// 겹치는 부분에서 새 구성이 이기도록 직접 지시를 넣는다.
+    pub fn set_layout(&mut self, a: f64, b: f64, l: Layout) {
+        let mut out = vec![];
+        for q in self.proposals.drain(..) {
+            if q.kind != Kind::Layout || q.origin != "manual" || q.end <= a || q.start >= b { out.push(q); continue; }
+            if a - q.start >= 0.05 { let mut x = q.clone(); x.end = a; out.push(x); }
+            if q.end - b >= 0.05 { let mut x = q.clone(); x.id = new_id(); x.start = b; out.push(x); }
+        }
+        let mut p = Proposal::manual(Kind::Layout, a, b).note("직접 지정");
+        p.layout = Some(l);
+        out.push(p);
+        self.proposals = out;
+    }
+
+    /// 구간의 영상과 그 위의 항목을 그대로 담는다.
+    pub fn copy_range(&self, a: f64, b: f64) -> Clipboard {
+        let mut c = self.clone();
+        let ps: Vec<Piece> = c.pieces(&[a, b]).into_iter().filter(|p| p.mid() > a && p.mid() < b).collect();
+        c.arrange(&ps);
+        Clipboard { clips: if ps.is_empty() { vec![] } else { c.track() }, items: c.proposals.into_iter().filter(|p| p.kind != Kind::Sync).collect(), length: c.duration, from: self.screen_path.clone(), sync: self.sync_offset() }
+    }
+    /// 붙인 뒤 새로 생긴 항목의 이름표를 돌려준다.
+    pub fn paste(&mut self, board: &Clipboard, t: f64) -> Vec<String> {
+        let mut at = t.max(0.0).min(self.duration);
+        if !board.clips.is_empty() {
+            at = self.pieces(&[at]).iter().find(|p| p.mid() > at).map_or(self.duration, |p| p.lo);
+            let away = board.from != self.screen_path;
+            self.insert(board.clips.iter().map(|c| Clip { id: new_id(), offset: c.offset.or((away && c.face.is_some()).then_some(board.sync)), ..c.clone() }).collect(), at);
+        }
+        let mut ids = vec![];
+        for q in &board.items {
+            let n = Proposal { id: new_id(), start: self.duration.min(q.start + at), end: self.duration.min(q.end + at), ..q.clone() };
+            if n.end - n.start >= 0.05 { ids.push(n.id.clone()); self.proposals.push(n); }
+        }
+        ids
+    }
+    /// 파일 안에서 쓰는 구간을 바꾼다. 앞을 당기면 그 위의 항목도 제자리를 지킨다.
+    pub fn trim(&mut self, id: &str, start: f64, end: f64) {
+        let mut ps = self.pieces(&[]);
+        let Some(p) = ps.iter_mut().find(|p| p.clip.id == id) else { return };
+        let Some(base) = p.base else { return };
+        p.base = Some(base + start - p.clip.start);
+        p.clip.start = start; p.clip.end = end;
+        self.arrange(&ps);
+    }
+    /// 직접 만든 프로젝트는 항목을 놓는 만큼 빈 화면이 늘어난다.
+    pub fn grow(&mut self, to: f64, blank: &str) {
+        if !self.standalone() || to <= self.duration + 0.01 { return; }
+        let mut need = to.min(7200.0) - self.duration;
+        let mut track = self.track();
+        if let Some(l) = track.last_mut().filter(|l| l.path == blank) {
+            let add = need.min(BLANK_LENGTH - l.end).max(0.0);
+            l.end += add; need -= add;
+        }
+        while need > 0.001 {
+            let n = need.min(BLANK_LENGTH);
+            track.push(Clip { id: new_id(), path: blank.into(), face: None, start: 0.0, end: n, offset: None, volume: None });
+            need -= n;
+        }
+        self.duration = track.iter().map(Clip::length).sum();
+        self.clips = Some(track);
+    }
+    /// 직접 정한 값이 없으면 녹화의 싱크 값을 따른다.
+    pub fn face_offset(&self, c: &Clip) -> f64 { c.offset.unwrap_or_else(|| self.sync_offset()) }
+    pub fn name(&self) -> String {
+        if let Some(t) = self.title.as_ref().filter(|t| !t.is_empty()) { return t.clone(); }
+        if self.standalone() { return "새 프로젝트".into(); }
+        self.screen_path.rsplit(['/', '\\']).next().unwrap_or("").chars().take(19).collect()
+    }
+}
+
+/// 빈 화면 파일 하나의 길이(초).
+pub const BLANK_LENGTH: f64 = 600.0;
+
+/// 복사해 둔 것. 영상이 있으면 끼워 넣고, 없으면 레이어만 붙인다.
+/// 맥의 파일 시스템은 한글을 풀어 쓴 모양(NFD)으로 돌려줄 때가 있어 두 모양을 다 본다.
+const BLANKS: [&str; 2] = ["빈 화면 ", "\u{1107}\u{1175}\u{11AB} \u{1112}\u{116A}\u{1106}\u{1167}\u{11AB} "];
+/// 빈 화면 파일이면 그 색("#RRGGBB"). blank 폴더의 "빈 화면 RRGGBB"라는 이름만 보고 안다.
+/// 예전 버전은 다른 곳에 만들었고, 파일이 지워졌어도 색만 알면 그릴 수 있다. 그래서 어디의 blank 폴더인지, 파일이 있는지는 따지지 않는다.
+pub fn blank_hex(path: &str) -> Option<String> {
+    let mut parts = path.rsplit(['/', '\\']);
+    let file = parts.next()?;
+    if parts.next()? != "blank" { return None; }
+    let stem = file.rsplit_once('.').map_or(file, |x| x.0);
+    let h = BLANKS.iter().find_map(|b| stem.strip_prefix(b))?;
+    (h.len() == 6 && h.bytes().all(|c| c.is_ascii_hexdigit())).then(|| format!("#{h}"))
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Clipboard { pub clips: Vec<Clip>, pub items: Vec<Proposal>, pub length: f64, /// 복사한 편집과 그때의 싱크. 다른 편집에 붙이면 거기의 싱크를 따르지 않게 값을 적어 준다.
+    pub from: String, pub sync: f64 }
+
+/// 새 프로젝트의 모양. 짧은 변이 1080이다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Shape { Wide, Square, Tall }
+impl Shape {
+    pub fn parse(s: &str) -> Option<Shape> { match s { "wide" => Some(Shape::Wide), "square" => Some(Shape::Square), "tall" => Some(Shape::Tall), _ => None } }
+    pub fn size(self) -> (i64, i64) { match self { Shape::Wide => (1920, 1080), Shape::Square => (1080, 1080), Shape::Tall => (1080, 1920) } }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn 빈_프로젝트는_놓는_만큼_늘어난다() {
+        let mut p = Project::new("project-a", None, 0.0, 0.0);
+        p.clips = Some(vec![]);
+        p.grow(5.0, "b.mp4");
+        assert_eq!((p.duration, p.track().len()), (5.0, 1));
+        p.grow(700.0, "b.mp4");
+        assert_eq!((p.duration, p.track().len(), p.track()[0].end), (700.0, 2, 600.0));
+        p.grow(100.0, "b.mp4");
+        assert_eq!(p.duration, 700.0);
+        let id = p.track()[0].id.clone();
+        p.trim(&id, 0.0, 10.0);
+        assert_eq!(p.duration, 110.0);
+        let board = p.copy_range(0.0, 10.0);
+        assert_eq!(board.length, 10.0);
+        p.paste(&board, 110.0);
+        assert_eq!(p.duration, 120.0);
+        assert!(!Project::new("/a/b.mov", None, 3.0, 0.0).name().is_empty());
+    }
+
+    /// 앱에서 고를 수 있는 값의 양 끝을 모두 넣은 편집.
+    fn full(lo: bool) -> Project {
+        let v = |a: f64, b: f64| if lo { a } else { b };
+        let mut p = Project::new("/a/화면.mov", Some("/a/얼굴.mov"), 0.0, 3600.5);
+        p.clips = Some(vec![
+            Clip { id: "a".into(), path: "/a/화면.mov".into(), face: Some("/a/얼굴.mov".into()), start: 0.0, end: 1800.25, offset: None, volume: None },
+            Clip { id: "b".into(), path: "/a/둘.mp4".into(), face: None, start: 12.5, end: 12.7, offset: Some(v(-10.0, 10.0)), volume: Some(v(0.0, 2.0)) }]);
+        p.duration = p.track().iter().map(Clip::length).sum();
+        for (i, k) in [Kind::Cut, Kind::Layout, Kind::Caption, Kind::Text, Kind::Effect, Kind::Image, Kind::Sound].into_iter().enumerate() {
+            let mut q = Proposal::manual(k, i as f64, i as f64 + 0.05).note("메모");
+            (q.scale, q.x, q.y, q.volume, q.trim, q.text, q.path) = (Some(v(0.05, 5.0)), Some(v(0.02, 0.98)), Some(v(0.02, 0.98)), Some(v(0.0, 2.0)), Some(v(0.0, 7200.0)), Some("글".into()), Some("/a/b.png".into()));
+            p.proposals.push(q);
+        }
+        let mut q = Proposal::new(Kind::Sync, 0.0, 0.0);
+        q.offset = Some(v(-10.0, 10.0));
+        p.proposals.push(q);
+        let s = &mut p.settings;
+        (s.silence_min, s.silence_pad, s.silence_threshold_db, s.pip_scale, s.pip_x, s.pip_y) = (v(0.3, 10.0), v(0.0, 1.0), Some(v(-100.0, 0.0)), v(0.1, 0.9), Some(v(0.0, 1.0)), Some(v(0.0, 1.0)));
+        (s.layout_transition, s.caption_size, s.music_volume, s.mic_volume, s.system_volume, s.swap_audio) = (v(0.0, 1.5), v(0.5, 2.5), v(0.0, 1.0), v(0.0, 2.0), v(0.0, 2.0), !lo);
+        p.canvas = Some(vec![1080, 1920]);
+        p.screen_duration = Some(3600.25);
+        p.words = Some([("/a/화면.mov".to_string(), vec![Spoken { s: -0.02, e: 0.4, t: "안녕".into() }, Spoken { s: 0.4, e: 0.4, t: "네".into() }])].into());
+        p
+    }
+    #[test]
+    fn 정상_파일은_그대로_읽는다() {
+        for p in [full(true), full(false), Project::new("/a/b.mov", None, 3.25, 0.0), Project::new("project-a", None, 0.0, 0.0)] {
+            assert_eq!(Project::load(&serde_json::to_vec(&p).unwrap()), Some(p));
+        }
+    }
+
+    /// 손으로 고친 파일의 터무니없는 숫자. 고치지 않으면 뒤의 계산이 메모리를 다 쓰거나 음수 자리를 읽는다.
+    #[test]
+    fn 말이_안_되는_숫자는_바로잡는다() {
+        let mut v = serde_json::to_value(full(false)).unwrap();
+        v["duration"] = (1e300).into();
+        v["faceDuration"] = (-5).into();
+        for (k, x) in [("silenceMin", -1.0), ("silencePad", 1e9), ("silenceThresholdDB", -1e9), ("pipScale", 1e12), ("pipX", 1e9), ("layoutTransition", -4.0), ("captionSize", 1e6), ("musicVolume", -3.0), ("micVolume", 1e9), ("systemVolume", 1e9)] { v["settings"][k] = x.into(); }
+        let clip = |a: f64, b: f64| serde_json::json!({ "id": "c", "path": "/a/화면.mov", "start": a, "end": b, "offset": 1e200, "volume": -7 });
+        v["clips"] = serde_json::json!([clip(-50.0, 10.0), clip(5.0, 5.0), clip(9.0, 3.0), clip(1e300, 1e301), clip(3.0, 1e300), clip(0.0, 7.0), { "id": "글자", "path": 3, "start": 0, "end": 1 }]);
+        let item = |kind: &str, a: f64, b: f64| { let mut q = serde_json::to_value(Proposal::manual(Kind::Image, a, b)).unwrap(); q["kind"] = kind.into(); q["scale"] = (1e30).into(); q["x"] = (-1e30).into(); q["volume"] = (99).into(); q["trim"] = (-9).into(); q };
+        v["proposals"] = serde_json::json!([item("image", -1e9, 1e300), item("cut", 5.0, 5.0), item("sound", 9.0, 2.0), item("sync", 0.0, 0.0), item("모르는 것", 0.0, 1.0)]);
+        v["words"]["/a/화면.mov"].as_array_mut().unwrap().push(serde_json::json!({ "s": 1e200, "e": 1e201, "t": "끝" }));
+        let p = Project::load(&serde_json::to_vec(&v).unwrap()).unwrap();
+        let t = p.track();
+        assert_eq!(t.iter().map(|c| (c.start, c.end)).collect::<Vec<_>>(), [(0.0, 10.0), (3.0, DAY - 7.0)], "남은 영상");
+        assert_eq!((p.duration, p.face_duration), (DAY, 0.0));
+        assert_eq!((t[0].offset, t[0].volume), (Some(DAY), Some(0.0)));
+        assert_eq!(p.proposals.iter().map(|q| (q.kind, q.start, q.end)).collect::<Vec<_>>(), [(Kind::Image, 0.0, DAY), (Kind::Sync, 0.0, 0.0)]);
+        let q = &p.proposals[0];
+        assert_eq!((q.scale, q.x, q.volume, q.trim), (Some(10.0), Some(-1.0), Some(2.0), Some(0.0)));
+        let s = &p.settings;
+        assert_eq!((s.silence_min, s.silence_pad, s.silence_threshold_db, s.pip_scale, s.pip_x), (0.05, 60.0, Some(-200.0), 2.0, Some(2.0)));
+        assert_eq!((s.layout_transition, s.caption_size, s.music_volume, s.mic_volume, s.system_volume), (0.0, 10.0, 0.0, 2.0, 2.0));
+        assert_eq!(p.words.as_ref().unwrap()["/a/화면.mov"].len(), 2);
+        assert!(!p.broken() && !p.segments().is_empty() && !p.tokens().is_empty());
+        assert_eq!(crate::analysis::Files::default().timeline_db(&p, 0).len(), (DAY / crate::analysis::WINDOW) as usize);
+        // 고친 파일을 다시 저장하고 읽어도 그대로다.
+        assert_eq!(Project::load(&serde_json::to_vec(&p).unwrap()), Some(p));
+    }
+    #[test]
+    fn 길이를_모르면_영상에서_다시_센다() {
+        let whole = full(true);
+        let mut v = serde_json::to_value(&whole).unwrap();
+        v["duration"] = Value::Null;
+        assert_eq!(Project::load(&serde_json::to_vec(&v).unwrap()), Some(whole));
+        v["clips"] = Value::Null;
+        assert_eq!(Project::load(&serde_json::to_vec(&v).unwrap()), None);
+        // 영상이 하나도 없는 새 프로젝트에 길이만 적혀 있으면 없는 영상을 찾게 된다.
+        let p = Project::load(br#"{"screenPath":"project-a","duration":30,"faceDuration":0}"#).unwrap();
+        assert!(p.duration == 0.0 && p.segments().is_empty());
+    }
+}

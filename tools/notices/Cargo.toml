@@ -1,0 +1,11 @@
+[package]
+name = "duocut-notices"
+description = "실행 파일에 들어가는 남의 코드의 라이선스 글을 모은다"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true

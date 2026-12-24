@@ -1,0 +1,57 @@
+name: 안 되는 것이 있어요
+description: 오류가 나거나, 멈추거나, 결과가 이상할 때
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        이 글은 누구나 볼 수 있습니다. **녹화 영상, 대본, 키(`mcp-key`, API 키, 메신저 토큰)는 올리지 마세요.**
+        보안 문제는 여기에 쓰지 말고, 이 저장소의 `Security and quality` 탭에서 `Report a vulnerability`로 알려 주세요.
+  - type: dropdown
+    id: os
+    attributes:
+      label: 운영체제
+      options: [맥, 윈도우 11, 윈도우 10]
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: 운영체제의 판 번호와 컴퓨터
+      description: 맥은 애플 메뉴 > 이 Mac에 관하여, 윈도우는 설정 > 시스템 > 정보에 있습니다.
+      placeholder: 예) macOS 26.2, 애플 M2 / 윈도우 11 25H2, 인텔 i5, 그래픽 카드 이름
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: 앱의 판 번호
+      description: 맥은 화면 맨 위 DuoCut > DuoCut 정보, 윈도우는 실행 파일을 오른쪽 단추로 눌러 속성 > 자세히에 있습니다. 직접 만들었으면 소스를 받은 날짜도 적어 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 무슨 일이 있었나요?
+      description: 무엇을 했을 때, 무엇을 기대했고, 실제로는 어떻게 됐는지 적어 주세요. 화면에 나온 오류 글은 그대로 옮겨 주세요.
+      placeholder: |
+        1. 새 프로젝트를 만들고 아이폰 영상을 넣었습니다.
+        2. 내보내기를 눌렀습니다.
+        3. 30%에서 멈추고 "…"라고 나왔습니다.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: 앱의 기록 파일
+      description: |
+        `duocut.log`의 마지막 부분을 붙여 주세요. 맥은 `~/Library/Application Support/DuoCutRust`, 윈도우는 `%APPDATA%\DuoCutRust`에 있습니다.
+        **파일 이름, 폴더 이름, 사용자 이름이 들어 있을 수 있습니다. 붙이기 전에 읽어 보고, 보이고 싶지 않은 것은 지워 주세요.**
+      render: text
+  - type: checkboxes
+    id: private
+    attributes:
+      label: 올리기 전에
+      options:
+        - label: 개인 정보와 키가 들어 있지 않은지 확인했습니다.
+          required: true
