@@ -17,6 +17,8 @@ DuoCut edits a screen recording and a face recording together. No subscription, 
 
 ![The editor](docs/images/editor.png)
 
+![Type "cut the stumbles" in Korean and the AI trims that part. The 14-second wait is cut out](docs/images/demo.gif)
+
 - **Tell it what to do.** Type "take out the parts where I stumble" and AI makes the edit. Use the Claude Code or Codex you installed and signed in to yourself, your own API key, or a model on your own computer. Usage is billed under your own agreement with that provider, not by DuoCut, and you can edit without AI too.
 - **Delete the text, cut the video.** Remove a word from the transcript and that moment is gone from the video. Syncing the two recordings and cutting the silences are automatic.
 - **Make what you don't have.** The app makes sound effects and music for free, and motion graphics on your own computer. Images, video and speech cost whatever your AI provider charges.
