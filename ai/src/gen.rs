@@ -88,13 +88,16 @@ pub async fn gemini_video(prompt: &str, seconds: f64, shape: &str, image: Option
 }
 /// 구글이 미리 만들어 둔 목소리(2026-12 공식 문서). 어느 것이든 한국어를 읽는다.
 pub const GEMINI_VOICES: [&str; 30] = ["Kore", "Zephyr", "Puck", "Charon", "Fenrir", "Leda", "Orus", "Aoede", "Callirrhoe", "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome", "Algenib", "Rasalgethi", "Laomedeia", "Achernar", "Alnilam", "Schedar", "Gacrux", "Pulcherrima", "Achird", "Zubenelgenubi", "Vindemiatrix", "Sadachbia", "Sadaltager", "Sulafat"];
-fn reading(text: &str, voice: &str) -> Value {
+/// 말투는 글과 따로 보낸다. 글에 섞으면 그것까지 소리 내어 읽는다. https://ai.google.dev/gemini-api/docs/speech-generation
+fn reading(text: &str, voice: &str, tone: &str) -> Value {
     let v = GEMINI_VOICES.iter().find(|v| v.eq_ignore_ascii_case(voice.trim())).unwrap_or(&GEMINI_VOICES[0]);
-    json!({ "model": "gemini-3.8-flash-tts", "store": false, "input": [{ "type": "user_input", "content": [{ "type": "text", "text": text }] }], "response_format": { "type": "audio", "mime_type": "audio/wav" }, "generation_config": { "speech_config": [{ "voice": v }] } })
+    let mut said = json!({ "type": "text", "text": text });
+    if !tone.trim().is_empty() { said["annotations"] = json!([{ "type": "speech_metadata", "style": tone.trim() }]); }
+    json!({ "model": "gemini-3.8-flash-tts", "store": false, "input": [{ "type": "user_input", "content": [said] }], "response_format": { "type": "audio", "mime_type": "audio/wav" }, "generation_config": { "speech_config": [{ "voice": v }] } })
 }
 /// 글을 읽은 소리(wav, 24kHz). 모르는 목소리면 첫 번째 것으로 읽는다.
-pub async fn gemini_voice(text: &str, voice: &str) -> Res<Vec<u8>> {
-    let d = gemini(reading(text, voice), "audio").await?;
+pub async fn gemini_voice(text: &str, voice: &str, tone: &str) -> Res<Vec<u8>> {
+    let d = gemini(reading(text, voice, tone), "audio").await?;
     if d.starts_with(b"RIFF") { Ok(d) } else { Err("구글이 보낸 소리를 읽지 못했습니다".into()) }
 }
 pub fn video_seconds(s: f64) -> i64 { s.clamp(3.0, 15.0).round() as i64 }
@@ -163,7 +166,7 @@ mod tests {
 
     #[test]
     fn 고른_목소리로_읽게_한다() {
-        let voice = |v: &str| reading("안녕", v)["generation_config"]["speech_config"][0]["voice"].clone();
+        let voice = |v: &str| reading("안녕", v, " ")["generation_config"]["speech_config"][0]["voice"].clone();
         assert_eq!([voice("puck"), voice(""), voice("없는 목소리")], ["Puck", "Kore", "Kore"]);
         let o = json!({ "steps": [{ "type": "model_output", "content": [{ "type": "audio", "data": "UklGRg==" }] }] });
         assert_eq!(pick(&o, "audio").unwrap(), Found::Data(b"RIFF".to_vec()));

@@ -6,6 +6,7 @@ use std::{path::{Path, PathBuf}, sync::Arc, time::{Duration, Instant}};
 mod doors;
 mod remote;
 mod state;
+mod tube;
 mod voices;
 
 /// 끝나면 지우는 시험 폴더

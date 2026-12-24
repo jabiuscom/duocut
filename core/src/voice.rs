@@ -157,13 +157,11 @@ fn clear(x: &mut [f32], loud: f64) {
         if env > from { *v *= (env / from).powf(-0.6) as f32; }
     }
 }
-/// 길이는 그대로 두고 높이를 r배로. 비슷한 자리끼리 겹쳐 길이를 r배로 늘린 다음(WSOLA) 그만큼 빨리 읽는다.
-fn pitch(x: &[f32], r: f64) -> Vec<f32> {
+/// 높이는 그대로 두고 길이를 r배로. 비슷한 자리끼리 겹친다(WSOLA). 끝에 조금 남는다.
+fn stretch(src: &[f32], r: f64) -> Vec<f32> {
     const W: usize = 2048; const H: usize = W / 2; const SEEK: i64 = 600;
-    let mut src = x.to_vec();
-    if r > 1.0 { Biquad::low(20000.0 / r, 0.707).all(&mut src); }
     let at = |i: i64| if i >= 0 && (i as usize) < src.len() { src[i as usize] } else { 0.0 };
-    let long = (x.len() as f64 * r) as usize + W;
+    let long = (src.len() as f64 * r) as usize + W;
     let (mut out, mut last) = (vec![0f32; long + W], 0i64);
     let win: Vec<f32> = (0..W).map(|i| (0.5 - 0.5 * (2.0 * PI * i as f64 / W as f64).cos()) as f32).collect();
     let mut k = 0usize;
@@ -180,6 +178,13 @@ fn pitch(x: &[f32], r: f64) -> Vec<f32> {
         for i in 0..W { out[k * H + i] += at(best + i as i64) * win[i]; }
         last = best; k += 1;
     }
+    out
+}
+/// 길이는 그대로 두고 높이를 r배로. 길이를 r배로 늘린 다음 그만큼 빨리 읽는다.
+fn pitch(x: &[f32], r: f64) -> Vec<f32> {
+    let mut src = x.to_vec();
+    if r > 1.0 { Biquad::low(20000.0 / r, 0.707).all(&mut src); }
+    let out = stretch(&src, r);
     (0..x.len()).map(|i| {
         let p = i as f64 * r; let (j, f) = (p as usize, p.fract() as f32);
         let g = |k: usize| out.get(k).copied().unwrap_or(0.0);
@@ -326,6 +331,16 @@ pub fn render(src: &Path, ch: usize, how: &How, to: &Path, go: &dyn Fn(f64) -> R
     if made.is_err() { let _ = std::fs::remove_file(to); }
     made
 }
+/// src를 높이는 그대로 두고 k배 빨리 읽은 것으로 만든다. 한 마디씩 하는 나레이션에 쓰므로 통째로 읽는다.
+pub fn faster(src: &Path, ch: usize, k: f64, to: &Path) -> Result<(), String> {
+    let why = |e: std::io::Error| format!("소리 파일을 다루지 못했습니다: {e}");
+    let mut raw = Raw::open(src, ch.max(1)).map_err(why)?;
+    if raw.len == 0 { return Err("소리가 비어 있습니다".into()); }
+    let n = raw.len;
+    let (x, len) = (stretch(&raw.read(0, n).map_err(why)?, 1.0 / k), (n as f64 / k) as usize);
+    let made = (|| { let mut w = Wav::new(to, 1, len)?; for v in &x[..len] { w.put(*v)?; } w.done() })();
+    made.map_err(|e| { let _ = std::fs::remove_file(to); why(e) })
+}
 /// src를 그대로 wav로 옮긴다(소리만 꺼내기).
 pub fn copy(src: &Path, ch: usize, to: &Path) -> Result<(), String> {
     let why = |e: std::io::Error| format!("소리를 저장하지 못했습니다: {e}");
@@ -437,6 +452,19 @@ mod tests {
         // 메아리는 말이 멎은 뒤에도 들린다.
         let y = through("echo2", &x, &How { effect: Some("echo".into()), ..Default::default() });
         assert!(rms(&y[RATE + RATE / 10..RATE + RATE / 4]) > 0.01);
+    }
+    #[test]
+    fn 높이는_그대로_두고_빨리_읽는다() {
+        let d = std::env::temp_dir().join(format!("duocut-voice-fast-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (src, to) = (d.join("a.pcm"), d.join("b.wav"));
+        std::fs::write(&src, sine(300.0, 0.3, 3.0).iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>()).unwrap();
+        faster(&src, 1, 1.5, &to).unwrap();
+        let w = std::fs::read(&to).unwrap();
+        let x: Vec<f32> = w[44..].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32767.0).collect();
+        assert_eq!(x.len(), RATE * 2);
+        assert!(has(&x[4800..91_200], 300.0) > 0.25 && has(&x[4800..91_200], 450.0) < 0.02, "{} {}", has(&x[4800..91_200], 300.0), has(&x[4800..91_200], 450.0));
+        std::fs::remove_dir_all(&d).unwrap();
     }
     #[test]
     fn 그만두면_남기지_않는다() {

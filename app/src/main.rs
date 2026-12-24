@@ -18,6 +18,7 @@ mod talk;
 mod tell;
 mod tools;
 mod voices;
+mod youtube;
 #[cfg(all(test, target_os = "macos"))]
 mod tests;
 
@@ -46,7 +47,7 @@ async fn media(c: S<'_>) -> Res<Value> { let c = c.inner().clone(); work(move ||
 #[tauri::command]
 async fn pick(app: tauri::AppHandle, title: String, kinds: Vec<String>, many: bool) -> Res<Vec<String>> {
     work(move || {
-        let ext: Vec<&str> = kinds.iter().flat_map(|k| match k.as_str() { "video" => state::VIDEO, "image" => state::pictures(), "sound" => state::SOUND, _ => &["json"] }).copied().collect();
+        let ext: Vec<&str> = kinds.iter().flat_map(|k| match k.as_str() { "video" => state::VIDEO, "image" => state::pictures(), "sound" => state::SOUND, "text" => &["txt", "md", "srt", "vtt"], _ => &["json"] }).copied().collect();
         let d = app.dialog().file().set_title(title).add_filter("파일", &ext);
         let v = if many { d.blocking_pick_files().unwrap_or_default() } else { d.blocking_pick_file().into_iter().collect() };
         Ok(v.into_iter().filter_map(|f| f.into_path().ok()).map(|p| p.to_string_lossy().into()).collect())
@@ -100,6 +101,19 @@ async fn reveal(app: tauri::AppHandle, c: S<'_>, path: String) -> Res<()> {
     #[cfg(windows)] let mut k = if text { let mut k = std::process::Command::new("notepad.exe"); k.arg(&p); k } else { let mut k = std::process::Command::new("explorer.exe"); if p.is_file() { k.arg("/select,").arg(&p); } else { k.arg(&p); } k };
     k.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
+/// 나레이션 대본으로 쓸 글 파일을 읽는다. 사용자가 방금 고른 파일이다.
+#[tauri::command]
+async fn read_text(path: String) -> Res<String> {
+    work(move || {
+        let p = PathBuf::from(&path);
+        if !p.extension().is_some_and(|e| ["txt", "md", "srt", "vtt"].contains(&&*e.to_string_lossy().to_lowercase())) { return Err("글 파일(txt, md, srt, vtt)을 골라 주세요".into()); }
+        if p.metadata().map_err(|_| "파일을 읽지 못했습니다")?.len() > 1 << 20 { return Err("파일이 너무 큽니다. 1MB까지 읽을 수 있습니다".into()); }
+        String::from_utf8(std::fs::read(&p).map_err(|e| format!("파일을 읽지 못했습니다: {e}"))?).map(|t| t.trim_start_matches('\u{feff}').replace("\r\n", "\n")).map_err(|_| "글자를 알아볼 수 없습니다. 파일을 UTF-8로 저장해 주세요".into())
+    }).await
+}
+/// 고른 목소리로 한 마디를 읽어 들려준다. (형식, base64)
+#[tauri::command]
+async fn voice_sample(c: S<'_>, r: make::Request) -> Res<(String, String)> { let c = c.inner().clone(); work(move || voices::sample(&c, r)).await }
 /// 안내에 나오는 주소를 브라우저로 연다. 화면이 준 주소를 그대로 열지 않고 정해 둔 것만 연다.
 #[tauri::command]
 async fn visit(c: S<'_>, what: String) -> Res<()> {
@@ -107,10 +121,35 @@ async fn visit(c: S<'_>, what: String) -> Res<()> {
         "releases" => concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest").into(), "connect" => concat!(env!("CARGO_PKG_REPOSITORY"), "/blob/main/docs/connect.md").into(),
         "claudeInstall" => "https://code.claude.com/docs/ko/terminal-guide".into(), "codexInstall" => "https://learn.chatgpt.com/ko-KR/docs/codex/cli".into(),
         "anthropicKey" => "https://platform.claude.com/keys/api-keys".into(), "openaiKey" => "https://platform.openai.com/api-keys".into(), "geminiKey" => "https://aistudio.google.com/apikey".into(), "elevenlabsKey" => "https://elevenlabs.io/app/developers/api-keys".into(),
-        "ollama" => "https://ollama.com/download".into(), "lmstudio" => "https://lmstudio.ai/download".into(), "node" => "https://nodejs.org/ko/download".into(), "youtubeUpload" => "https://www.youtube.com/upload".into(), "instagram" => "https://www.instagram.com/".into(), "tiktokUpload" => "https://www.tiktok.com/upload".into(), "mic" if cfg!(target_os = "macos") => "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone".into(), "connectors" => "https://claude.ai/customize/connectors".into(), _ => return Err("모르는 주소입니다".into()) };
+        "ollama" => "https://ollama.com/download".into(), "lmstudio" => "https://lmstudio.ai/download".into(), "node" => "https://nodejs.org/ko/download".into(), "youtubeUpload" => "https://www.youtube.com/upload".into(), "googleProject" => "https://console.cloud.google.com/projectcreate".into(), "googleApi" => "https://console.cloud.google.com/apis/library/youtube.googleapis.com".into(), "googleAuth" => "https://console.cloud.google.com/auth/overview".into(), "googleClients" => "https://console.cloud.google.com/auth/clients".into(),
+        "googleApps" => "https://myaccount.google.com/connections".into(), "youtubeTerms" => "https://www.youtube.com/t/terms".into(), "googlePrivacy" => "https://policies.google.com/privacy".into(), "youtubeStudio" => "https://studio.youtube.com/".into(), "privacy" => concat!(env!("CARGO_PKG_REPOSITORY"), "/blob/main/docs/privacy.md").into(),
+        "instagram" => "https://www.instagram.com/".into(), "tiktokUpload" => "https://www.tiktok.com/upload".into(), "mic" if cfg!(target_os = "macos") => "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone".into(), "connectors" => "https://claude.ai/customize/connectors".into(), _ => return Err("모르는 주소입니다".into()) };
+    browse(&url)
+}
+fn browse(url: &str) -> Res<()> {
     #[cfg(target_os = "macos")] let r = std::process::Command::new("/usr/bin/open").arg(url).spawn();
-    #[cfg(windows)] let r = std::process::Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", &url]).spawn();
+    #[cfg(windows)] let r = std::process::Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", url]).spawn();
     r.map(|_| ()).map_err(|e| e.to_string())
+}
+
+// 유튜브
+#[tauri::command]
+async fn youtube_view(c: S<'_>) -> Res<Value> { Ok(youtube::view(&c)) }
+#[tauri::command]
+async fn youtube_client(c: S<'_>, id: String, secret: String) -> Res<()> { let c = c.inner().clone(); work(move || youtube::client(&c, &id, &secret)).await }
+#[tauri::command]
+async fn youtube_file(c: S<'_>, path: String) -> Res<()> { let c = c.inner().clone(); work(move || youtube::client_file(&c, &path)).await }
+#[tauri::command]
+async fn youtube_connect(c: S<'_>) -> Res<String> { youtube::connect(&c, browse).await }
+#[tauri::command]
+async fn youtube_disconnect(c: S<'_>, all: bool) -> Res<String> { youtube::disconnect(&c, all).await }
+#[tauri::command]
+async fn youtube_upload(c: S<'_>, u: youtube::Upload) -> Res<()> { let c = c.inner().clone(); work(move || youtube::upload(&c, u)).await }
+/// what: login(로그인 기다리기 그만), upload(올리기 멈춤), done(끝난 알림 치우기), open(올린 영상 열기)
+#[tauri::command]
+async fn youtube_do(c: S<'_>, what: String) -> Res<()> {
+    match what.as_str() { "login" => youtube::give_up(&c), "upload" => youtube::stop(&c), "done" => youtube::clear(&c), "open" => browse(youtube::view(&c)["sending"]["link"].as_str().ok_or("올린 영상이 없습니다")?)?, _ => return Err("모르는 일입니다".into()) }
+    Ok(())
 }
 /// 함께 들어 있는 남의 코드의 고지문. 맥은 앱 묶음의 Resources에 있다. 윈도우는 실행 파일 하나만 나눠 주므로 그 안에 넣어 두고(build.rs), 저장 폴더에 꺼내서 보여 준다.
 fn notices(app: &tauri::AppHandle, data: &std::path::Path) -> Option<PathBuf> {
@@ -347,7 +386,7 @@ fn main() {
                         // 편집이 정말 바뀌었을 때만 미리보기를 다시 만든다.
                         "state" => { let _ = h.run_on_main_thread(move || {
                             let c = h2.state::<Arc<Core>>();
-                            let p = c.project().map(|mut p| { p.post = None; p });   // 올릴 글을 적는 동안 미리보기를 다시 만들지 않는다
+                            let p = c.project().map(|mut p| { p.post = None; p.script = None; p });   // 올릴 글을 적는 동안 미리보기를 다시 만들지 않는다
                             let mut s = lock(&shown);
                             if *s == p { return; }
                             // 다른 편집은 처음부터 본다. 닫는 동안에도 예전 영상이 재생되고 있어서, now가 그 시각을 여기에 적어 놓았다.
@@ -383,7 +422,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![tool, view, media, pick, pick_folder, home, recordings, assets, thumb, picture, make_options, make_cost, paid_voices, voice_options, recording, note, answer, reveal, visit, general, set_folder, set_language, set_outside, habits, set_pref, set_start, start_here, newest,
+        .invoke_handler(tauri::generate_handler![tool, view, media, pick, pick_folder, home, recordings, assets, thumb, picture, make_options, make_cost, paid_voices, youtube_view, youtube_client, youtube_file, youtube_connect, youtube_disconnect, youtube_upload, youtube_do, voice_options, read_text, voice_sample, recording, note, answer, reveal, visit, general, set_folder, set_language, set_outside, habits, set_pref, set_start, start_here, newest,
             remote_view, remote_connect, remote_disconnect, remote_code, remote_set, remote_test, makers, makers_save, maker_ping, read_flow, links, links_save, link_key, find_links,
             place, play, play_out, mark, seek, now, stage_frame, stage_audio, picked, ai_view, ai_choose, ai_edit, ai_key, ai_models, ai_check, ai_signed, ai_send, ai_stop, ai_new])
         .build(tauri::generate_context!())

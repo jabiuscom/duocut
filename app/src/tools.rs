@@ -24,6 +24,7 @@ pub fn list() -> Vec<ToolDef> {
     let (int, bool) = (json!({ "type": "integer" }), json!({ "type": "boolean" }));
     let put = json!({ "type": "string", "enum": ["layer", "clip", "none"], "description": "layer=타임라인 위에 얹기(기본), clip=본 영상으로 이어 붙이기(그림은 seconds초짜리 장면이 된다), none=보관함에만. clip은 다 된 차례로 맨 뒤에 붙으니, 장면을 여럿 만들 때는 wait_job으로 앞의 것이 끝난 것을 본 다음에 다음 것을 시작한다" });
     let color = json!({ "type": "string", "description": "#RRGGBB" });
+    let reader = json!({ "type": "string", "enum": ["system", "gemini", "elevenlabs"] });
     let site = json!({ "type": "string", "enum": social::PLACES.iter().map(|p| p.id).collect::<Vec<_>>() });
     let ranges = json!({ "type": "array", "description": "[[처음 번호, 끝 번호], …] 끝 번호도 포함. 한 단어면 [5,5]", "items": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 } });
     vec![
@@ -76,11 +77,13 @@ pub fn list() -> Vec<ToolDef> {
         t("generate_image", "이미지를 만든다(유료, 사용자 허락 필요. engine이면 내 컴퓨터의 모델). 사람이 읽을 글자는 되도록 그림에 넣지 않는다. 실제 있는 사람의 모습을 허락 없이 진짜처럼 만들지 않는다.",
             json!({ "prompt": s, "provider": { "type": "string", "enum": ["openai", "gemini"] }, "engine": s, "seconds": num, "shape": shape, "transparent": bool, "put": put, "at": num, "end": num, "scale": num, "place": place }), &["prompt"]),
         t("generate_video", "짧은 영상(3~15초)을 만든다(유료, 사용자 허락 필요). imagePath를 주면 그 그림에서 시작한다. 모양은 wide나 tall(직접 연결한 모델은 square도 된다). 실제 있는 사람의 모습을 허락 없이 진짜처럼 만들지 않는다.", json!({ "prompt": s, "seconds": num, "engine": s, "shape": shape, "imagePath": s, "put": put, "at": num, "scale": num }), &["prompt"]),
-        t("generate_voice", "글을 읽어 음성을 만든다. provider system=무료(이 컴퓨터 목소리. 맥의 목소리는 개인적으로만 쓸 수 있고 공개하는 영상에는 못 쓴다), gemini와 elevenlabs=유료(공개하는 영상용. speed는 gemini에서 듣지 않는다). 생략하면 설정에서 고른 것.", json!({ "text": s, "at": num, "provider": { "type": "string", "enum": ["system", "gemini", "elevenlabs"] }, "engine": s, "voice": s, "speed": num, "volume": num, "put": put }), &["text"]),
+        t("generate_voice", "글을 읽어 음성을 만든다. provider system=무료(이 컴퓨터 목소리. 맥의 목소리는 개인적으로만 쓸 수 있고 공개하는 영상에는 못 쓴다), gemini와 elevenlabs=유료(공개하는 영상용. speed는 gemini에서 듣지 않는다). 생략하면 설정에서 고른 것.", json!({ "text": s, "at": num, "provider": { "type": "string", "enum": ["system", "gemini", "elevenlabs"] }, "engine": s, "voice": s, "speed": num, "tone": s, "volume": num, "put": put }), &["text"]),
         t("generate_sound_effect", "효과음을 넣는다. system(무료)은 whoosh, pop, click, ding, success, error, boom, riser, typing 가운데. elevenlabs(유료)는 설명으로.", json!({ "sound": s, "at": num, "provider": { "type": "string", "enum": ["system", "elevenlabs"] }, "engine": s, "seconds": num, "volume": num, "put": put }), &["sound"]),
         t("generate_music", "배경 음악을 만들어 깐다. system(무료)은 calm, bright, lofi, tense 가운데. elevenlabs(유료)는 설명으로. 설명에 가수·작곡가 이름, 노래·앨범 제목, 가사를 넣지 않는다.", json!({ "mood": s, "seconds": num, "provider": { "type": "string", "enum": ["system", "elevenlabs"] }, "engine": s, "volume": num, "put": put }), &["mood"]),
         t("voice_effect", "녹화나 소리 레이어의 목소리를 다듬거나 바꾼다(무료, 이 컴퓨터에서). denoise=잡음 줄이기, clear=또렷하게, even=크기를 고르게 맞추기, effect=목소리 효과(deep=낮게, high=높게, chipmunk=다람쥐, monster=괴물, robot=로봇, whisper=속삭임, phone=전화기, megaphone=확성기, echo=메아리, cave=동굴). 준 값이 그대로 전부가 된다. 아무것도 주지 않으면 원래 목소리로 돌아간다. id는 영상이나 소리 레이어(생략하면 모두). 다른 사람인 척 속이는 데 쓰지 않는다.", json!({ "id": s, "denoise": bool, "clear": bool, "even": bool, "effect": { "type": "string", "enum": voice::EFFECTS.map(|e| e.0) } }), &[]),
-        t("captions_to_voice", "자막을 이 컴퓨터의 목소리로 읽어 자막 자리마다 넣는다(무료). 맥의 목소리는 개인적으로만 쓸 수 있고 공개하는 영상에는 못 쓴다. mute면 원래 말소리를 끈다. 다시 부르면 전에 읽은 것을 바꾼다.", json!({ "voice": s, "speed": num, "mute": bool }), &[]),
+        t("captions_to_voice", "자막을 읽어 자막 자리마다 넣는다. 다음 자막보다 길면 조금 빨리 읽는다. mute면 원래 말소리를 끈다. 다시 부르면 전에 읽은 것을 바꾼다. provider와 목소리는 generate_voice와 같다. 생략하면 설정에서 고른 것.", json!({ "provider": reader, "engine": s, "voice": s, "speed": num, "tone": s, "mute": bool }), &[]),
+        t("write_script", "나레이션 대본을 적어 둔다(읽지는 않는다). 줄마다 한 마디로 읽고, 빈 줄에서 조금 더 쉰다. 줄 앞에 [0:12]처럼 적으면 완성 영상의 그 시간에 읽는다. 지금 대본은 get_state의 script. 영상에 없는 내용을 지어내지 않는다.", json!({ "text": s }), &["text"]),
+        t("narrate", "대본을 읽어 타임라인에 차례로 넣는다. text를 생략하면 적어 둔 대본. 시간을 적지 않은 줄은 at(생략하면 재생 위치)부터 이어 읽는다. 다시 부르면 전에 넣은 나레이션을 바꾸고, 고치지 않은 줄은 다시 만들지 않는다(돈도 들지 않는다). tone은 말투로 gemini만 듣는다(차분하고 또렷하게). provider와 목소리는 generate_voice와 같다. 사용자가 대본을 볼 수 있게, 시키지 않았으면 먼저 write_script로 적어 두고 묻는다.", json!({ "text": s, "at": num, "provider": reader, "engine": s, "voice": s, "speed": num, "tone": s, "mute": bool }), &[]),
         t("extract_sound", "영상의 말소리를 소리 파일로 꺼내 보관함에 넣는다.", json!({ "id": s }), &["id"]),
         t("check_post", "올리기 전에 그곳의 규칙(길이, 화면 모양, 글자 수, 해시태그)에 맞는지 본다. loudness면 마지막으로 내보낸 영상의 소리 크기도 잰다.", json!({ "place": site, "loudness": bool }), &["place"]),
         t("set_post", "올릴 때 쓸 제목, 설명, 해시태그를 적어 둔다. 준 것만 바뀐다. 올리지는 않는다. 영상에 없는 내용을 지어내지 않는다. 릴스와 틱톡은 제목 칸이 없다.", json!({ "place": site, "title": s, "text": s, "tags": { "type": "string", "description": "#말 #말 처럼 띄어 적는다" } }), &["place"]),
@@ -278,7 +281,17 @@ fn act(c: &Arc<Core>, who: Who, name: &str, a: &Value) -> Res<String> {
             let _b = c.busy("목소리 바꾸는 중…")?;
             voices::apply(c, opt::<String>(a, "id")?.as_deref(), &how)?
         }
-        "captions_to_voice" => { let _b = c.busy("자막 읽는 중…")?; voices::captions(c, &opt::<String>(a, "voice")?.unwrap_or_default(), opt(a, "speed")?.unwrap_or(1.0), opt(a, "mute")?.unwrap_or(false))? }
+        "write_script" => { voices::write(c, &get::<String>(a, "text")?)?; "대본을 적어 두었습니다. 목소리 탭에서 보고 고칠 수 있습니다".into() }
+        "captions_to_voice" | "narrate" => {
+            let mut o = a.as_object().cloned().unwrap_or_default();
+            o.retain(|_, v| !v.is_null());
+            let (text, at, mute) = (opt::<String>(a, "text")?, opt(a, "at")?, opt(a, "mute")?.unwrap_or(false));
+            for k in ["text", "at", "mute"] { o.remove(k); }
+            o.insert("kind".into(), json!("voice"));
+            let r = serde_json::from_value(Value::Object(o)).map_err(|e| format!("값이 올바르지 않습니다: {e}"))?;
+            let _b = c.busy("나레이션 준비 중…")?;
+            if name == "narrate" { if let Some(t) = &text { voices::write(c, t)?; } voices::script(c, who, r, at, mute)? } else { voices::captions(c, who, r, mute)? }
+        }
         "extract_sound" => { let _b = c.busy("소리 꺼내는 중…")?; voices::extract(c, &get::<String>(a, "id")?)? }
         "check_post" => social::check(c, &get::<String>(a, "place")?, opt(a, "loudness")?.unwrap_or(false))?.to_string(),
         "set_post" => { social::write(c, &get::<String>(a, "place")?, opt(a, "title")?, opt(a, "text")?, opt(a, "tags")?)?; "올릴 글을 적어 두었습니다".into() }

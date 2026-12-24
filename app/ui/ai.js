@@ -129,10 +129,10 @@ listen('jobs', e => { const was = jobs; jobs = e.payload; drawJobs(); for (const
 const copyText = t => { const a = el('textarea', { value: t }); document.body.append(a); a.select(); document.execCommand('copy'); a.remove(); toast('복사했습니다'); };
 const visit = what => invoke('visit', { what }).catch(e => toast(String(e)));
 function settings(page = 'general', job = 'chat') {
-  const nav = el('nav'), body = el('div', { className: 'page scroll' }), names = { general: '일반', edit: '편집', keys: '단축키', ai: 'AI 고르기', remote: '메신저', outside: '바깥 AI', makers: '로컬 모델', links: '외부 도구' };
+  const nav = el('nav'), body = el('div', { className: 'page scroll' }), names = { general: '일반', edit: '편집', keys: '단축키', ai: 'AI 고르기', remote: '메신저', youtube: '유튜브', outside: '바깥 AI', makers: '로컬 모델', links: '외부 도구' };
   // 쪽마다 새 상자에 그린다. 늦게 온 답이 이미 넘긴 쪽을 덮지 않게.
   const show = p => { nav.replaceChildren(...Object.entries(names).map(([k, v]) => btn(v, () => show(k), k === p ? 'on' : ''))); const page = el('div'); body.replaceChildren(page); Promise.resolve(PAGES[p](page, job)).catch(e => toast(String(e))); };
-  modal('설정', el('div', { className: 'setbody' }, nav, body), { cls: 'big', onclose: () => { loadMake(); who().then(() => { if (!st.open) loadHome(); else if (['media', 'asset', 'script', 'caption'].includes(tab)) go(tab); }); } }); show(page);
+  modal('설정', el('div', { className: 'setbody' }, nav, body), { cls: 'big', onclose: () => { loadMake(); who().then(() => { if (!st.open) loadHome(); else if (['media', 'asset', 'script', 'caption', 'post'].includes(tab)) go(tab); }); } }); show(page);
 }
 let remoteKind = 'telegram', remoteBox = null;
 // 토큰을 적는 중이면 다시 그리지 않는다. 적던 것이 지워진다.

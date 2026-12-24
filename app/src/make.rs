@@ -25,11 +25,12 @@ pub struct Request {
     pub kind: Make, pub provider: Option<Provider>, /// 직접 연결한 로컬 모델의 id나 이름
     pub engine: Option<String>, /// 설명, 읽을 글, 효과음·분위기 이름
     pub prompt: String, pub code: Option<String>, pub template: String, pub seconds: Option<f64>, pub transparent: bool, pub shape: Option<String>, pub image_path: Option<String>,
-    pub voice: Option<String>, pub speed: f64, pub accent: String, /// layer, clip, none
+    pub voice: Option<String>, pub speed: f64, /// 말투(차분하게…). Gemini만 듣는다
+    pub tone: String, pub accent: String, /// layer, clip, none
     pub put: String, pub start: Option<f64>, pub end: Option<f64>, pub scale: Option<f64>, pub place: Option<Place>, pub volume: Option<f64>,
 }
 impl Default for Request {
-    fn default() -> Self { Request { kind: Make::Motion, provider: None, engine: None, prompt: String::new(), code: None, template: "title".into(), seconds: None, transparent: false, shape: None, image_path: None, voice: None, speed: 1.0, accent: "#21CCD6".into(), put: "layer".into(), start: None, end: None, scale: None, place: None, volume: None } }
+    fn default() -> Self { Request { kind: Make::Motion, provider: None, engine: None, prompt: String::new(), code: None, template: "title".into(), seconds: None, transparent: false, shape: None, image_path: None, voice: None, speed: 1.0, tone: String::new(), accent: "#21CCD6".into(), put: "layer".into(), start: None, end: None, scale: None, place: None, volume: None } }
 }
 impl Request {
     /// 사람에게 보일 설명. 앱이 만드는 소리는 고른 것의 이름이다(bright → 밝은)
@@ -91,12 +92,8 @@ pub fn cost(c: &Core, mut r: Request) -> Res<Option<String>> {
     Ok(r.cost())
 }
 
-/// 만들기를 시작하고 작업 번호를 바로 준다. 사용자가 화면에서 누른 것이 아니면 돈이 들거나 바깥으로 보내거나 코드를 돌리기 전에 허락을 받는다.
-pub fn start(c: &Arc<Core>, who: Who, mut r: Request) -> Res<String> {
-    if r.engine.as_deref() == Some("") { r.engine = None; }
-    if r.image_path.as_deref() == Some("") { r.image_path = None; }
-    if r.prompt.trim().is_empty() && r.code.is_none() { return Err("내용이 비어 있습니다".into()); }
-    if let Some(p) = &r.image_path { if !is_image(p) { return Err(unusable(p)); } if !Path::new(p).is_file() { return Err(format!("파일이 없습니다: {}", file_name(p))); } }
+/// 만드는 곳을 정한다. 시키지 않았으면 설정에서 고른 곳이다.
+fn settle(c: &Core, r: &mut Request) -> Res<()> {
     if let Some(e) = &r.engine {
         // 이름이 같은 것이 둘이면(ComfyUI를 이미지와 영상에 따로 연결) 이 종류를 만드는 것을 고른다.
         let same: Vec<_> = engines::load(c).into_iter().filter(|m| m.id == *e || m.name == *e).collect();
@@ -110,6 +107,30 @@ pub fn start(c: &Arc<Core>, who: Who, mut r: Request) -> Res<String> {
         duocut_ai::key_ready(p)?;
         r.provider = Some(p);
     }
+    Ok(())
+}
+/// 나레이션 여러 줄을 읽기 전에 만드는 곳을 정하고 허락을 받는다. text는 새로 읽을 글 전부. 화면에서 누른 것은 화면이 먼저 묻는다.
+pub fn ready(c: &Core, who: Who, r: &mut Request, text: &str) -> Res<()> {
+    settle(c, r)?;
+    if text.is_empty() { return Ok(()); }
+    let all = Request { prompt: text.into(), ..r.clone() };
+    let Some((to, keep)) = all.sends(c).filter(|_| who != Who::User) else { return Ok(()) };
+    let detail = format!("아래 글이 {to}(으)로 전송됩니다.{}{}\n\n{}", if all.cost().is_some() { " 그 계정에서 돈이 나갑니다." } else { "" }, rule(&all), cut(text, 4000));
+    asks::permit(c, who, keep, &format!("{} 나레이션을 만들려고 합니다{}", who.subject(), all.cost().map_or(String::new(), |k| format!(" ({k})"))), &detail, "사용자가 허락하지 않았거나 5분 안에 답이 없었습니다")
+}
+/// 한 마디를 읽는다. 돈이 드는 곳이면 보내는 순간 돈이 든다.
+pub fn speak(c: &Arc<Core>, r: &Request) -> Res<(String, Made)> {
+    let e = Errand { id: String::new(), who: Who::User, turn: None, stop: Flag::default(), at: 0.0, size: (0, 0), screen: None, picture: None };
+    tauri::async_runtime::block_on(talk::unless(produce(c, r, &e)))
+}
+
+/// 만들기를 시작하고 작업 번호를 바로 준다. 사용자가 화면에서 누른 것이 아니면 돈이 들거나 바깥으로 보내거나 코드를 돌리기 전에 허락을 받는다.
+pub fn start(c: &Arc<Core>, who: Who, mut r: Request) -> Res<String> {
+    if r.engine.as_deref() == Some("") { r.engine = None; }
+    if r.image_path.as_deref() == Some("") { r.image_path = None; }
+    if r.prompt.trim().is_empty() && r.code.is_none() { return Err("내용이 비어 있습니다".into()); }
+    if let Some(p) = &r.image_path { if !is_image(p) { return Err(unusable(p)); } if !Path::new(p).is_file() { return Err(format!("파일이 없습니다: {}", file_name(p))); } }
+    settle(c, &mut r)?;
     if r.kind == Make::Motion { r.accent = motion::color(&r.accent).ok_or("강조 색은 #RRGGBB로 적어 주세요")?; } else { r.code = None; }
     if let Some(k) = &r.code { motion::check(k)?; }
     if !["layer", "clip", "none"].contains(&r.put.as_str()) { return Err("put은 layer, clip, none 중 하나입니다".into()); }
@@ -322,7 +343,7 @@ async fn produce(c: &Arc<Core>, r: &Request, e: &Errand) -> Res<(String, Made)> 
             };
             bytes("mp4", gen::gemini_video(&text, r.seconds.unwrap_or(6.0), shape, first).await?)
         }
-        (Make::Voice, Provider::Gemini) => { note(c, id, "Gemini가 읽는 중…", None); bytes("wav", gen::gemini_voice(&text, r.voice.as_deref().unwrap_or("")).await?) }
+        (Make::Voice, Provider::Gemini) => { note(c, id, "Gemini가 읽는 중…", None); bytes("wav", gen::gemini_voice(&text, r.voice.as_deref().unwrap_or(""), &r.tone).await?) }
         (Make::Voice, _) => { note(c, id, "ElevenLabs가 읽는 중…", None); bytes("mp3", gen::eleven_voice(&text, r.voice.as_deref().unwrap_or(""), r.speed).await?) }
         (Make::Sfx, _) => { note(c, id, "ElevenLabs가 만드는 중…", None); bytes("mp3", gen::eleven_sound(&text, r.length()).await?) }
         (Make::Music, _) => { note(c, id, "ElevenLabs가 작곡하는 중…", None); bytes("mp3", gen::eleven_music(&text, r.length().unwrap_or(60.0)).await?) }

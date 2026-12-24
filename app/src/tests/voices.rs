@@ -84,13 +84,13 @@ fn 자막을_읽고_올릴_준비를_한다() {
     ok(&c, "add_text", json!({ "text": "끝입니다", "start": 14, "end": 16 }));
     ok(&c, "add_cut", json!({ "start": 5, "end": 10 }));
     // 자막 읽기
-    let said = ok(&c, "captions_to_voice", json!({ "mute": true }));
-    assert!(said.contains("3개") && said.contains("빨리"), "{said}");
+    let said = ok(&c, "captions_to_voice", json!({ "provider": "system", "mute": true }));
+    assert!(said.contains("3마디") && said.contains("빨리"), "{said}");
     let sounds = |c: &Arc<Core>| c.project().unwrap().proposals.into_iter().filter(|q| q.kind == Kind::Sound).collect::<Vec<_>>();
     let s = sounds(&c);
     assert_eq!(s.iter().map(|q| q.start).collect::<Vec<_>>(), [1.0, 12.0, 14.0]);
     assert!(s.iter().all(|q| q.speaks() && q.end - q.start > 0.3) && c.project().unwrap().settings.mic_volume == 0.0);
-    ok(&c, "captions_to_voice", json!({}));
+    ok(&c, "captions_to_voice", json!({ "provider": "system" }));
     assert_eq!(sounds(&c).len(), 3, "다시 읽으면 바꾼다");
     // 챕터와 자막 파일은 잘린 만큼 당겨진 시간이다.
     assert_eq!(ok(&c, "get_chapters", json!({})), "0:00 첫째 이야기\n0:15 둘째 이야기\n0:35 셋째 이야기");
@@ -116,4 +116,39 @@ fn 자막을_읽고_올릴_준비를_한다() {
     assert!(bad(&look(&c, "shorts")).is_empty());
     ok(&c, "open_project", json!({ "id": was.screen_path }));
     assert_eq!(c.project().unwrap(), was);
+}
+
+#[test]
+fn 대본을_여러_방법으로_읽는다() {
+    let (c, _dir) = core("narrate");
+    ok(&c, "new_project", json!({ "name": "나레이션" }));
+    ok(&c, "add_blank", json!({ "seconds": 60 }));
+    ok(&c, "add_cut", json!({ "start": 5, "end": 15 }));
+    let free = |a: Value| { let mut a = a; a["provider"] = json!("system"); a };
+    let sounds = |c: &Arc<Core>| { let mut v: Vec<_> = c.project().unwrap().proposals.into_iter().filter(|q| q.kind == Kind::Sound).collect(); v.sort_by(|a, b| a.start.total_cmp(&b.start)); v };
+    assert!(run(&c, Who::User, "narrate", &free(json!({}))).unwrap_err().contains("대본"));
+    // 줄마다 이어 읽고, 빈 줄에서 더 쉬고, 적힌 시간은 완성 영상의 시간이다.
+    ok(&c, "write_script", json!({ "text": "첫째 줄입니다.\n둘째 줄입니다.\n\n셋째 줄입니다.\n[0:20] 스무 초에 읽습니다.\n---" }));
+    assert_eq!(c.view()["project"]["script"].as_str().unwrap().lines().count(), 6);
+    let said = ok(&c, "narrate", free(json!({ "at": 0 })));
+    let s = sounds(&c);
+    assert!(s.len() == 4 && said.contains("4마디"), "{said}");
+    let near = |a: f64, b: f64| (a - b).abs() < 0.05;
+    assert!(near(s[1].start - s[0].end, 0.4) && near(s[2].start - s[1].end, 1.0) || s[2].start > 14.0, "{s:?}");
+    assert!(near(s[3].start, 30.0), "{s:?}");
+    // 한 줄만 고치면 나머지는 만들어 둔 것을 쓴다.
+    let files: Vec<_> = s.iter().map(|q| q.path.clone().unwrap()).collect();
+    let said = ok(&c, "narrate", free(json!({ "at": 0, "text": "첫째 줄입니다.\n고친 줄입니다.\n\n셋째 줄입니다.\n[0:20] 스무 초에 읽습니다." })));
+    let s = sounds(&c);
+    assert!(said.contains("3마디는 전에") && s.len() == 4 && s[0].path == Some(files[0].clone()) && s[1].path != Some(files[1].clone()), "{said}");
+    // 자막 파일. 자리보다 길면 빨리 읽고, 그래도 넘치면 알린다. 영상의 끝을 넘으면 넣지 않는다(직접 만든 프로젝트는 늘어난다).
+    let said = ok(&c, "narrate", free(json!({ "text": "1\n00:00:01,000 --> 00:00:02,000\n<i>이 문장은 일 초 안에 다 읽을 수 없을 만큼 아주 깁니다</i>\n\n2\n00:00:02,000 --> 00:00:04,000\n끝\n" })));
+    let s = sounds(&c);
+    assert!(s.len() == 2 && s[0].start == 1.0 && s[1].start == 2.0 && said.contains("빨리") && said.contains("겹칩니다"), "{said}");
+    assert!(run(&c, Who::User, "narrate", &free(json!({ "text": "가".repeat(1501) }))).unwrap_err().contains("너무 깁니다"));
+    assert!(run(&c, Who::User, "narrate", &json!({ "provider": "openai" })).is_err());
+    // 들어 보기는 편집을 바꾸지 않는다.
+    let was = c.project().unwrap();
+    let (kind, data) = crate::voices::sample(&c, serde_json::from_value(json!({ "kind": "voice", "provider": "system" })).unwrap()).unwrap();
+    assert!(kind == "wav" && data.len() > 10_000 && c.project().unwrap() == was);
 }

@@ -22,8 +22,10 @@ DuoCut edits a screen recording and a face recording together. No subscription, 
 - **Tell it what to do.** Type "take out the parts where I stumble" and AI makes the edit. Use the Claude Code or Codex you installed and signed in to yourself, your own API key, or a model on your own computer. Usage is billed under your own agreement with that provider, not by DuoCut, and you can edit without AI too.
 - **Delete the text, cut the video.** Remove a word from the transcript and that moment is gone from the video. Syncing the two recordings and cutting the silences are automatic.
 - **Make what you don't have.** The app makes sound effects and music for free, and motion graphics on your own computer. Images, video and speech cost whatever your AI provider charges.
-- **Fix and change the voice.** Noise reduction, clarity, loudness levelling and ten voice effects run on your own computer for free. Record a voice-over (macOS), have captions read aloud, and lower the music while you speak.
-- **Get ready to post.** Checks the video against the published limits of YouTube, Shorts, Reels and TikTok, keeps your title and description, and makes chapters, an SRT file, a cover and a vertical copy. You do the uploading yourself.
+- **Fix and change the voice.** Noise reduction, clarity, loudness levelling and ten voice effects run on your own computer for free. Lower the music while you speak.
+- **Make a narration in several ways.** Write the script, let an AI write it, load it from a text or subtitle file, have the captions read in place, or record yourself with the script on screen (macOS). Pick the voices built into your computer, Gemini, ElevenLabs (including your own voice) or a model on your own machine. Only the lines you change are made again.
+- **Get ready to post.** Checks the video against the published limits of YouTube, Shorts, Reels and TikTok, keeps your title and description, and makes chapters, an SRT file, a cover and a vertical copy.
+- **Upload to YouTube from the app.** Connect your own account (you create a free Google Cloud client once), choose privacy or a schedule, and an interrupted upload picks up where it stopped. Private by default. The AI cannot upload; only you can press the button. See [privacy](docs/privacy.md).
 - **Let your AI tools drive it.** There is an MCP server inside. Turn it on in the settings, and tools like Claude Code can edit in DuoCut directly.
 
 I take code, too: a one-letter typo fix is fine, and English is welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). [한국어](README.md) is the main language of this project.
@@ -116,6 +118,7 @@ Editing happens on your computer. These features send something out, and only wh
 
 | Feature | What is sent | Where |
 |---|---|---|
+| Uploading to YouTube | The finished video, its title, description, cover and settings, when you press upload | Google (YouTube). [More](docs/privacy.md) |
 | Asking the AI | Your request, the edit (times, captions, transcript, file names and folder paths), the lists of your recordings, library and projects. Single frames when the AI looks at a scene | The AI you chose |
 | Making images or video | Your description and the picture you chose to start from | OpenAI, Google |
 | Speech | The text to read | The one you chose (ElevenLabs or Google) |

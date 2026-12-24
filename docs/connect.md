@@ -15,6 +15,7 @@ DuoCut 안에는 AI도, 만든 사람의 키도 들어 있지 않습니다. **�
 | 움직이는 그래픽 | [Node.js](https://nodejs.org) 20 이상. 처음 쓸 때 앱이 그래픽 도구를 받아도 되는지 묻습니다 |
 | 다른 AI 프로그램에서 DuoCut 조종하기 | [MCP](#다른-ai-프로그램에서-duocut-조종하기) |
 | 휴대폰에서 시키기 | [텔레그램, 디스코드](#휴대폰에서-시키기) |
+| 유튜브에 바로 올리기 | [유튜브 계정](#유튜브-계정) |
 
 고르는 곳은 모두 오른쪽 위의 `설정`에 있습니다.
 
@@ -141,6 +142,18 @@ powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1
 | `/stop`, `/new` | 하던 일 멈추기, 새 대화 |
 
 편집할 때마다 장면 그림을 받을지, DuoCut이 켜지면 알림을 받을지도 그 화면에서 정합니다. 허락을 묻고 기다리는 시간은 `설정 > 일반`에서 늘릴 수 있습니다.
+
+## 유튜브 계정
+
+`설정 > 유튜브`에서 연결합니다. 처음 한 번 10분쯤 걸리고 무료입니다. 유튜브는 앱마다 구글 프로젝트를 요구하는데, DuoCut은 키를 넣어 나눠 주지 않으므로 자기 것을 만들어 씁니다.
+
+1. [구글 클라우드](https://console.cloud.google.com/projectcreate)에서 채널이 있는 계정으로 프로젝트를 만듭니다.
+2. [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com)를 켭니다.
+3. [인증 화면](https://console.cloud.google.com/auth/overview)을 만듭니다. 사용자 유형에 `Personal`이 있으면 고릅니다. 본인만 쓰는 방식이라 심사가 없습니다. 없으면 `외부`로 만들고 `앱 게시`를 누릅니다. 게시하지 않으면 7일마다 다시 로그인해야 합니다.
+4. [클라이언트](https://console.cloud.google.com/auth/clients)를 `데스크톱 앱`으로 만들고, 그 자리에서 JSON을 내려받습니다.
+5. 앱에서 그 파일을 고르고 `구글로 로그인`을 누릅니다. 권한 두 가지에 모두 표시합니다. "확인하지 않은 앱"이라고 나오면, 자기가 만든 프로젝트의 이름이 맞는지 보고 `고급`으로 이어 갑니다.
+
+받은 JSON 파일은 남에게 주거나 공개 저장소에 올리지 마세요. 앱에 넣은 뒤에는 지워도 됩니다. 앱이 받는 권한과 보관하는 것은 [개인정보 안내](privacy.md)에 있습니다.
 
 ## 무엇이 어디로 가는지
 

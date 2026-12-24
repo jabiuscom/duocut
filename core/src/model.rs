@@ -194,6 +194,8 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub screen_duration: Option<f64>,
     /// 파일마다 말하는 구간(그 파일 안의 시간). 음악을 줄일 자리를 정하는 데 쓴다.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub speech: Option<BTreeMap<String, Vec<(f64, f64)>>>,
+    /// 나레이션 대본. 줄마다 한 번에 읽는다
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub script: Option<String>,
     /// 올릴 곳(youtube, shorts …)마다 적어 둔 글
     #[serde(default, skip_serializing_if = "Option::is_none")] pub post: Option<BTreeMap<String, Post>>,
 }
@@ -205,7 +207,7 @@ pub const DAY: f64 = 86400.0;
 impl Project {
     pub fn new(screen: &str, face: Option<&str>, duration: f64, face_duration: f64) -> Self {
         Project { screen_path: screen.into(), face_path: face.map(Into::into), duration, face_duration, settings: Settings::default(), proposals: vec![],
-            clips: None, title: None, canvas: None, background: None, words: None, screen_duration: None, speech: None, post: None }
+            clips: None, title: None, canvas: None, background: None, words: None, screen_duration: None, speech: None, script: None, post: None }
     }
 
     /// 하나가 깨졌다고 편집 전체를 버리지 않게, 항목마다 따로 읽는다.
@@ -229,7 +231,7 @@ impl Project {
             face_duration: o.get("faceDuration").and_then(Value::as_f64).unwrap_or(0.0),
             settings, proposals, clips: Some(clips), title: s("title"), canvas, background: s("background"), words,
             screen_duration: o.get("screenDuration").and_then(Value::as_f64).map(|x| x.clamp(0.0, DAY)),
-            speech: o.get("speech").and_then(|x| serde_json::from_value(x.clone()).ok()), post: o.get("post").and_then(|x| serde_json::from_value(x.clone()).ok()),
+            speech: o.get("speech").and_then(|x| serde_json::from_value(x.clone()).ok()), script: o.get("script").and_then(|x| x.as_str()).map(String::from), post: o.get("post").and_then(|x| serde_json::from_value(x.clone()).ok()),
         };
         p.tidy();
         // 영상이 있으면 길이는 다시 셀 수 있다. 없으면 적힌 길이 말고는 알 길이 없다.
@@ -283,6 +285,10 @@ impl Project {
     /// 타임라인 시간이 결과 영상(인트로는 빼고)에서 몇 초인지. 잘린 곳이면 그 뒤에 이어지는 자리다.
     pub fn out_time(segs: &[Segment], t: f64) -> f64 {
         segs.iter().find(|s| t < s.end).or(segs.last()).map_or(0.0, |s| s.out_start + (t - s.start).clamp(0.0, s.end - s.start))
+    }
+    /// 결과 영상의 t초가 타임라인에서 몇 초인지. 끝을 넘으면 넘은 만큼 더한다.
+    pub fn edit_time(segs: &[Segment], t: f64) -> f64 {
+        segs.iter().find(|s| t < s.out_start + s.end - s.start).or(segs.last()).map_or(t, |s| s.start + (t - s.out_start).max(0.0))
     }
     /// 말하는 동안 음악을 줄이는 곡선: (결과 시간, 배율)의 꺾이는 점들. 점과 점 사이는 곧게 잇는다. 줄이지 않으면 비어 있다.
     /// 두 엔진이 이것을 그대로 쓴다. 맥 엔진에는 편집과 함께 넘겨준다(engine/src/mac.rs).

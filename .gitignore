@@ -88,6 +88,8 @@ desktop.ini
 /engines.json
 /links.json
 /remote.json
+/youtube.json
+client_secret*.json
 /hidden.json
 /settings.json
 /projects/

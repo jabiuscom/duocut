@@ -1,4 +1,4 @@
-//! 올릴 준비: 곳마다의 규칙 확인, 제목과 설명 적어 두기, 챕터, 자막 파일, 표지, 쇼츠 만들기. 올리는 일 자체는 사람이 그곳의 화면에서 한다.
+//! 올릴 준비: 곳마다의 규칙 확인, 제목과 설명 적어 두기, 챕터, 자막 파일, 표지, 쇼츠 만들기. 올리는 일은 사람이 한다(유튜브는 youtube.rs로, 나머지는 그곳의 화면에서).
 use crate::{connect::Temp, projects, state::*};
 use duocut_core::{voice, Kind, Post, Project};
 use duocut_engine::Engine;
@@ -20,7 +20,7 @@ pub const PLACES: [Place; 4] = [
 pub fn place(id: &str) -> Res<&'static Place> { PLACES.iter().find(|p| p.id == id).ok_or_else(|| format!("그런 곳은 없습니다: {id} (쓸 수 있는 이름: {})", PLACES.iter().map(|p| p.id).collect::<Vec<_>>().join(", "))) }
 
 /// 결과 영상에서 본 영상이 시작하는 자리(인트로의 길이)
-fn intro(c: &Core, p: &Project) -> f64 { p.settings.intro_path.as_ref().and_then(|f| c.probe(f).ok()).map_or(0.0, |x| x.duration) }
+pub fn intro(c: &Core, p: &Project) -> f64 { p.settings.intro_path.as_ref().and_then(|f| c.probe(f).ok()).map_or(0.0, |x| x.duration) }
 fn total(c: &Core, p: &Project) -> f64 { intro(c, p) + out_len(&p.segments()) + p.settings.outro_path.as_ref().and_then(|f| c.probe(f).ok()).map_or(0.0, |x| x.duration) }
 fn clock(t: f64) -> String { let t = t.max(0.0) as u64; if t >= 3600 { format!("{}:{:02}:{:02}", t / 3600, t / 60 % 60, t % 60) } else { format!("{}:{:02}", t / 60, t % 60) } }
 fn tags(text: &str) -> usize { text.split_whitespace().filter(|w| w.starts_with('#') && w.chars().count() > 1).count() }
@@ -85,7 +85,7 @@ pub fn short(c: &Core, s: f64, e: f64) -> Res<String> {
         let d = q.duration;
         if e < d - 0.01 { q.remove_range(e, d); }
         if s > 0.01 { q.remove_range(0.0, s); }
-        (q.canvas, q.title, q.post, q.settings.intro_path, q.settings.outro_path) = (Some(vec![1080, 1920]), Some(title), None, None, None);
+        (q.canvas, q.title, q.post, q.script, q.settings.intro_path, q.settings.outro_path) = (Some(vec![1080, 1920]), Some(title), None, None, None, None);
     })?;
     Ok(format!("{len:.0}초짜리 세로 사본을 만들어 열었습니다{}. 원래 편집은 그대로 있습니다", if len > 180.0 { ". 쇼츠는 3분까지라서 더 줄여야 합니다" } else { "" }))
 }
@@ -107,6 +107,9 @@ pub fn write(c: &Core, id: &str, title: Option<String>, text: Option<String>, ta
 }
 /// 그대로 붙여 넣을 글: 설명 다음에 해시태그
 fn whole(x: &Post) -> String { [x.text.trim(), x.tags.trim()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n") }
+
+/// 올릴 제목과 설명(해시태그까지)
+pub fn words(c: &Core, id: &str) -> Res<(String, String)> { let x = c.need()?.post.and_then(|m| m.get(id).cloned()).unwrap_or_default(); Ok((x.title.trim().into(), whole(&x))) }
 
 /// 올리기 전에 볼 것들. ok가 true면 맞음, false면 고칠 것, null이면 알림. heard면 마지막으로 내보낸 영상의 소리 크기도 잰다(긴 영상은 조금 걸린다).
 pub fn check(c: &Core, id: &str, heard: bool) -> Res<Value> {
@@ -144,7 +147,7 @@ pub fn check(c: &Core, id: &str, heard: bool) -> Res<Value> {
         None => say(None, "이번에 켠 뒤로 내보낸 영상이 없습니다".into()),
         Some(f) => {
             let size = std::fs::metadata(f).map_or(0, |m| m.len());
-            say(at.size.map(|m| size <= m).or(Some(true)), format!("내보낸 파일 {:.0}MB{}", size as f64 / 1e6, at.size.map_or(String::new(), |m| format!(" ({}까지)", if m >= 1_000_000_000 { format!("{}GB", m / 1_000_000_000) } else { format!("{}MB", m / 1_000_000) }))));
+            say(at.size.map(|m| size <= m).or(Some(true)), format!("내보낸 파일 {:.*}MB{}", (size < 10_000_000) as usize, size as f64 / 1e6, at.size.map_or(String::new(), |m| format!(" ({}까지)", if m >= 1_000_000_000 { format!("{}GB", m / 1_000_000_000) } else { format!("{}MB", m / 1_000_000) }))));
             if heard { match loudness(c, f)? { None => say(None, "내보낸 영상에 소리가 거의 없습니다".into()), Some((l, _)) => say(Some((-18.0..=-12.0).contains(&l)), format!("소리 크기 {l:.1} LUFS. {}", if l < -18.0 { "작은 편입니다. 목소리 탭의 '크기 맞추기'를 켜 보세요" } else if l > -12.0 { "큰 편이라 올린 곳에서 줄여서 틀 수 있습니다" } else { "알맞습니다" })) } }
         }
     }
