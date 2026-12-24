@@ -32,4 +32,4 @@
 - **Codex**: 원래 이 컴퓨터의 파일을 읽을 수 있는 프로그램입니다. 앱이 그런 기능을 끄고 돌리지만, Codex의 판이 바뀌면 모두 막는다고 장담할 수 없습니다.
 - **내 네트워크의 모델 서버**: 집이나 회사 안의 주소는 암호화하지 않은 `http`도 받습니다. 같은 네트워크에 있는 사람이 내용을 엿볼 수 있습니다.
 - **메신저 회사**: 메신저로 주고받은 글과 영상은 텔레그램이나 디스코드의 서버를 거칩니다.
-- **받은 앱이 진짜인지**: 아직 정식 서명이 없어서 운영체제가 대신 확인해 주지 못합니다. 앱은 [이 저장소의 Releases](https://github.com/jabiuscom/duocut/releases)에서만 받으세요. 이 저장소의 코드로 깃허브에서 만든 파일인지는 `gh attestation verify <받은 파일> --repo jabiuscom/duocut`으로 확인할 수 있습니다([깃허브 안내](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations)).
+- **받은 앱이 진짜인지**: 아직 정식 서명이 없어서 운영체제가 대신 확인해 주지 못합니다. 앱은 [이 저장소의 Releases](https://github.com/jabiuscom/duocut/releases)에서만 받으세요. 받은 파일이 올린 파일과 같은지는 릴리스에 함께 올린 `SHA256SUMS.txt`로 확인할 수 있습니다(`shasum -a 256 <받은 파일>`).

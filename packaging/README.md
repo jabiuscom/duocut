@@ -25,8 +25,10 @@
 ## 릴리스 올리기
 
 1. `Cargo.toml`의 `version`을 올리고 `main`에 넣습니다.
-2. 저장소가 공개인 상태에서 합니다. 비공개일 때 만들면 증명서가 빠져서, 릴리스 글에 적힌 확인 명령이 실패합니다. 깃허브의 `Actions > 릴리스 초안`에서 `Run workflow`를 누릅니다. 두 운영체제에서 시험하고, 앱을 만들어 켜 보고, 두 파일이 붙은 초안을 만듭니다.
-3. 초안의 파일을 받아 직접 열어 본 뒤 공개합니다. 바뀐 것은 저절로 적히고, 맨 위의 안내는 `packaging/release-notes.md`에서 옵니다.
+2. 맥에서 시험을 돌리고 `./build-mac.sh`, `./packaging/make-dmg.sh`로 파일을 만든 뒤 `python3 tools/smoke.py`로 켜서 확인합니다. 윈도우용은 윈도우 PC에서 `build-windows.ps1`로 만듭니다.
+3. 두 파일과 `SHA256SUMS.txt`를 붙여 릴리스를 만듭니다. 안내 글은 `packaging/release-notes.md`입니다.
+
+윈도우 PC가 없으면 깃허브의 `Actions > 릴리스 초안`을 손으로 돌릴 수 있습니다. 두 운영체제에서 시험하고, 두 파일이 붙은 초안을 만듭니다.
 
 ## 서명하고 공증한 맥 앱 만들기
 
