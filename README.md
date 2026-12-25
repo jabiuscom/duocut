@@ -15,7 +15,7 @@ DuoCut edits a screen recording and a face recording together. No subscription, 
 | **[⬇ DuoCut-mac-arm64.dmg](https://github.com/jabiuscom/duocut/releases/latest/download/DuoCut-mac-arm64.dmg)** | **[⬇ DuoCut-windows-x64.exe](https://github.com/jabiuscom/duocut/releases/latest/download/DuoCut-windows-x64.exe)** |
 | Apple silicon (M1 or later), macOS 13 or later | Windows 10 or 11 (64-bit). One file, nothing to install |
 
-**The app speaks 14 languages:** English, 한국어, 日本語, 简体中文, 繁體中文, Español, Português (Brasil), Français, Deutsch, Italiano, Русский, Türkçe, Bahasa Indonesia and Tiếng Việt. It follows your computer's language, and shows English if yours is not on the list. You can also pick one in *Settings > General > Language*. (The Windows file is still 0.2.0 and is in Korean only.) Your computer shows a warning the first time you open it; here is [how to get past it](#opening-it-the-first-time). You can also [build it yourself](#build).
+**The app speaks 14 languages:** English, 한국어, 日本語, 简体中文, 繁體中文, Español, Português (Brasil), Français, Deutsch, Italiano, Русский, Türkçe, Bahasa Indonesia and Tiếng Việt. It follows your computer's language, and shows English if yours is not on the list. You can also pick one in *Settings > General > Language*. Your computer shows a warning the first time you open it; here is [how to get past it](#opening-it-the-first-time). You can also [build it yourself](#build).
 
 **Watch it from install to first video (5:45, in Korean):**
 
@@ -43,7 +43,7 @@ I take code, too: a one-letter typo fix is fine, and English is welcome. See [CO
 | | Now |
 |---|---|
 | macOS | Works. Needs an Apple silicon Mac. Built and used on macOS 27.3; on macOS 15 it is started and tested automatically. It is set to open on macOS 13 and later, but 13 and 14 have not been tried yet |
-| Windows | A trial version. The file on offer is still 0.2.0, so it has no voice or posting tab yet. That version was started, used to edit and used to export on GitHub's Windows machines, but **nobody has tried it on their own PC yet**. Reports are very welcome |
+| Windows | A trial version. The 0.8.0 file was built without errors, but **it has not been started on any Windows computer yet**. If it does not work, [0.2.0](https://github.com/jabiuscom/duocut/releases/tag/v0.2.0) (in Korean only) was started, used to edit and used to export on GitHub's Windows machines. Reports are very welcome |
 
 ## What it does
 

@@ -10,7 +10,7 @@
 
 Uploading to YouTube and Instagram was tested against mock servers, **not yet with real accounts**. Please [tell us](https://github.com/jabiuscom/duocut/issues) if something is off.
 
-**The Windows file is still 0.2.0, in Korean only, and has none of this.**
+**The Windows file is now 0.8.0 too**, up from 0.2.0, so it gains the voice and posting tabs, ranking shorts and the 14 languages. It was built without errors but **has not been started on any Windows computer yet**. If it does not work, use [0.2.0](https://github.com/jabiuscom/duocut/releases/tag/v0.2.0) and please [tell us](https://github.com/jabiuscom/duocut/issues).
 
 ## Download
 
@@ -35,7 +35,7 @@ Still stuck? See [this guide](https://github.com/jabiuscom/duocut#opening-it-the
 - 첫 문서와 안내, AI에게 주는 지시를 영어 중심으로 바꿨습니다. 한국어 글도 함께 둡니다.
 - 한국어 말고는 AI가 옮겼고, 그 말을 쓰는 사람이 확인하지는 않았습니다.
 
-유튜브와 인스타그램에 올리기는 가짜 서버로 시험했고, **실제 계정으로는 아직 확인하지 못했습니다.** **윈도우용 파일은 0.2.0 그대로라서 한국어 화면만 있습니다.**
+유튜브와 인스타그램에 올리기는 가짜 서버로 시험했고, **실제 계정으로는 아직 확인하지 못했습니다.** **윈도우용 파일도 0.8.0이 됐습니다.** 오류 없이 만들어졌지만 윈도우 컴퓨터에서 아직 켜 보지 못했습니다. 켜지지 않으면 [0.2.0](https://github.com/jabiuscom/duocut/releases/tag/v0.2.0)을 쓰고 알려 주세요.
 
 - **맥**: DMG를 열어 DuoCut을 옆의 폴더로 끌어 놓고, 응용 프로그램에서 한 번 엽니다. 경고 창에서 `휴지통으로 이동`이 아니라 `완료`를 누른 뒤 `시스템 설정 > 개인정보 보호 및 보안`의 아래쪽에서 `그래도 열기`를 누릅니다.
 - **윈도우**: 브라우저가 내려받기를 멈추면 `유지`를 고릅니다. 파일을 켜고, "Windows의 PC 보호" 창에서 `추가 정보`, `실행`을 차례로 누릅니다.
