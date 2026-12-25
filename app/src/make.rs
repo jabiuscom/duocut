@@ -312,7 +312,7 @@ async fn produce(c: &Arc<Core>, r: &Request, e: &Errand) -> Res<(String, Made)> 
         }
         (Make::Voice, Provider::System) => {
             note(c, id, "읽는 중…", None);
-            let (to, c2, want, speed) = (Temp::new(".wav"), c.clone(), r.voice.clone().unwrap_or("Yuna".into()), r.speed.clamp(0.5, 2.0));
+            let (to, c2, want, speed) = (Temp::new(".wav"), c.clone(), r.voice.clone().unwrap_or(if crate::lang::english() { "Samantha" } else { "Yuna" }.into()), r.speed.clamp(0.5, 2.0));
             block(move || {
                 let v = c2.engine.voices();
                 let v = v.iter().find(|x| **x == want).or_else(|| v.iter().find(|x| x.starts_with(&want))).or(v.first()).ok_or(if cfg!(windows) { "이 컴퓨터에 한국어 목소리가 없습니다. 윈도우 설정의 시간 및 언어 > 음성에서 추가할 수 있습니다" } else { "이 컴퓨터에 한국어 목소리가 없습니다. 시스템 설정의 손쉬운 사용 > 콘텐츠 말하기에서 받을 수 있습니다" })?;

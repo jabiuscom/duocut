@@ -5,6 +5,8 @@ mod discord;
 mod telegram;
 
 use reqwest::Client;
+/// 봇의 명령 설명을 영어로 등록할지
+pub static ENGLISH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{path::Path, time::Duration};

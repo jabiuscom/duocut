@@ -37,9 +37,11 @@ pub struct Rank {
     /// 영상마다 다른 소리 크기를 비슷하게 맞춘다.
     pub even: bool,
     pub fill: f64, pub accent: String,
+    /// 큰 순위 글자를 "1위" 대신 "#1"로 적는다.
+    pub english: bool,
 }
 impl Default for Rank {
-    fn default() -> Self { Rank { title: String::new(), items: vec![], countdown: true, seconds: 8.0, list: true, sound: "whoosh".into(), music: String::new(), even: true, fill: 0.0, accent: "yellow".into() } }
+    fn default() -> Self { Rank { title: String::new(), items: vec![], countdown: true, seconds: 8.0, list: true, sound: "whoosh".into(), music: String::new(), even: true, fill: 0.0, accent: "yellow".into(), english: false } }
 }
 
 /// 실제로 쓸 구간과 소리 크기. 1위부터.
@@ -119,7 +121,7 @@ impl Project {
                 text(a, b, rows.join("\n"), size, top + height(n as f64, size) / 2.0, Place::TopLeft, 0.0);
             }
             let name = clean(&r.items[i].name, 17.0);
-            text(a, if list { b.min(a + 2.5) } else { b }, format!("*{}위*{}{name}", i + 1, if name.is_empty() { "" } else { "\n" }), 0.65, 0.73, Place::Bottom, 0.15);
+            text(a, if list { b.min(a + 2.5) } else { b }, format!("*{}*{}{name}", if r.english { format!("#{}", i + 1) } else { format!("{}위", i + 1) }, if name.is_empty() { "" } else { "\n" }), 0.65, 0.73, Place::Bottom, 0.15);
         }
         if let Some((each, first)) = tones {
             for (k, &i) in order.iter().enumerate() {

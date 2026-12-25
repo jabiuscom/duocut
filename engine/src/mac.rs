@@ -78,8 +78,17 @@ impl Engine for MacEngine {
     fn voices(&self) -> Vec<String> {
         let Ok(o) = std::process::Command::new("/usr/bin/say").args(["-v", "?"]).output() else { return vec![] };
         // "Yuna                ko_KR    # 안녕하세요" 꼴. 이름에 빈칸과 괄호가 들어 있을 수 있다.
-        let mut v: Vec<String> = String::from_utf8_lossy(&o.stdout).lines().filter_map(|l| l.split_once("ko_KR").map(|x| x.0.trim().to_string())).filter(|x| !x.is_empty()).collect();
-        v.sort_by_key(|x| !x.starts_with("Yuna"));
+        let all = String::from_utf8_lossy(&o.stdout);
+        let of = |tag: &str| -> Vec<String> { all.lines().filter_map(|l| l.split('#').next()?.split_once(tag).map(|x| x.0.trim().to_string())).filter(|x| !x.is_empty()).collect() };
+        let mut ko = of("ko_KR");
+        ko.sort_by_key(|x| !x.starts_with("Yuna"));
+        if !crate::ENGLISH.load(std::sync::atomic::Ordering::Relaxed) { return ko; }
+        // 노래하거나 악기 소리를 내는 장난 목소리는 뺀다.
+        const TOYS: [&str; 15] = ["Albert", "Bad News", "Bahh", "Bells", "Boing", "Bubbles", "Cellos", "Good News", "Jester", "Organ", "Superstar", "Trinoids", "Whisper", "Wobble", "Zarvox"];
+        let mut v: Vec<String> = of(" en_").into_iter().filter(|x| !TOYS.contains(&x.as_str())).collect();
+        v.sort_by_key(|x| !x.starts_with("Samantha"));
+        v.dedup();
+        v.extend(ko);
         v
     }
     fn speak(&self, text: &str, voice: &str, speed: f64, path: &str) -> Res<()> {

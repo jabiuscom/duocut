@@ -6,7 +6,7 @@ function place() {
   const box = $('stagebox').getBoundingClientRect(), W = box.width - 20, H = box.height - 20, w = Math.max(0, Math.min(W, H * aspect())), h = w / aspect();
   Object.assign($('stage').style, { left: (box.width - w) / 2 + 'px', top: (box.height - h) / 2 + 'px', width: w + 'px', height: h + 'px' });
   const show = st.open && !stageErr && !$('modals').childElementCount && st.outputDuration > 0, r = $('stage').getBoundingClientRect();
-  $('stagemsg').textContent = !st.open ? '' : stageErr || (st.outputDuration ? '' : '왼쪽에서 영상·그림·글자를 넣거나 파일을 끌어다 놓으세요');
+  $('stagemsg').textContent = !st.open ? '' : stageErr || (st.outputDuration ? '' : tx('왼쪽에서 영상·그림·글자를 넣거나 파일을 끌어다 놓으세요'));
   const to = show ? { x: r.x, y: r.y, width: r.width, height: r.height } : { x: 0, y: 0, width: 0, height: 0 };
   if (JSON.stringify(to) !== placed) { placed = JSON.stringify(to); invoke('place', to); }
   if (softView) softView.hidden = $('softmarks').hidden = !(st.open && !stageErr && st.outputDuration > 0);
@@ -14,8 +14,8 @@ function place() {
 function drawTransport() {
   const m = marked();
   swap($('transport'), el('span', { id: 'time', textContent: mmss(outNow) }), el('span', { className: 'dim', id: 'total', textContent: ' / ' + mmss(outLen || st.outputDuration) }), el('span', { className: 'gap' }),
-    tool('back', '5초 뒤로', () => seek(now - 5)), el('button', { id: 'play', title: '재생·멈춤 (스페이스)', onclick: toggle }, icon(playing ? 'pause' : 'play', 18)), tool('fwd', '5초 앞으로', () => seek(now + 5)), el('span', { className: 'gap' }), el('span', { id: 'layouts' }));
-  $('play').setAttribute('aria-label', playing ? '멈춤' : '재생');
+    tool('back', tx('5초 뒤로'), () => seek(now - 5)), el('button', { id: 'play', title: tx('재생·멈춤 (스페이스)'), onclick: toggle }, icon(playing ? 'pause' : 'play', 18)), tool('fwd', tx('5초 앞으로'), () => seek(now + 5)), el('span', { className: 'gap' }), el('span', { id: 'layouts' }));
+  $('play').setAttribute('aria-label', playing ? tx('멈춤') : tx('재생'));
   drawLayouts();
 }
 /** 화면 구성 바꾸기. 구간을 표시했으면 그 구간, 아니면 여기부터 끝까지 */
@@ -24,7 +24,7 @@ function drawLayouts() {
   const p = proj(), face = st.clips?.some(c => c.face);
   if (!face) return $('layouts').replaceChildren();
   const m = marked(), all = m && m[0] < 0.05 && m[1] > p.duration - 0.05, seg = st.segments.find(s => now >= s.start && now < s.end);
-  swap($('layouts'), el('small', { className: 'dim', textContent: all ? '전체에' : m ? '구간에' : '여기부터' }), chips(LAYOUT, seg?.layout, l => run('set_layout', { start: m ? m[0] : now, end: m ? m[1] : p.duration, layout: l }, true)));
+  swap($('layouts'), el('small', { className: 'dim', textContent: all ? tx('전체에') : m ? tx('구간에') : tx('여기부터') }), chips(LAYOUT, seg?.layout, l => run('set_layout', { start: m ? m[0] : now, end: m ? m[1] : p.duration, layout: l }, true)));
 }
 const toggle = () => { if (st.open && st.outputDuration) { if (soft) softSound(); invoke('play', { on: !playing }); } };
 
@@ -35,7 +35,7 @@ function softStart() {
   softView = el('canvas', { id: 'softview' });
   $('stage').prepend(softView, el('div', { id: 'softmarks' }));
   place(); softFrames();
-  invoke('note', { text: '미리보기를 화면에 그려서 보여 줍니다' }).catch(() => {});
+  invoke('note', { text: tx('미리보기를 화면에 그려서 보여 줍니다') }).catch(() => {});
 }
 /** 엔진이 보낸 바이트 덩어리. 보통 ArrayBuffer로 오지만, 다른 길로 오면 숫자 배열일 수 있다. */
 const bytes = x => x instanceof ArrayBuffer ? x : Array.isArray(x) ? new Uint8Array(x).buffer : ArrayBuffer.isView(x) ? x.buffer.slice(x.byteOffset, x.byteOffset + x.byteLength) : null;
@@ -71,9 +71,9 @@ async function softPlay() {
   if (sound.state !== 'running') return;   // 아직 소리를 낼 수 없다(시계가 멈춰 있다)
   const t = sound.currentTime, out = outNow + (performance.now() - outAt) / 1000, off = soundOut - (soundEnd - t) - out;
   if (!soundOn || Math.abs(off) > 0.09) {
-    const why = soundOn ? `${Math.round(off * 1000)}ms 어긋나서` : '재생을 시작해서';
+    const why = soundOn ? tx`${Math.round(off * 1000)}ms 어긋나서` : tx('재생을 시작해서');
     softQuiet(); soundOn = true; soundOut = out + 0.08; soundEnd = t + 0.08;
-    if (performance.now() - soundSaid > 1000) { soundSaid = performance.now(); invoke('note', { text: `미리보기 소리를 ${mmss(out)}에 맞췄습니다 (${why}, 장치 ${sound.sampleRate}Hz)` }).catch(() => {}); }
+    if (performance.now() - soundSaid > 1000) { soundSaid = performance.now(); invoke('note', { text: tx`미리보기 소리를 ${mmss(out)}에 맞췄습니다 (${why}, 장치 ${sound.sampleRate}Hz)` }).catch(() => {}); }
   }
   if (soundBusy || soundEnd - t > 0.5) return;
   soundBusy = true;

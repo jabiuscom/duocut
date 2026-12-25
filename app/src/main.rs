@@ -4,6 +4,7 @@ mod awake;
 mod clips;
 mod connect;
 mod engines;
+mod lang;
 mod log;
 mod make;
 mod mcp;
@@ -24,6 +25,7 @@ mod insta;
 #[cfg(all(test, target_os = "macos"))]
 mod tests;
 
+use lang::told;
 use asks::Who;
 use duocut_ai::{config::Job, Choice, Provider};
 use duocut_core::Project;
@@ -50,7 +52,7 @@ async fn media(c: S<'_>) -> Res<Value> { let c = c.inner().clone(); work(move ||
 async fn pick(app: tauri::AppHandle, title: String, kinds: Vec<String>, many: bool) -> Res<Vec<String>> {
     work(move || {
         let ext: Vec<&str> = kinds.iter().flat_map(|k| match k.as_str() { "video" => state::VIDEO, "image" => state::pictures(), "sound" => state::SOUND, "text" => &["txt", "md", "srt", "vtt"], _ => &["json"] }).copied().collect();
-        let d = app.dialog().file().set_title(title).add_filter("파일", &ext);
+        let d = app.dialog().file().set_title(title).add_filter(told("파일"), &ext);
         let v = if many { d.blocking_pick_files().unwrap_or_default() } else { d.blocking_pick_file().into_iter().collect() };
         Ok(v.into_iter().filter_map(|f| f.into_path().ok()).map(|p| p.to_string_lossy().into()).collect())
     }).await
@@ -195,7 +197,12 @@ async fn set_language(c: S<'_>, language: String) -> Res<()> { c.set_language(&l
 #[tauri::command]
 async fn habits(c: S<'_>) -> Res<Value> { Ok(c.habits()) }
 #[tauri::command]
-async fn set_pref(c: S<'_>, key: String, value: Value) -> Res<()> { c.set_pref(&key, &value) }
+async fn set_pref(#[allow(unused)] app: tauri::AppHandle, c: S<'_>, key: String, value: Value) -> Res<()> {
+    c.set_pref(&key, &value)?;
+    // 화면의 말을 바꾸면 맥의 위쪽 메뉴도 새로 만든다. 메뉴는 앞의 실에서만 바꿀 수 있다.
+    #[cfg(target_os = "macos")] if key == "screen" { let h = app.clone(); let _ = app.run_on_main_thread(move || { let _ = menu(&h).and_then(|m| h.set_menu(m)); }); }
+    Ok(())
+}
 /// 새 편집의 처음 설정. change가 없으면 모두 처음 값으로 돌린다.
 #[tauri::command]
 async fn set_start(c: S<'_>, change: Option<serde_json::Map<String, Value>>) -> Res<()> { c.set_start(change.as_ref()) }
@@ -338,7 +345,7 @@ fn leave(app: &tauri::AppHandle) -> bool {
     let _ = w.unminimize();
     let h = app.clone();
     // 창에 붙이지 않으면 맥이 따로 떠 있는 상자로 보여 주는데, 그 상자는 앱이 꺼져도 화면에 남는다.
-    app.dialog().message(format!("{what}입니다. 지금 끄면 하던 일이 사라집니다.")).title("DuoCut").parent(&w).buttons(MessageDialogButtons::OkCancelCustom("끄기".into(), "계속하기".into()))
+    app.dialog().message(told(&format!("{what}입니다. 지금 끄면 하던 일이 사라집니다."))).title("DuoCut").parent(&w).buttons(MessageDialogButtons::OkCancelCustom(told("끄기"), told("계속하기")))
         .show(move |yes| { ASKING.store(false, Relaxed); if yes { let c = h.state::<Arc<Core>>().inner().clone(); tauri::async_runtime::spawn(async move { remote::bye(&c).await; h.exit(0); }); } });
     false
 }
@@ -359,13 +366,13 @@ fn menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> 
     use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem as P, Submenu, WINDOW_SUBMENU_ID};
     let info = app.package_info();
     let (name, line) = (&info.name, P::separator(app)?);
-    let about = AboutMetadata { name: Some(name.clone()), version: Some(info.version.to_string()), credits: Some("Rust로 만든 무료 오픈소스 영상 편집 앱입니다.".into()), ..Default::default() };
+    let about = AboutMetadata { name: Some(name.clone()), version: Some(info.version.to_string()), credits: Some(told("Rust로 만든 무료 오픈소스 영상 편집 앱입니다.")), ..Default::default() };
     Menu::with_items(app, &[
-        &Submenu::with_items(app, name, true, &[&P::about(app, Some(&format!("{name} 정보")), Some(about))?, &line, &MenuItem::with_id(app, "settings", "설정…", true, Some("Cmd+,"))?, &line, &P::services(app, Some("서비스"))?, &line,
-            &P::hide(app, Some(&format!("{name} 가리기")))?, &P::hide_others(app, Some("기타 가리기"))?, &P::show_all(app, Some("모두 보기"))?, &line, &MenuItem::with_id(app, "quit", format!("{name} 종료"), true, Some("Cmd+Q"))?])?,
-        &Submenu::with_items(app, "편집", true, &[&P::undo(app, Some("실행 취소"))?, &P::redo(app, Some("다시 실행"))?, &line, &P::cut(app, Some("오려두기"))?, &P::copy(app, Some("복사하기"))?, &P::paste(app, Some("붙여넣기"))?, &P::select_all(app, Some("모두 선택"))?])?,
-        &Submenu::with_items(app, "보기", true, &[&P::fullscreen(app, Some("전체 화면"))?])?,
-        &Submenu::with_id_and_items(app, WINDOW_SUBMENU_ID, "윈도우", true, &[&P::minimize(app, Some("최소화"))?, &P::maximize(app, Some("확대/축소"))?, &line, &P::close_window(app, Some("윈도우 닫기"))?])?,
+        &Submenu::with_items(app, name, true, &[&P::about(app, Some(&told(&format!("{name} 정보"))), Some(about))?, &line, &MenuItem::with_id(app, "settings", told("설정…"), true, Some("Cmd+,"))?, &line, &P::services(app, Some(&told("서비스")))?, &line,
+            &P::hide(app, Some(&told(&format!("{name} 가리기"))))?, &P::hide_others(app, Some(&told("기타 가리기")))?, &P::show_all(app, Some(&told("모두 보기")))?, &line, &MenuItem::with_id(app, "quit", told(&format!("{name} 종료")), true, Some("Cmd+Q"))?])?,
+        &Submenu::with_items(app, told("편집"), true, &[&P::undo(app, Some(&told("실행 취소")))?, &P::redo(app, Some(&told("다시 실행")))?, &line, &P::cut(app, Some(&told("오려두기")))?, &P::copy(app, Some(&told("복사하기")))?, &P::paste(app, Some(&told("붙여넣기")))?, &P::select_all(app, Some(&told("모두 선택")))?])?,
+        &Submenu::with_items(app, told("보기"), true, &[&P::fullscreen(app, Some(&told("전체 화면")))?])?,
+        &Submenu::with_id_and_items(app, WINDOW_SUBMENU_ID, told("윈도우"), true, &[&P::minimize(app, Some(&told("최소화")))?, &P::maximize(app, Some(&told("확대/축소")))?, &line, &P::close_window(app, Some(&told("윈도우 닫기")))?])?,
     ])
 }
 
@@ -378,7 +385,7 @@ fn main() {
     std::panic::set_hook(Box::new(move |i| { log::add(&format!("멈춤: {i}")); usual(i); }));
     let app = tauri::Builder::default();
     #[cfg(target_os = "macos")]
-    let app = app.menu(menu).on_menu_event(|app, e| match e.id().as_ref() { "quit" => if leave(app) { app.exit(0) }, "settings" => { let _ = app.emit("settings", ()); } _ => {} });
+    let app = app.on_menu_event(|app, e| match e.id().as_ref() { "quit" => if leave(app) { app.exit(0) }, "settings" => { let _ = app.emit("settings", ()); } _ => {} });
     app.plugin(tauri_plugin_dialog::init())
         .on_window_event(|w, e| if let tauri::WindowEvent::CloseRequested { api, .. } = e { if !leave(w.app_handle()) { api.prevent_close(); } })
         .setup(|app| {
@@ -386,7 +393,7 @@ fn main() {
             #[cfg(windows)]
             if tauri::webview_version().is_err() {
                 let h = app.handle().clone();
-                app.dialog().message("화면을 그리는 마이크로소프트의 무료 프로그램 WebView2가 이 컴퓨터에 없습니다.\n받아서 설치한 뒤 DuoCut을 다시 열어 주세요.").title("DuoCut").kind(MessageDialogKind::Warning).buttons(MessageDialogButtons::OkCancelCustom("받는 곳 열기".into(), "닫기".into()))
+                app.dialog().message(told("화면을 그리는 마이크로소프트의 무료 프로그램 WebView2가 이 컴퓨터에 없습니다.\n받아서 설치한 뒤 DuoCut을 다시 열어 주세요.")).title("DuoCut").kind(MessageDialogKind::Warning).buttons(MessageDialogButtons::OkCancelCustom(told("받는 곳 열기"), told("닫기")))
                     .show(move |yes| { if yes { let _ = std::process::Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", WEBVIEW2]).spawn(); } h.exit(1); });
                 return Ok(());
             }
@@ -394,10 +401,12 @@ fn main() {
             let go = || -> Res<()> {
                 let (data, key) = prefs::home()?;
                 log::start(&data);
+                lang::set(&prefs::Prefs::load(&data).screen);
+                #[cfg(target_os = "macos")] { let _ = menu(app.handle()).and_then(|m| app.set_menu(m)); }
                 // 두 개가 함께 켜지면 서로의 편집을 덮어쓴다. 자물쇠는 앱이 끝나면 저절로 풀린다.
                 if matches!(key.try_lock(), Err(std::fs::TryLockError::WouldBlock)) {
                     let h = app.handle().clone();
-                    app.dialog().message("DuoCut이 이미 켜져 있습니다. 켜져 있는 창을 써 주세요.").title("DuoCut").show(move |_| h.exit(0));
+                    app.dialog().message(told("DuoCut이 이미 켜져 있습니다. 켜져 있는 창을 써 주세요.")).title("DuoCut").show(move |_| h.exit(0));
                     return Ok(());
                 }
                 app.manage(key);
@@ -436,14 +445,14 @@ fn main() {
                 // 봇의 키를 보관함에서 읽느라 운영체제가 허락을 물을 수 있다. 그동안에도 창은 떠야 한다.
                 tauri::async_runtime::spawn_blocking(move || remote::start(&core));
                 // 창은 준비가 끝난 뒤에 연다(tauri.conf.json의 create: false).
-                let w = WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0]).and_then(|b| b.build()).map_err(|e| format!("창을 열지 못했습니다: {e}"))?;
-                if !damaged.is_empty() { app.dialog().message(format!("설정 파일을 읽지 못해 처음 값으로 시작했습니다: {}\n읽지 못한 파일은 저장 폴더에 .bak이라는 이름으로 남겨 두었습니다. 편집은 그대로 있습니다.", damaged.join(", "))).title("DuoCut").parent(&w).show(|_| {}); }
+                let w = WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0]).and_then(|b| b.initialization_script(format!("window.LANG='{}'", if lang::english() { "en" } else { "ko" })).build()).map_err(|e| format!("창을 열지 못했습니다: {e}"))?;
+                if !damaged.is_empty() { app.dialog().message(told(&format!("설정 파일을 읽지 못해 처음 값으로 시작했습니다: {}\n읽지 못한 파일은 저장 폴더에 .bak이라는 이름으로 남겨 두었습니다. 편집은 그대로 있습니다.", damaged.join(", ")))).title("DuoCut").parent(&w).show(|_| {}); }
                 Ok(())
             };
             if let Err(e) = go() {
                 log::add(&format!("켜지 못했습니다: {e}"));
                 let h = app.handle().clone();
-                app.dialog().message(format!("DuoCut을 켜지 못했습니다.\n{e}")).title("DuoCut").kind(MessageDialogKind::Error).show(move |_| h.exit(1));
+                app.dialog().message(told(&format!("DuoCut을 켜지 못했습니다.\n{e}"))).title("DuoCut").kind(MessageDialogKind::Error).show(move |_| h.exit(1));
             }
             Ok(())
         })

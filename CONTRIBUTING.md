@@ -1,6 +1,6 @@
 # 함께 만들기
 
-> **In English.** DuoCut is a desktop editor for screen and face recordings: shared Rust code, a Swift video engine on macOS, Media Foundation on Windows. The app and its documents are in Korean, but issues and pull requests in English are welcome. Build with `./build-mac.sh` or `build-windows.ps1`, test with `cargo test`, and please keep the existing formatting (do not run `cargo fmt`). Never attach private recordings, transcripts or keys. Contributions are shared under this repository's MIT licence; there is no CLA. The most useful help right now is trying the app on a real Windows PC.
+> **In English.** DuoCut is a desktop editor for screen and face recordings: shared Rust code, a Swift video engine on macOS, Media Foundation on Windows. The code and documents are in Korean and the app speaks Korean and English (`app/ui/en.js` holds the English), and issues and pull requests in English are welcome. Build with `./build-mac.sh` or `build-windows.ps1`, test with `cargo test`, and please keep the existing formatting (do not run `cargo fmt`). Never attach private recordings, transcripts or keys. Contributions are shared under this repository's MIT licence; there is no CLA. The most useful help right now is trying the app on a real Windows PC.
 
 작은 고침은 바로 보내 주세요. 큰 것은 먼저 이슈에서 이야기해 주세요. 애써 만든 것이 방향이 달라 쓰이지 못하면 아깝습니다.
 
@@ -93,6 +93,13 @@ DUOCUT_SHOW="$PWD/out" cargo test -p duocut-engine 모양_보기 -- --ignored   
 - 맥과 윈도우는 그리는 코드가 따로 있습니다. 그림이나 소리가 달라지는 고침은 두 쪽을 함께 바꿔 주세요. 한쪽만 할 수 있으면 그렇다고 적어 주세요.
 - 숫자나 표를 다른 프로그램의 결과에서 재어 넣지 않습니다. 공개된 식을 쓰고 출처를 적습니다.
 - 새 부품(crate)은 꼭 필요할 때만 더합니다. `tools/notices`가 모르는 라이선스를 만나면 앱 만들기가 멈춥니다. 써도 되는 라이선스인지 확인한 뒤 `ALLOWED`에 더해 주세요.
+
+## 화면의 말
+
+글은 코드에 한국어로 적고, 영어는 `app/ui/en.js` 한 곳에 모읍니다. 왼쪽이 한국어, 오른쪽이 영어이고 끼워 넣는 값은 `{0}`, `{1}`로 적습니다. 영어가 어색하면 이 파일만 고쳐 보내 주세요.
+
+- 화면(`app/ui`)에서는 `tx('저장')`이나 ``tx`${n}개` ``처럼 감쌉니다. en.js에 없으면 `화면의_글은_모두_영어로도_있다` 시험이 알려 줍니다.
+- Rust와 Swift에서 만든 글은 한국어 그대로 두고, 사용자에게 보일 때 `told()`가 옮깁니다(`app/src/lang.rs`, `app/ui/lang.js`). 새 글을 만들었으면 en.js에도 적어 주세요. 이쪽은 빠져도 시험이 알려 주지 않고, 영어 화면에 한국어가 그대로 보입니다.
 
 ## 새 AI 붙이기
 

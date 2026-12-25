@@ -4,7 +4,7 @@
 //!  - 앱에서 만든 한 번 쓰는 번호로 이은 한 사람의 말만 듣는다. 다른 사람에게는 답도 하지 않는다.
 //!  - 돈이 들거나 바깥으로 나가는 일은 메신저에서도 단추를 눌러 허락해야 한다.
 //!  - 컴퓨터의 다른 파일을 보내는 길은 없다. 보내는 것은 지금 장면의 그림과 완성 영상뿐이다.
-use crate::{asks::{cut, Who}, awake::Awake, connect::{self, ext_of, Temp}, state::*, talk, tools};
+use crate::{lang::told, asks::{cut, Who}, awake::Awake, connect::{self, ext_of, Temp}, state::*, talk, tools};
 use duocut_ai::vault;
 use duocut_engine::Engine;
 use duocut_messenger::{plain, Bot, Event, Fail, File, Kind, Show, Who as Person};
@@ -178,7 +178,7 @@ fn exports(c: &Core, k: Kind, on: bool) -> Res<()> { c.remote.set(k, |l| l.expor
 pub async fn test(c: &Core, k: Kind) -> Res<()> {
     let (Some(b), Some(o)) = (c.remote.bot(k), c.remote.line(k).owner) else { return Err("아직 연결된 사람이 없습니다".into()) };
     // 보내기는 인터넷이 돌아오기를 몇 분 기다려 주지만, 단추를 누른 사람은 지금 되는지를 알고 싶어 한다.
-    match tokio::time::timeout(Duration::from_secs(10), b.say(&o.chat, "DuoCut에서 보낸 시험 메시지입니다. 잘 이어져 있습니다.", &[])).await { Ok(r) => r.map(|_| ()).map_err(String::from), Err(_) => Err("보내지 못했습니다. 인터넷 연결을 확인해 주세요".into()) }
+    match tokio::time::timeout(Duration::from_secs(10), b.say(&o.chat, &told("DuoCut에서 보낸 시험 메시지입니다. 잘 이어져 있습니다."), &[])).await { Ok(r) => r.map(|_| ()).map_err(String::from), Err(_) => Err("보내지 못했습니다. 인터넷 연결을 확인해 주세요".into()) }
 }
 
 // 받기
@@ -253,7 +253,7 @@ pub fn heard(c: &Arc<Core>, k: Kind, e: Event) {
             // 메신저로 보낸 요청만 답할 수 있다. 이미 끝난 것이면 단추만 치운다.
             let ours = c.remote.live(k, |l| l.asks.contains_key(id));
             if ours && c.asks.answer(id, how) { return; }
-            if let Some(b) = c.remote.bot(k) { tauri::async_runtime::spawn(async move { let _ = b.edit(&who.chat, &message, "이미 끝난 부탁입니다.").await; }); }
+            if let Some(b) = c.remote.bot(k) { tauri::async_runtime::spawn(async move { let _ = b.edit(&who.chat, &message, &told("이미 끝난 부탁입니다.")).await; }); }
         }
     }
 }
@@ -272,14 +272,16 @@ fn pair(c: &Arc<Core>, k: Kind, who: Person, text: &str) {
     let saved = c.remote.set(k, |l| l.owner = Some(owner));
     shown(c);
     // 번호는 맞았지만 짝으로 적지 못했다. 짝이 아니라서 reply로는 보낼 수 없다.
-    if let Err(e) = saved { log(&e); if let Some(b) = c.remote.bot(k) { tauri::async_runtime::spawn(async move { let _ = b.say(&who.chat, &e, &[]).await; }); } return; }
+    if let Err(e) = saved { log(&e); if let Some(b) = c.remote.bot(k) { tauri::async_runtime::spawn(async move { let _ = b.say(&who.chat, &told(&e), &[]).await; }); } return; }
     reply(c, Room { kind: k, chat: who.chat }, format!("컴퓨터의 DuoCut과 이어졌습니다. 이제 이 방에서 편집을 시킬 수 있습니다.\n\n{HELP}"));
 }
 fn reply(c: &Arc<Core>, r: Room, text: String) { if let Some(b) = c.remote.bot(r.kind) { let c = c.clone(); tauri::async_runtime::spawn(async move { say(&c, &b, &r, &text).await }); } }
 /// 글을 보낸다. 다시 보내려고 기다리는 동안에라도 짝이 끊기면 그만둔다.
-async fn say(c: &Core, b: &Bot, r: &Room, text: &str) { if let Some(Err(e)) = until(|| !ours(c, r), b.say(&r.chat, text, &[])).await { log(&format!("{}에 보내지 못함: {}", r.kind.label(), String::from(e))); } }
+async fn say(c: &Core, b: &Bot, r: &Room, text: &str) { pass(c, b, r, &told(text)).await }
+/// AI의 답처럼 옮기지 않고 그대로 보낼 글
+async fn pass(c: &Core, b: &Bot, r: &Room, text: &str) { if let Some(Err(e)) = until(|| !ours(c, r), b.say(&r.chat, text, &[])).await { log(&format!("{}에 보내지 못함: {}", r.kind.label(), String::from(e))); } }
 /// 그림이나 영상을 보낸다. 올리는 도중에라도 짝이 끊기면 그만둔다(알릴 사람도 없으니 잘된 것으로 친다).
-async fn send(c: &Core, b: &Bot, r: &Room, f: &Path, caption: &str, show: Show) -> Result<(), Fail> { until(|| !ours(c, r), b.send(&r.chat, f, caption, show)).await.unwrap_or(Ok(())) }
+async fn send(c: &Core, b: &Bot, r: &Room, f: &Path, caption: &str, show: Show) -> Result<(), Fail> { until(|| !ours(c, r), b.send(&r.chat, f, &told(caption), show)).await.unwrap_or(Ok(())) }
 /// 끝날 때까지 기다린다. 그만둘 까닭이 생기면 하던 것을 버리고 None을 준다.
 async fn until<T>(over: impl Fn() -> bool, f: impl Future<Output = T>) -> Option<T> {
     let mut f = std::pin::pin!(f);
@@ -481,7 +483,7 @@ async fn obey(c: &Arc<Core>, b: &Bot, o: Order, stops: u32) {
         }
         Ok(Ok(t)) => {
             c.remote.live(r.kind, |l| l.sent.retain(|f| !got.contains(f) && !before.contains(f)));   // AI가 이제 안다. 하지 못했으면 다음에 다시 알려 준다
-            say(c, b, r, &t).await;
+            pass(c, b, r, &t).await;
             if look { picture().await; }
         }
     }
@@ -503,16 +505,17 @@ async fn take(c: &Arc<Core>, b: &Bot, f: &File) -> Res<String> {
 
 pub fn asked(c: &Core, id: &str, title: &str, detail: &str, r: Room) {
     let Some(b) = c.remote.bot(r.kind).filter(|_| ours(c, &r)) else { return };
+    let (title, detail) = (&*told(title), &*told(detail));
     c.remote.live(r.kind, |l| l.asks.insert(id.into(), Sent { chat: r.chat.clone(), title: title.into(), message: None, done: None }));
     // 긴 글은 나뉘어 가고 단추는 마지막 글에 붙는다. 그래도 다 보낼 수 없을 만큼 길면, 보지 못한 것을 허락하지 않게 거절만 할 수 있다.
     let whole = detail.chars().count() <= 8000;
     let (detail, more) = if whole { (detail.into(), "") } else { (cut(detail, 1500), "너무 길어서 여기에 다 보여 드릴 수 없습니다. 허락하려면 컴퓨터의 DuoCut에서 모두 본 다음에 눌러 주세요.\n") };
-    let (lines, live, id, text) = (c.remote.lines.clone(), c.remote.live.clone(), id.to_string(), plain(r.kind, &format!("{title}\n\n{detail}\n\n{more}{}분 안에 답이 없으면 하지 않습니다.", c.minutes())));
+    let (lines, live, id, text) = (c.remote.lines.clone(), c.remote.live.clone(), id.to_string(), plain(r.kind, &format!("{title}\n\n{detail}\n\n{}{}", told(more), if crate::lang::english() { format!("Without an answer in {} minutes, it won't be done.", c.minutes()) } else { format!("{}분 안에 답이 없으면 하지 않습니다.", c.minutes()) })));
     tauri::async_runtime::spawn(async move {
         let (yes, no) = (format!("once:{id}"), format!("no:{id}"));
         // 인터넷이 끊겨 다시 보내는 사이에 짝을 바꿨을 수 있다. 앞 사람에게 보여 주면 안 되는 것이 들어 있다.
         let away = || lock(&lines).get(&r.kind).and_then(|l| l.owner.as_ref()).is_none_or(|o| o.chat != r.chat);
-        let sent = until(away, b.say(&r.chat, &text, &[("이번만 허용", yes.as_str()), ("거절", no.as_str())][!whole as usize..])).await;
+        let sent = until(away, b.say(&r.chat, &text, &[(told("이번만 허용").as_str(), yes.as_str()), (told("거절").as_str(), no.as_str())][!whole as usize..])).await;
         let done = { let mut l = lock(&live); let a = &mut l.entry(r.kind).or_default().asks; if let (Some(s), Some(Ok(m))) = (a.get_mut(&id), &sent) { s.message = Some(m.clone()); } sent.is_none() || a.get(&id).is_some_and(|s| s.done.is_some()) };
         if let Some(Err(e)) = sent { log(&format!("허락 요청을 보내지 못함: {}", String::from(e))); }
         if done { clear(&b, &live, r.kind, &id).await; }
@@ -527,7 +530,7 @@ pub fn settled(c: &Core, id: &str, ok: bool) {
 }
 async fn clear(b: &Bot, live: &Lives, k: Kind, id: &str) {
     let Some(s) = lock(live).entry(k).or_default().asks.remove(id) else { return };
-    if let Some(m) = s.message { let _ = b.edit(&s.chat, &m, &format!("{}\n\n{}", s.title, if s.done == Some(true) { "→ 허락했습니다." } else { "→ 하지 않았습니다." })).await; }
+    if let Some(m) = s.message { let _ = b.edit(&s.chat, &m, &format!("{}\n\n{}", s.title, told(if s.done == Some(true) { "→ 허락했습니다." } else { "→ 하지 않았습니다." }))).await; }
 }
 
 // 완성 영상
@@ -577,7 +580,7 @@ async fn deliver(c: &Arc<Core>, b: &Bot, r: &Room, path: &str, auto: bool) -> Re
             small
         };
         let show = Show::Video { width: x.width as u32, height: x.height as u32, seconds: x.duration.round() as u32 };
-        match until(over, b.send(&r.chat, &file, &caption, show)).await.unwrap_or(Ok(())) { Ok(()) => return Ok(()), Err(e) if e.big => {} Err(e) => return Err(e.into()) }
+        match until(over, b.send(&r.chat, &file, &told(&caption), show)).await.unwrap_or(Ok(())) { Ok(()) => return Ok(()), Err(e) if e.big => {} Err(e) => return Err(e.into()) }
     }
     Err("이 메신저가 받을 수 있는 크기보다 큽니다".into())
 }

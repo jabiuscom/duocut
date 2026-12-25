@@ -1,23 +1,26 @@
 'use strict';
 // 모든 화면이 함께 쓰는 것: 앱과 주고받기, 지금 상태, 고른 것, 작은 부품.
-const { invoke } = window.__TAURI__.core, { listen } = window.__TAURI__.event;
+const { listen } = window.__TAURI__.event;
+/** 앱이 만든 글이 들어 있는 답. 화면의 말로 옮겨서 받는다 */
+const WORDY = new Set(['make_options', 'voice_options', 'ai_view', 'ai_check', 'remote_view', 'youtube_view', 'insta_view', 'maker_ping', 'make_cost', 'look']);
+const invoke = (n, a) => window.__TAURI__.core.invoke(n, a).then(r => ENGLISH && WORDY.has(n) ? inside(r) : r, e => { throw ENGLISH ? told(String(e)) : e; });
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.flat().filter(k => k != null && k !== false)); return e; };
 const mmss = (t, n = 1) => { const u = 10 ** n; t = Math.round(Math.max(0, t || 0) * u) / u; return `${Math.floor(t / 60)}:${(t % 60).toFixed(n).padStart(n ? 3 + n : 2, '0')}`; };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const base = p => (p || '').split(/[\\/]/).pop();
 /** 앱이 만든 파일은 이름 끝에 번호가 있다. 보여 줄 때는 종류와 내용만 적는다: 배경 음악_밝은_1a2b3c4d.wav → 배경 음악 · 밝은 */
-const called = p => { const m = /^(모션 그래픽|이미지|영상|음성|효과음|배경 음악)_(.*)_[0-9a-f]{8}\.\w+$/.exec(base(p)); return m ? [m[1], m[2].replace(/-/g, ' ')].filter(Boolean).join(' · ') : base(p); };
-const MAC = navigator.platform.startsWith('Mac'), CMD = MAC ? '⌘' : 'Ctrl+', SHIFT = MAC ? '⇧' : 'Shift+', VAULT = MAC ? '이 맥의 키체인' : '이 컴퓨터의 자격 증명 관리자';
+const called = p => { const m = /^(모션 그래픽|이미지|영상|음성|효과음|배경 음악)_(.*)_[0-9a-f]{8}\.\w+$/.exec(base(p)); return m ? [told(m[1]), m[2].replace(/-/g, ' ')].filter(Boolean).join(' · ') : base(p); };
+const MAC = navigator.platform.startsWith('Mac'), CMD = MAC ? '⌘' : 'Ctrl+', SHIFT = MAC ? '⇧' : 'Shift+', VAULT = MAC ? tx('이 맥의 키체인') : tx('이 컴퓨터의 자격 증명 관리자');
 
-const KIND = { sync: '싱크', cut: '자르기', layout: '화면 구성', caption: '자막', text: '제목', effect: '효과', image: '이미지', sound: '소리' };
-const LAYOUT = { pip: '화면+얼굴', screenOnly: '화면만', faceFull: '얼굴 크게' };
-const EFFECT = { zoom: '확대', mono: '흑백', vivid: '선명하게', warm: '따뜻하게', blur: '흐리게' };
-const STYLES = { box: '상자', plain: '그림자', outline: '외곽선', color: '색 글자', bar: '밝은 상자', neon: '네온', karaoke: '따라 칠하기', word: '말하는 단어', pop: '한 단어씩' };
-const COLORS = { yellow: ['노랑', '#ffdb1a'], teal: ['청록', '#21ccd6'], pink: ['분홍', '#ff5c9e'], green: ['초록', '#61f26b'], orange: ['주황', '#ff8f1f'], white: ['흰색', '#ffffff'] };
-const PLACES = { topLeft: '왼쪽 위', top: '위', topRight: '오른쪽 위', center: '가운데', bottomLeft: '왼쪽 아래', bottom: '아래', bottomRight: '오른쪽 아래' };
-const BLANKS = { '#101014': '검정', '#FFFFFF': '흰색', '#14213D': '남색', '#0B3D3A': '청록', '#3A1430': '자주' };
-const SHAPES = { wide: '가로', square: '정사각', tall: '세로' };
+const KIND = { sync: tx('싱크'), cut: tx('자르기'), layout: tx('화면 구성'), caption: tx('자막'), text: tx('제목'), effect: tx('효과'), image: tx('이미지'), sound: tx('소리') };
+const LAYOUT = { pip: tx('화면+얼굴'), screenOnly: tx('화면만'), faceFull: tx('얼굴 크게') };
+const EFFECT = { zoom: tx('확대'), mono: tx('흑백'), vivid: tx('선명하게'), warm: tx('따뜻하게'), blur: tx('흐리게') };
+const STYLES = { box: tx('상자'), plain: tx('그림자'), outline: tx('외곽선'), color: tx('색 글자'), bar: tx('밝은 상자'), neon: tx('네온'), karaoke: tx('따라 칠하기'), word: tx('말하는 단어'), pop: tx('한 단어씩') };
+const COLORS = { yellow: [tx('노랑'), '#ffdb1a'], teal: [tx('청록'), '#21ccd6'], pink: [tx('분홍'), '#ff5c9e'], green: [tx('초록'), '#61f26b'], orange: [tx('주황'), '#ff8f1f'], white: [tx('흰색'), '#ffffff'] };
+const PLACES = { topLeft: tx('왼쪽 위'), top: tx('위'), topRight: tx('오른쪽 위'), center: tx('가운데'), bottomLeft: tx('왼쪽 아래'), bottom: tx('아래'), bottomRight: tx('오른쪽 아래') };
+const BLANKS = { '#101014': tx('검정'), '#FFFFFF': tx('흰색'), '#14213D': tx('남색'), '#0B3D3A': tx('청록'), '#3A1430': tx('자주') };
+const SHAPES = { wide: tx('가로'), square: tx('정사각'), tall: tx('세로') };
 
 const ICONS = {
   rank: 'M3 21V12h6v9M9 21V5h6v16M15 21v-6h6v6M2 21h20', grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01', mute: 'M4 9v6h4l5 4V5L8 9zM17 9l5 6M22 9l-5 6',
@@ -76,7 +79,7 @@ addEventListener('unhandledrejection', e => report('약속: ' + (e.reason?.stack
 let toastTimer, kept = '';
 /** 아래에 잠깐 뜨는 글. 할 일을 함께 주면 단추를 붙이고 조금 더 오래 보인다. 긴 글은 다 읽을 만큼 보인다.
  *  keep: 앱이 알리는 일(저장하지 못했다, 다른 편집을 이어 열었다). 바로 뒤에 뜨는 결과가 지우지 못하게 그 위에 남겨 둔다. */
-function toast(t, label, act, keep) { if (!t) return; const box = $('toast'), shut = () => { box.hidden = true; kept = ''; }, all = kept.includes(t) ? kept : kept ? kept + '\n' + t : t; if (keep) kept = all; box.replaceChildren(el('span', { textContent: all }), ...(label ? [btn(label, () => { shut(); act(); })] : [])); box.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(shut, Math.max(label ? 12000 : 5000, all.length * 90)); }
+function toast(t, label, act, keep) { if (!t) return; t = told(String(t)); const box = $('toast'), shut = () => { box.hidden = true; kept = ''; }, all = kept.includes(t) ? kept : kept ? kept + '\n' + t : t; if (keep) kept = all; box.replaceChildren(el('span', { textContent: all }), ...(label ? [btn(label, () => { shut(); act(); })] : [])); box.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(shut, Math.max(label ? 12000 : 5000, all.length * 90)); }
 async function run(name, args = {}, quiet = false) { try { const r = await invoke('tool', { name, args }); if (!quiet) toast(r.replace(/ ?\(id \w+\)/g, '')); return r; } catch (e) { toast(String(e)); return null; } }
 const idOf = r => r?.match(/id (\w+)/)?.[1];
 /** 파일이나 폴더를 Finder(탐색기)에서 보여 준다 */
@@ -95,24 +98,24 @@ const marked = () => mark[0] != null && mark[1] != null && Math.abs(mark[1] - ma
 const span = (len = prefs.length) => { const m = marked(); return m ? { start: m[0], end: m[1] } : { start: now, end: now + len }; };
 const setConf = (k, v) => run('update_settings', { [k]: v }, true);
 /** 시작 화면으로 간다. 저장하지 못한 편집이 있으면 앱이 닫지 않고 까닭을 준다. 그때 버릴지는 사람이 정한다. */
-const goHome = () => invoke('tool', { name: 'close_project', args: {} }).catch(e => confirmBox('저장하지 못한 편집이 있습니다', `${e}. 버리고 나가면 마지막으로 저장한 뒤에 고친 것이 사라집니다.`, '버리고 나가기', () => run('close_project', { discard: true }, true)));
-const exportNow = () => run('export', {}, true).then(r => r && toast('내보내기를 시작했습니다. 끝나면 알려 드립니다.'));
+const goHome = () => invoke('tool', { name: 'close_project', args: {} }).catch(e => confirmBox(tx('저장하지 못한 편집이 있습니다'), tx`${e}. 버리고 나가면 마지막으로 저장한 뒤에 고친 것이 사라집니다.`, tx('버리고 나가기'), () => run('close_project', { discard: true }, true)));
+const exportNow = () => run('export', {}, true).then(r => r && toast(tx('내보내기를 시작했습니다. 끝나면 알려 드립니다.')));
 
 function select(s, quiet) {
   sel = s || {}; if (sel.item || sel.clip || sel.lane) pick = null;
   tell(); if (!quiet) { drawRight(); tl(); drawTools(); paintWords(); if (st.open) drawLeft(); }
 }
 /** 지금 고른 것을 AI에게도 알린다 */
-let told = '';
+let lastPicked = '';
 function tell() {
   const m = marked(), o = {}, c = clip(), q = item();
-  if (q) o['고른 항목'] = { id: q.id, 종류: KIND[q.kind], 시작: q.start, 끝: q.end, 글자: q.text };
-  if (c) o['고른 영상'] = { id: c.id, 차례: c.index, 시작: c.start, 끝: c.end };
-  if (sel.lane) o['고른 줄'] = LANES[sel.lane]?.name;
-  if (m) o['표시한 구간'] = m;
-  if (pick) o['고른 대본 번호'] = [Math.min(...pick), Math.max(...pick)];
+  if (q) o[tx('고른 항목')] = { id: q.id, 종류: KIND[q.kind], 시작: q.start, 끝: q.end, 글자: q.text };
+  if (c) o[tx('고른 영상')] = { id: c.id, 차례: c.index, 시작: c.start, 끝: c.end };
+  if (sel.lane) o[tx('고른 줄')] = LANES[sel.lane]?.name;
+  if (m) o[tx('표시한 구간')] = m;
+  if (pick) o[tx('고른 대본 번호')] = [Math.min(...pick), Math.max(...pick)];
   const what = Object.keys(o).length ? o : null, s = JSON.stringify(what);
-  if (s !== told) { told = s; invoke('picked', { what }); }
+  if (s !== lastPicked) { lastPicked = s; invoke('picked', { what }); }
 }
 function setMark(a, b) { mark = [a, b]; tell(); drawTools(); tl(); drawLayouts(); if (tab === 'post' && st.open) drawLeft(); }
 
@@ -150,16 +153,16 @@ function draw() {
 }
 function drawTop() {
   const x = st.export || {}, going = x.progress != null;
-  const title = st.open ? el('input', { type: 'text', id: 'title', value: st.name, title: '눌러서 이름 바꾸기', of: proj().screenPath, oninput: (send => e => { if (e.target.of === proj()?.screenPath) send(e.target.value); })(pump(name => invoke('tool', { name: 'set_project', args: { name } }))), onblur: () => setTimeout(() => calm(drawTop), 0), onkeydown: e => { if (e.key === 'Enter' && !e.isComposing) e.target.blur(); } }) : el('b', { textContent: 'DuoCut' });
+  const title = st.open ? el('input', { type: 'text', id: 'title', value: st.name, title: tx('눌러서 이름 바꾸기'), of: proj().screenPath, oninput: (send => e => { if (e.target.of === proj()?.screenPath) send(e.target.value); })(pump(name => invoke('tool', { name: 'set_project', args: { name } }))), onblur: () => setTimeout(() => calm(drawTop), 0), onkeydown: e => { if (e.key === 'Enter' && !e.isComposing) e.target.blur(); } }) : el('b', { textContent: 'DuoCut' });
   if (document.activeElement?.id === 'title' && document.activeElement.of === proj()?.screenPath) {   // 이름을 고치는 중이면 그 칸은 두고 나머지만 고친다. 그 사이에 다른 편집이 열렸으면 새로 그린다
-    $('busy').textContent = st.busy || ''; $('export').disabled = going || !st.outputDuration;
-    return void ($('export').textContent = going ? `내보내는 중 ${Math.round(x.progress * 100)}%` : '내보내기');
+    $('busy').textContent = told(st.busy) || ''; $('export').disabled = going || !st.outputDuration;
+    return void ($('export').textContent = going ? tx`내보내는 중 ${Math.round(x.progress * 100)}%` : tx('내보내기'));
   }
   swap($('top'), ...[
-    st.open && tool('home', withKey('시작 화면으로', 'home'), goHome), title, st.unsaved && Object.assign(btn('저장 안 됨 · 다시 저장', () => run('save_project'), 'bad'), { title: st.unsaved }), el('span', { id: 'busy', textContent: st.busy || '' }), el('span', { className: 'gap' }),
-    st.open && tool('undo', withKey('되돌리기', 'undo'), () => run('undo', {}, true), { off: !st.canUndo }), st.open && tool('redo', withKey('다시 하기', 'redo'), () => run('redo', {}, true), { off: !st.canRedo }),
-    btn('설정', () => settings()), st.open && btn('자동 개선', () => run('auto_improve'), '', !!st.busy),
-    st.open && el('button', { id: 'export', className: 'main', disabled: going || !st.outputDuration, textContent: going ? `내보내는 중 ${Math.round(x.progress * 100)}%` : '내보내기', title: keyName('export'), onclick: exportNow })].filter(Boolean));
+    st.open && tool('home', withKey(tx('시작 화면으로'), 'home'), goHome), title, st.unsaved && Object.assign(btn(tx('저장 안 됨 · 다시 저장'), () => run('save_project'), 'bad'), { title: told(st.unsaved) }), el('span', { id: 'busy', textContent: told(st.busy) || '' }), el('span', { className: 'gap' }),
+    st.open && tool('undo', withKey(tx('되돌리기'), 'undo'), () => run('undo', {}, true), { off: !st.canUndo }), st.open && tool('redo', withKey(tx('다시 하기'), 'redo'), () => run('redo', {}, true), { off: !st.canRedo }),
+    btn(tx('설정'), () => settings()), st.open && btn(tx('자동 개선'), () => run('auto_improve'), '', !!st.busy),
+    st.open && el('button', { id: 'export', className: 'main', disabled: going || !st.outputDuration, textContent: going ? tx`내보내는 중 ${Math.round(x.progress * 100)}%` : tx('내보내기'), title: keyName('export'), onclick: exportNow })].filter(Boolean));
 }
 
 // ── 창: 영상이 웹 화면보다 위에 있어서, 창이 뜨면 미리보기를 잠깐 감춘다 ──
@@ -167,7 +170,7 @@ function modal(title, body, o = {}) {
   const born = performance.now(); let typed = false;
   const shut = () => { box.remove(); o.onclose?.(); place(); };
   // 옆을 누르면 닫는다. 막 뜬 창이 두 번째 누름에 닫히거나, 적던 것이 실수로 사라지지 않게 한다.
-  const box = el('div', { className: 'modal', oninput: e => { typed ||= e.target.matches('textarea,input:not([type=checkbox],[type=range],[type=color])'); }, onpointerdown: e => { if (e.target === box && !o.stay && !typed && performance.now() - born > 400) shut(); } }, el('div', { className: 'sheet ' + (o.cls || '') }, el('header', {}, el('b', { textContent: title }), el('span', { className: 'gap' }), o.stay ? null : tool('close', '닫기', shut)), body));
+  const box = el('div', { className: 'modal', oninput: e => { typed ||= e.target.matches('textarea,input:not([type=checkbox],[type=range],[type=color])'); }, onpointerdown: e => { if (e.target === box && !o.stay && !typed && performance.now() - born > 400) shut(); } }, el('div', { className: 'sheet ' + (o.cls || '') }, el('header', {}, el('b', { textContent: title }), el('span', { className: 'gap' }), o.stay ? null : tool('close', tx('닫기'), shut)), body));
   box.shut = o.stay ? null : shut;
   box.firstChild.setAttribute('role', 'dialog'); box.firstChild.setAttribute('aria-label', title);
   $('modals').append(box); place();
@@ -175,8 +178,8 @@ function modal(title, body, o = {}) {
   box.firstChild.tabIndex = -1; setTimeout(() => (box.querySelector('[autofocus]') || (o.cls !== 'big' && box.querySelector('input,textarea')) || box.firstChild).focus({ preventScroll: true }), 0);
   return { box, shut };
 }
-const confirmBox = (title, detail, yes, f) => { const m = modal(title, el('div', { className: 'pad' }, el('p', { textContent: detail }), el('div', { className: 'ends' }, btn('취소', () => m.shut()), btn(yes, () => { m.shut(); f(); }, 'bad')))); };
-const askText = (title, value, f) => { const i = el('input', { type: 'text', value }), ok = () => { m.shut(); f(i.value.trim()); }; i.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) ok(); }; const m = modal(title, el('div', { className: 'pad' }, i, el('div', { className: 'ends' }, btn('취소', () => m.shut()), btn('확인', ok, 'main')))); setTimeout(() => i.select(), 0); };
+const confirmBox = (title, detail, yes, f) => { const m = modal(title, el('div', { className: 'pad' }, el('p', { textContent: detail }), el('div', { className: 'ends' }, btn(tx('취소'), () => m.shut()), btn(yes, () => { m.shut(); f(); }, 'bad')))); };
+const askText = (title, value, f) => { const i = el('input', { type: 'text', value }), ok = () => { m.shut(); f(i.value.trim()); }; i.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) ok(); }; const m = modal(title, el('div', { className: 'pad' }, i, el('div', { className: 'ends' }, btn(tx('취소'), () => m.shut()), btn(tx('확인'), ok, 'main')))); setTimeout(() => i.select(), 0); };
 /** 돈이 들거나 바깥으로 나가는 일의 허락. 글을 치다 누른 Enter로 허락되지 않게 단추에 초점을 두지 않고,
  *  앞 창을 누르던 손이 새 창까지 누르지 않게 단추를 잠깐 잠가 둔다 */
 let asked = null;
@@ -186,13 +189,13 @@ function drawAsks() {
     asked?.m.box.remove(); asked = null;
     if (a) {
       const say = how => invoke('answer', { id: a.id, how }), all = btn('', () => say('none'));
-      const act = [a.always && btn('앱을 끌 때까지 허용', () => say('always')), all, el('span', { className: 'gap' }), btn('거절', () => say('no')), btn('이번만 허용', () => say('once'), 'main')].filter(Boolean);
+      const act = [a.always && btn(tx('앱을 끌 때까지 허용'), () => say('always')), all, el('span', { className: 'gap' }), btn(tx('거절'), () => say('no')), btn(tx('이번만 허용'), () => say('once'), 'main')].filter(Boolean);
       act.forEach(b => b.disabled = true); setTimeout(() => act.forEach(b => b.disabled = false), 600);
-      asked = { id: a.id, all, m: modal(a.title, el('div', { className: 'pad' }, el('pre', { textContent: a.detail }), hint([a.covers, `${prefs.minutes}분 안에 답하지 않으면 거절한 것으로 봅니다.`].filter(Boolean).join('\n')), el('div', { className: 'ends' }, act)), { stay: true, cls: 'ask' }) };
+      asked = { id: a.id, all, m: modal(told(a.title), el('div', { className: 'pad' }, el('pre', { textContent: told(a.detail) }), hint([told(a.covers), tx`${prefs.minutes}분 안에 답하지 않으면 거절한 것으로 봅니다.`].filter(Boolean).join('\n')), el('div', { className: 'ends' }, act)), { stay: true, cls: 'ask' }) };
     }
     place();
   }
-  if (asked) { asked.all.hidden = n < 2; asked.all.textContent = `모두 거절 (${n}개)`; }
+  if (asked) { asked.all.hidden = n < 2; asked.all.textContent = tx`모두 거절 (${n}개)`; }
 }
 function menu(x, y, items) {
   document.querySelector('.menu')?.remove();

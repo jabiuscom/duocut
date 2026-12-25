@@ -7,6 +7,8 @@ use std::{cell::RefCell, future::Future, sync::{atomic::{AtomicBool, Ordering::R
 use tokio::{sync::oneshot, task::AbortHandle};
 
 const PROMPT: &str = include_str!("../prompt.txt");
+/// 화면을 영어로 쓰는 사람에게
+const ENGLISH: &str = "- 이 사용자는 앱을 영어로 쓴다. 위에 한국어로 답하라고 적힌 곳은 모두 영어로 바꾸어 따른다: 답은 짧고 쉬운 영어로 하고, 영상에 넣는 제목·자막·대본도 사용자가 다른 말을 원하지 않으면 영어로 쓴다. 다만 사용자가 다른 언어로 말하면 그 언어로 답한다. 도구가 돌려주는 한국어 글은 그대로 옮기지 말고 뜻만 전한다.";
 
 /// 한 번의 부탁. 거기서 나온 도구와 만들기가 함께 들고 있다.
 #[derive(Default)]
@@ -135,10 +137,11 @@ async fn ask(c: &Arc<Core>, turn: &Arc<Turn>, door: Res<(String, String)>, choic
         format!("{manner}[상황] 열린 프로젝트: {open}, 재생 위치: {:.2}초, 화면에서 고른 것: {}{}{}", a.0, if a.1.is_null() { "없음".into() } else { a.1.to_string() },
             if out.is_empty() { String::new() } else { format!(", 쓸 수 있는 바깥 도구: {}", out.join(", ")) }, extra.map(|x| format!("\n[이번 부탁의 조건]\n{x}")).unwrap_or_default())
     };
+    let system = if crate::lang::english() { format!("{PROMPT}\n{ENGLISH}") } else { PROMPT.into() };
     let step = |n: &str| (c.emit)("ai", json!({ "step": n }));
     let mut session = c.talk.session.lock().await;
     if c.talk.fresh.swap(false, Relaxed) { *session = Session::default(); }
-    duocut_ai::ask(choice, &mut session, Ask { system: PROMPT, context: &context, text, tools: Arc::new(AppTools(c.clone(), Who::Ai, Some(turn.clone()))), mcp_url: &url, mcp_key: &key, dir: &c.data.join("ai"), links: connect::links(c), on_step: &step }).await
+    duocut_ai::ask(choice, &mut session, Ask { system: &system, context: &context, text, tools: Arc::new(AppTools(c.clone(), Who::Ai, Some(turn.clone()))), mcp_url: &url, mcp_key: &key, dir: &c.data.join("ai"), links: connect::links(c), on_step: &step }).await
 }
 /// 일하는 동안의 표시. 끝나거나 멈출 때, AI가 바꾼 것이 있으면 한 번에 되돌릴 수 있게 앞의 것을 남긴다.
 /// 사용자가 다른 편집을 열었거나 그 사이에 새로 시켰으면 남기지 않는다. 되돌릴 곳이 거기가 아니다.

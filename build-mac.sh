@@ -17,6 +17,7 @@ rm -rf "$A"; mkdir -p "$A/Contents/MacOS" "$A/Contents/Resources"
 cp "$OUT/duocut" "$A/Contents/MacOS/duocut"
 if LC_ALL=C grep -aqF "$HOME/" "$A/Contents/MacOS/duocut"; then echo "실행 파일에 이 컴퓨터의 폴더 이름($HOME)이 남아 있어 멈춥니다." >&2; exit 1; fi
 cp app/icons/AppIcon.icns "$A/Contents/Resources/icon.icns"
+cp -R packaging/ko.lproj packaging/en.lproj "$A/Contents/Resources/"   # 맥이 띄우는 허락 창의 말
 cargo run -q --locked -p duocut-notices -- "$T" "$A/Contents/Resources/THIRD-PARTY-NOTICES.txt"
 sed -e "s/__VERSION__/$V/" -e "s/__BUILD__/$(date +%Y%m%d%H%M)/" packaging/Info.plist > "$A/Contents/Info.plist"
 # 강화된 런타임(runtime)은 공증에 꼭 필요하다. 예외 권한은 마이크 하나다(목소리 녹음). 없으면 허락을 묻지도 못한다. 시간 도장은 진짜 인증서로 서명할 때만 받는다.

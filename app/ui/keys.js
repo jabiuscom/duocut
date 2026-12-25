@@ -4,18 +4,18 @@
 const frame = n => () => seek(now + n / 30), jump = n => () => seek(now + n * prefs.jump), step = d => { const l = [0, ...st.clips.flatMap(c => [c.start, c.end]), ...proj().proposals.filter(q => !['sync'].includes(q.kind) && q.status !== 'rejected').flatMap(q => [q.start, q.end]), proj().duration].sort((a, b) => a - b), t = d > 0 ? l.find(x => x > now + .02) : l.findLast(x => x < now - .02); if (t != null) seek(t); };
 const ACTS = {
   '보기': {
-    play: ['재생·멈춤', ['Space'], () => toggle()], prev: ['한 프레임 뒤로', ['ArrowLeft'], frame(-1), 'hold'], next: ['한 프레임 앞으로', ['ArrowRight'], frame(1), 'hold'],
-    back: ['정한 초만큼 뒤로', ['Shift+ArrowLeft'], jump(-1), 'hold'], ahead: ['정한 초만큼 앞으로', ['Shift+ArrowRight'], jump(1), 'hold'], up: ['이전 나뉜 곳으로', ['ArrowUp'], () => step(-1), 'hold'], down: ['다음 나뉜 곳으로', ['ArrowDown'], () => step(1), 'hold'],
-    first: ['맨 앞으로', ['Home'], () => seek(0)], last: ['맨 끝으로', ['End'], () => seek(proj().duration)], bigger: ['타임라인 늘이기', ['Mod+='], () => setZoom(zoom * 1.4), 'hold'], smaller: ['타임라인 줄이기', ['Mod+-'], () => setZoom(zoom / 1.4), 'hold'],
+    play: [tx('재생·멈춤'), ['Space'], () => toggle()], prev: [tx('한 프레임 뒤로'), ['ArrowLeft'], frame(-1), 'hold'], next: [tx('한 프레임 앞으로'), ['ArrowRight'], frame(1), 'hold'],
+    back: [tx('정한 초만큼 뒤로'), ['Shift+ArrowLeft'], jump(-1), 'hold'], ahead: [tx('정한 초만큼 앞으로'), ['Shift+ArrowRight'], jump(1), 'hold'], up: [tx('이전 나뉜 곳으로'), ['ArrowUp'], () => step(-1), 'hold'], down: [tx('다음 나뉜 곳으로'), ['ArrowDown'], () => step(1), 'hold'],
+    first: [tx('맨 앞으로'), ['Home'], () => seek(0)], last: [tx('맨 끝으로'), ['End'], () => seek(proj().duration)], bigger: [tx('타임라인 늘이기'), ['Mod+='], () => setZoom(zoom * 1.4), 'hold'], smaller: [tx('타임라인 줄이기'), ['Mod+-'], () => setZoom(zoom / 1.4), 'hold'],
   },
-  '고르기': { markin: ['구간의 처음', ['I'], () => setMark(now, mark[1])], markout: ['구간의 끝', ['O'], () => setMark(mark[0], now)], all: ['전체 구간', ['Mod+A'], () => selectAll()] },
+  '고르기': { markin: [tx('구간의 처음'), ['I'], () => setMark(now, mark[1])], markout: [tx('구간의 끝'), ['O'], () => setMark(mark[0], now)], all: [tx('전체 구간'), ['Mod+A'], () => selectAll()] },
   '고치기': {
-    undo: ['되돌리기', ['Mod+Z'], () => run('undo', {}, true), 'hold'], redo: ['다시 하기', ['Shift+Mod+Z', 'Mod+Y'], () => run('redo', {}, true), 'hold'], split: ['나누기', ['Mod+B'], () => splitNow()], trash: ['고른 것 지우기', ['Delete'], () => removeSel()], cut: ['구간 자르기', ['Mod+Delete'], () => cutMarked()],
-    copy: ['복사', ['Mod+C'], () => copySel()], paste: ['붙이기', ['Mod+V'], () => canPaste() && pasteNow()], cutout: ['잘라내기', ['Mod+X'], () => cutOut()], dup: ['복제', ['Mod+D'], () => dupSel()],
-    caption: ['자막 넣기', ['Mod+T'], () => addText('caption')], title: ['제목 넣기', ['Shift+Mod+T'], () => addText('title')],
+    undo: [tx('되돌리기'), ['Mod+Z'], () => run('undo', {}, true), 'hold'], redo: [tx('다시 하기'), ['Shift+Mod+Z', 'Mod+Y'], () => run('redo', {}, true), 'hold'], split: [tx('나누기'), ['Mod+B'], () => splitNow()], trash: [tx('고른 것 지우기'), ['Delete'], () => removeSel()], cut: [tx('구간 자르기'), ['Mod+Delete'], () => cutMarked()],
+    copy: [tx('복사'), ['Mod+C'], () => copySel()], paste: [tx('붙이기'), ['Mod+V'], () => canPaste() && pasteNow()], cutout: [tx('잘라내기'), ['Mod+X'], () => cutOut()], dup: [tx('복제'), ['Mod+D'], () => dupSel()],
+    caption: [tx('자막 넣기'), ['Mod+T'], () => addText('caption')], title: [tx('제목 넣기'), ['Shift+Mod+T'], () => addText('title')],
   },
-  '자동과 AI': { improve: ['자동 개선', ['Mod+R'], () => run('auto_improve')], accept: ['제안 모두 승인', ['Mod+Enter'], () => run('review_proposals', { action: 'accept' })], captions: ['자동 자막 만들기', [], () => hear('auto_captions')], ask: ['AI에게 말하기', ['Mod+K'], () => { go('chat'); setTimeout(() => sayBox.focus(), 0); }] },
-  '파일': { export: ['내보내기', ['Mod+E'], () => exportNow()], create: ['새 프로젝트', ['Mod+N'], () => newBlank(), 'home'], open: ['열기', ['Mod+O'], () => openPair(), 'home'], home: ['시작 화면으로', ['Shift+Mod+0'], () => goHome()], settings: ['설정', ['Mod+,'], () => settings(), 'home'] },
+  '자동과 AI': { improve: [tx('자동 개선'), ['Mod+R'], () => run('auto_improve')], accept: [tx('제안 모두 승인'), ['Mod+Enter'], () => run('review_proposals', { action: 'accept' })], captions: [tx('자동 자막 만들기'), [], () => hear('auto_captions')], ask: [tx('AI에게 말하기'), ['Mod+K'], () => { go('chat'); setTimeout(() => sayBox.focus(), 0); }] },
+  '파일': { export: [tx('내보내기'), ['Mod+E'], () => exportNow()], create: [tx('새 프로젝트'), ['Mod+N'], () => newBlank(), 'home'], open: [tx('열기'), ['Mod+O'], () => openPair(), 'home'], home: [tx('시작 화면으로'), ['Shift+Mod+0'], () => goHome()], settings: [tx('설정'), ['Mod+,'], () => settings(), 'home'] },
 };
 const ACT = Object.assign({}, ...Object.values(ACTS)), keysOf = id => id in prefs.keys ? [prefs.keys[id]].filter(Boolean) : ACT[id][1];
 /** 누른 글쇠를 "Shift+Mod+T" 모양으로 적는다. 글자판의 자리로 보므로 한글로 놓고 눌러도 같다. 보조 글쇠만 눌렀으면 빈 글. */
@@ -25,7 +25,7 @@ function comboOf(e) {
   return k && [e.altKey && 'Alt', (MAC ? e.ctrlKey : e.metaKey) && 'Extra', e.shiftKey && 'Shift', (MAC ? e.metaKey : e.ctrlKey) && 'Mod', k].filter(Boolean).join('+');
 }
 /** 사람에게 보일 모양: 맥은 ⇧⌘T, 윈도우는 Ctrl+Shift+T */
-const NAMES = { Space: '스페이스', ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', ...(MAC ? { Alt: '⌥', Extra: '⌃', Shift: '⇧', Mod: '⌘' } : { Extra: 'Win', Mod: 'Ctrl' }) };
+const NAMES = { Space: tx('스페이스'), ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', ...(MAC ? { Alt: '⌥', Extra: '⌃', Shift: '⇧', Mod: '⌘' } : { Extra: 'Win', Mod: 'Ctrl' }) };
 const showKey = k => { const l = k.split('+'); if (!MAC && l.includes('Shift') && l.includes('Mod')) { l.splice(l.indexOf('Mod'), 1); l.unshift('Mod'); } return l.map(x => NAMES[x] || x).join(MAC ? '' : '+'); };
 const keyName = id => keysOf(id).map(showKey)[0] || '';
 /** 단추에 뜨는 설명. 지금 정해진 글쇠를 함께 적는다 */
@@ -60,19 +60,19 @@ listen('tauri://drag-enter', () => document.body.classList.add('dropping'));
 listen('tauri://drag-leave', () => document.body.classList.remove('dropping'));
 listen('tauri://drag-drop', e => { document.body.classList.remove('dropping'); if (!e.payload.paths?.length) return; if (rankAdd) rankAdd(e.payload.paths); else if (!$('modals').childElementCount) run('drop', spot(e.payload)); });
 
-listen('busy', e => { st.busy = e.payload; if ($('busy')) $('busy').textContent = e.payload || ''; });
+listen('busy', e => { st.busy = e.payload; if ($('busy')) $('busy').textContent = told(e.payload) || ''; });
 listen('error', e => toast(e.payload, null, null, true));
 listen('settings', () => { if (!$('modals').childElementCount) settings(); });   // 맥의 위쪽 메뉴
 listen('seek', e => { now = sought = e.payload; wake(); tl(); nowWord(); });
 // 오른쪽에서 글을 쓰는 중이면 AI가 넣은 것으로 옮겨 가지 않는다. 쓰던 칸이 사라진다.
 listen('select', async e => { await refresh(); if (!($('right').contains(document.activeElement) && document.activeElement.matches('textarea,input:not([type=checkbox])'))) select(e.payload); });
-listen('export', e => { const b = $('export'); if (b) { b.disabled = true; b.textContent = `내보내는 중 ${Math.round(e.payload * 100)}%`; } });
+listen('export', e => { const b = $('export'); if (b) { b.disabled = true; b.textContent = tx`내보내는 중 ${Math.round(e.payload * 100)}%`; } });
 let lastOut = null;
 listen('state', async () => {
   wake(); await refresh(); const x = st.export || {}, id = x.error || x.last ? x.seconds + (x.error || x.last) : null;
   if (!id || id === lastOut) return; lastOut = id;
-  if (x.error) toast('내보내지 못했습니다: ' + x.error); else { if (prefs.reveal) reveal(x.last); toast(`내보냈습니다 (${Math.round(x.seconds)}초): ${base(x.last)}`, MAC ? 'Finder에서 보기' : '폴더에서 보기', () => reveal(x.last)); }
+  if (x.error) toast(tx('내보내지 못했습니다: ') + x.error); else { if (prefs.reveal) reveal(x.last); toast(tx`내보냈습니다 (${Math.round(x.seconds)}초): ${base(x.last)}`, MAC ? tx('Finder에서 보기') : tx('폴더에서 보기'), () => reveal(x.last)); }
 });
 // 다른 앱에서 녹화하고 돌아오면 시작 화면의 목록을 새로 읽는다.
 listen('tauri://focus', () => { if (!st.open && homeData && !$('modals').childElementCount) freshHome(); });
-loadPrefs().then(refresh).then(() => { if (!st.open) loadHome(); if (st.thinking) setThinking(true); }); who(); tick();
+loadPrefs().then(refresh).then(() => { if (!st.open) loadHome(); if (st.thinking) setThinking(true); const p = sessionStorage.getItem('page'); sessionStorage.removeItem('page'); if (p) settings(p); }); who(); tick();

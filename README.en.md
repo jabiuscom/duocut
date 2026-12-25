@@ -13,7 +13,7 @@ DuoCut edits a screen recording and a face recording together. No subscription, 
 | **[⬇ DuoCut-mac-arm64.dmg](https://github.com/jabiuscom/duocut/releases/latest/download/DuoCut-mac-arm64.dmg)** | **[⬇ DuoCut-windows-x64.exe](https://github.com/jabiuscom/duocut/releases/latest/download/DuoCut-windows-x64.exe)** |
 | Apple silicon (M1 or later), macOS 13 or later | Windows 10 or 11 (64-bit). One file, nothing to install |
 
-**The app itself is in Korean only.** Your computer shows a warning the first time you open it; here is [how to get past it](#opening-it-the-first-time). You can also [build it yourself](#build).
+**The app speaks English and Korean.** It follows your computer's language, and you can switch in *Settings > General > Language* (the Windows file, still 0.2.0, is in Korean only). Your computer shows a warning the first time you open it; here is [how to get past it](#opening-it-the-first-time). You can also [build it yourself](#build).
 
 **Watch it from install to first video (5:45, in Korean):**
 
@@ -159,7 +159,7 @@ DuoCut adds no conditions of its own to the videos you make, and its built-in so
 
 ## What does not work yet
 
-- The app is in Korean only. Transcription can be set to other languages.
+- The app's English is new and was not checked by a native speaker, and the step-by-step guides are in Korean. Corrections to [`app/ui/en.js`](app/ui/en.js) are welcome. Transcription can be set to other languages.
 - Exports are always 30 frames per second, and an export cannot be stopped once it has started.
 - If a recording has two audio tracks, the first is taken as the microphone and the second as the computer's sound. You can swap them in the audio tab.
 - The app is not signed, so your computer [shows a warning the first time](#opening-it-the-first-time).
