@@ -1,0 +1,48 @@
+# 손으로 시작할 때만 윈도우용 앱을 만든다. 시험은 돌리지 않는다(시험은 ci.yml).
+# built에 앞서 만든 작업의 번호를 적으면, 새로 만들지 않고 그 파일을 켜서 편집하고 내보내 보기만 한다.
+name: Build the Windows app
+
+on:
+  workflow_dispatch:
+    inputs:
+      built:
+        description: Run ID of an earlier build. If set, only start that file and check it
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: ${{ inputs.built == '' }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: ./build-windows.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: DuoCut-windows-x64
+          path: build/DuoCut/DuoCut.exe
+          if-no-files-found: error
+
+  start:
+    if: ${{ inputs.built != '' }}
+    runs-on: windows-11-arm # 화면과 영상 기능이 다 든 윈도우 11. 인텔용 앱을 대신 돌려 준다
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: DuoCut-windows-x64
+          run-id: ${{ inputs.built }}
+          github-token: ${{ github.token }}
+      - run: python tools/smoke.py DuoCut.exe
