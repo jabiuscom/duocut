@@ -46,6 +46,7 @@ fn make(c: &Core, path: &str, face: Option<&str>, pair: Option<String>) -> Res<C
 pub fn add(c: &Core, paths: &[String], at: Option<f64>, face: Option<&str>) -> Res<Vec<String>> {
     let was = c.need()?;
     let face = face.filter(|_| paths.len() == 1);
+    crate::rank::warm(c, paths);
     let pairs = if face.is_none() { c.partners(paths) } else { vec![None] };
     let new = paths.iter().zip(pairs).map(|(p, pair)| make(c, p, face, pair)).collect::<Res<Vec<_>>>()?;
     if new.is_empty() { return Err("영상을 골라 주세요".into()); }

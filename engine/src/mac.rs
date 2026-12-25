@@ -83,17 +83,33 @@ impl Engine for MacEngine {
         v
     }
     fn speak(&self, text: &str, voice: &str, speed: f64, path: &str) -> Res<()> {
-        use std::io::Write;
-        let mut c = std::process::Command::new("/usr/bin/say");
-        if !voice.is_empty() { c.args(["-v", voice]); }
-        // 글은 표준 입력으로 준다. "-"로 시작하는 글이 옵션으로 읽히지 않는다.
-        let mut p = c.args(["-r", &format!("{}", (180.0 * speed) as i64), "--data-format=LEI16@44100", "--file-format=WAVE", "-o", path, "-f", "-"])
-            .stdin(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().map_err(|e| e.to_string())?;
-        p.stdin.take().unwrap().write_all(text.as_bytes()).map_err(|e| e.to_string())?;
-        let o = p.wait_with_output().map_err(|e| e.to_string())?;
-        if o.status.success() { Ok(()) } else { Err(format!("목소리를 만들지 못했습니다: {}", String::from_utf8_lossy(&o.stderr).trim())) }
+        // 맥의 음성 서비스가 가끔 답을 멈춘다. 끝없이 기다리지 않고 그만둔 뒤 한 번 더 해 본다.
+        let limit = std::time::Duration::from_secs_f64(30.0 + text.chars().count() as f64 * 0.1);
+        for _ in 0..2 { if let Some(r) = say(text, voice, speed, path, limit)? { return r; } }
+        Err("맥의 음성 서비스가 답하지 않습니다. 잠시 뒤에 다시 해 주세요. 계속 그러면 맥을 다시 켜 보세요".into())
     }
     fn render_ms(&self) -> Option<f64> { call("renderMs", json!({}), None).ok()?.as_f64() }
+}
+
+/// 맥의 목소리로 읽는다. limit 안에 끝나지 않으면 멈추고 None.
+fn say(text: &str, voice: &str, speed: f64, path: &str, limit: std::time::Duration) -> Res<Option<Res<()>>> {
+    use std::{io::{Read, Write}, process::{Command, Stdio}};
+    let mut c = Command::new("/usr/bin/say");
+    if !voice.is_empty() { c.args(["-v", voice]); }
+    // 글은 표준 입력으로 준다. "-"로 시작하는 글이 옵션으로 읽히지 않는다.
+    let mut p = c.args(["-r", &format!("{}", (180.0 * speed) as i64), "--data-format=LEI16@44100", "--file-format=WAVE", "-o", path, "-f", "-"])
+        .stdin(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    let _ = p.stdin.take().unwrap().write_all(text.as_bytes());   // 못 받고 끝났으면 까닭은 아래에서 안다
+    let from = std::time::Instant::now();
+    loop {
+        if let Some(s) = p.try_wait().map_err(|e| e.to_string())? {
+            let mut why = String::new();
+            let _ = p.stderr.take().unwrap().read_to_string(&mut why);
+            return Ok(Some(if s.success() { Ok(()) } else { Err(format!("목소리를 만들지 못했습니다: {}", why.trim())) }));
+        }
+        if from.elapsed() > limit { let _ = p.kill(); let _ = p.wait(); return Ok(None); }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
 }
 
 #[derive(Default)]
@@ -159,6 +175,13 @@ mod tests {
     }
 
     /// 받아쓸 소리는 16kHz라서 8kHz보다 높은 소리는 담을 수 없다. 거르지 않고 줄이면 낮은 잡음으로 바뀌어 말소리에 섞인다.
+    #[test]
+    fn 답하지_않는_목소리는_기다리다_그만둔다() {
+        let to = std::env::temp_dir().join(format!("duocut-say-{}.wav", std::process::id()));
+        let r = say("안녕하세요", "", 1.0, &to.to_string_lossy(), std::time::Duration::ZERO);
+        let _ = std::fs::remove_file(&to);
+        assert_eq!(r, Ok(None));
+    }
     #[test]
     fn 받아쓸_소리에_높은_소리가_잡음으로_섞이지_않는다() {
         let room = Room::new();

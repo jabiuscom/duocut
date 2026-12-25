@@ -58,7 +58,7 @@ const spot = p => { const k = MAC ? 1 : devicePixelRatio, x = p.position.x / k, 
   return a; };
 listen('tauri://drag-enter', () => document.body.classList.add('dropping'));
 listen('tauri://drag-leave', () => document.body.classList.remove('dropping'));
-listen('tauri://drag-drop', e => { document.body.classList.remove('dropping'); if (e.payload.paths?.length && !$('modals').childElementCount) run('drop', spot(e.payload)); });
+listen('tauri://drag-drop', e => { document.body.classList.remove('dropping'); if (!e.payload.paths?.length) return; if (rankAdd) rankAdd(e.payload.paths); else if (!$('modals').childElementCount) run('drop', spot(e.payload)); });
 
 listen('busy', e => { st.busy = e.payload; if ($('busy')) $('busy').textContent = e.payload || ''; });
 listen('error', e => toast(e.payload, null, null, true));

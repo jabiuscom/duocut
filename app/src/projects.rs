@@ -145,6 +145,7 @@ pub fn create(c: &Core, name: &str, canvas: (i64, i64), background: &str) -> Res
 pub fn from_videos(c: &Core, paths: &[String]) -> Res<String> {
     let first = paths.first().ok_or("영상을 골라 주세요")?;
     // 하나라도 쓸 수 없으면 시작하지 않는다. 먼저 만들고 넣다가 실패하면 빈 프로젝트가 남는다.
+    crate::rank::warm(c, paths);
     let x = paths.iter().map(|p| clips::check(c, p)).collect::<Res<Vec<_>>>()?.remove(0);
     let even = |v: f64| ((v / 2.0).round() as i64 * 2).clamp(64, 8192);
     let id = create(c, Path::new(&file_name(first)).file_stem().unwrap_or_default().to_string_lossy().as_ref(), (even(x.width), even(x.height)), "#101014")?;
@@ -247,6 +248,7 @@ pub fn used(p: &Project) -> Vec<String> {
 fn rewire(p: &mut Project, find: impl Fn(&str) -> Option<String>) {
     let new = |f: &str| if Path::new(f).is_file() { None } else { find(f) };
     each(p, |f| if let Some(t) = new(f) { *f = t; });
+    for i in p.rank.iter_mut().flat_map(|r| &mut r.items) { if let Some(t) = new(&i.path) { i.path = t; } }
     if let Some(w) = p.words.take() { p.words = Some(w.into_iter().map(|(k, v)| (new(&k).unwrap_or(k), v)).collect()); }
 }
 /// 찾을 수 없는 파일이 있으면, 그래서 어떻게 되는지 알려 주는 말.

@@ -39,14 +39,15 @@ fn spot(l: &Proposal, fallback: Place, w: f64, h: f64, big: (f64, f64)) -> (f64,
     (l.x.map_or(x, |x| fit(bw * x - w / 2.0, bw - w)).round(), l.y.map_or(y, |y| fit(bh * y - h / 2.0, bh - h)).round())
 }
 
-/// 비율이 비슷하면 꽉 채우고, 많이 다르면(세로 영상 등) 전체가 보이게 넣고 빈 곳은 흐린 화면으로 채운다.
-fn frame_in(img: &Img, w: usize, h: usize) -> Img {
+/// 비율이 비슷하면 꽉 채우고, 많이 다르면(세로 영상 등) 전체가 보이게 넣고 빈 곳은 흐린 화면으로 채운다. much(0~1)만큼 키워 넣고, 1이면 꽉 채운다.
+fn frame_in(img: &Img, w: usize, h: usize, much: f64) -> Img {
     if img.w == 0 || img.h == 0 { return Img::solid(w, h, [0, 0, 0, 255]); }
     let ratio = (img.w as f64 / img.h as f64) / (w as f64 / h as f64);
-    if ratio > 0.88 && ratio < 1.14 { return img.filled(w, h); }
+    if ratio > 0.88 && ratio < 1.14 || much > 0.999 { return img.filled(w, h); }
     let (sw, sh) = ((w / 10).max(2), (h / 10).max(2));
     let mut out = img.filled(sw, sh).blurred(h as f64 / 400.0).scaled(w, h).dimmed(0.6);
-    let s = (w as f64 / img.w as f64).min(h as f64 / img.h as f64);
+    let (a, b) = (w as f64 / img.w as f64, h as f64 / img.h as f64);
+    let s = a.min(b) * (a.max(b) / a.min(b)).powf(much.max(0.0));
     let (fw, fh) = (img.w as f64 * s, img.h as f64 * s);
     out.place(img, (w as f64 - fw) / 2.0, (h as f64 - fh) / 2.0, fw, fh, 1.0);
     out
@@ -139,7 +140,7 @@ impl Painter {
         // 1. 화면 (확대 효과는 화면에만 건다)
         let mut result = match shot.blank.as_deref().and_then(image::hex) {
             Some(c) => Img::solid(w, h, c),
-            None => frame_in(&*self.grab("s", &shot.path, shot.at + local, (w, h))?, w, h),
+            None => frame_in(&*self.grab("s", &shot.path, shot.at + local, (w, h))?, w, h, st.fill),
         };
         for l in live.iter().filter(|l| l.kind == Kind::Effect && l.effect == Some(Effect::Zoom)) {
             result = result.zoomed(1.0 + (l.scale.unwrap_or(1.3) - 1.0) * ramp(l, 0.4));
@@ -213,7 +214,7 @@ impl Painter {
         // 6. 글자 (제목, 자막 순)
         for l in live.iter().filter(|l| l.kind == Kind::Text) {
             let look = l.style.as_deref().and_then(Look::parse).unwrap_or(Look::Plain);
-            let Some(img) = l.text.as_deref().and_then(|x| self.texts.image(x, bh * 0.075 * l.scale.unwrap_or(1.0), bw * 0.84, look, &st.caption_accent, said(l, look))) else { continue };
+            let Some(img) = l.text.as_deref().and_then(|x| self.texts.image(x, bh * 0.075 * l.scale.unwrap_or(1.0), bw * 0.84, look, &st.caption_accent, said(l, look), l.place.unwrap_or(Place::Center).side())) else { continue };
             let (x, y) = spot(l, Place::Center, img.w as f64, img.h as f64, (bw, bh));
             result.lay(&img, x as i64, y as i64, ramp(l, 0.25));
             mark(&l.id, "text", x, y, img.w as f64, img.h as f64);
@@ -223,7 +224,7 @@ impl Painter {
         for l in live.iter().filter(|l| l.kind == Kind::Caption) {
             let look = l.style.as_deref().and_then(Look::parse).unwrap_or(Look::of(&st));
             let Some(text) = l.text.as_deref().filter(|x| !x.is_empty()) else { continue };
-            let Some(img) = self.texts.image(text, bh.min(bw * 1.1) * 0.042 * st.caption_size * l.scale.unwrap_or(1.0), bw * 0.72, look, &st.caption_accent, said(l, look)) else { continue };
+            let Some(img) = self.texts.image(text, bh.min(bw * 1.1) * 0.042 * st.caption_size * l.scale.unwrap_or(1.0), bw * 0.72, look, &st.caption_accent, said(l, look), l.place.unwrap_or(st.caption_place).side()) else { continue };
             let (x, mut y) = spot(l, st.caption_place, img.w as f64, img.h as f64, (bw, bh));
             if l.y.is_none() {
                 let gap = img.h as f64 + bh * 0.008;

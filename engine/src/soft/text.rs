@@ -180,18 +180,18 @@ pub struct Texts { fonts: &'static Fonts, cache: HashMap<String, Option<Arc<Img>
 impl Default for Texts { fn default() -> Self { Texts { fonts: Fonts::system(), cache: HashMap::new() } } }
 impl Texts {
     pub fn with(fonts: &'static Fonts) -> Texts { Texts { fonts, cache: HashMap::new() } }
-    /// spoken: 지금까지 말한 단어 수(말하는 흐름을 따르는 모양에서만, 아니면 -1).
-    pub fn image(&mut self, raw: &str, size: f64, max_width: f64, look: Look, accent_name: &str, spoken: i32) -> Option<Arc<Img>> {
-        let key = format!("{raw}|{}|{}|{look:?}|{accent_name}|{spoken}", size as i64, max_width as i64);
+    /// spoken: 지금까지 말한 단어 수(말하는 흐름을 따르는 모양에서만, 아니면 -1). side: 줄을 맞추는 쪽(-1 왼쪽, 0 가운데, 1 오른쪽).
+    pub fn image(&mut self, raw: &str, size: f64, max_width: f64, look: Look, accent_name: &str, spoken: i32, side: i32) -> Option<Arc<Img>> {
+        let key = format!("{raw}|{}|{}|{look:?}|{accent_name}|{spoken}|{side}", size as i64, max_width as i64);
         if let Some(c) = self.cache.get(&key) { return c.clone(); }
         if self.cache.len() > 400 { self.cache.clear(); }
-        let img = draw(self.fonts, raw, size, max_width, look, accent_name, spoken).map(Arc::new);
+        let img = draw(self.fonts, raw, size, max_width, look, accent_name, spoken, side).map(Arc::new);
         self.cache.insert(key, img.clone());
         img
     }
 }
 
-fn draw(fonts: &Fonts, raw: &str, base: f64, max_width: f64, look: Look, accent_name: &str, spoken: i32) -> Option<Img> {
+fn draw(fonts: &Fonts, raw: &str, base: f64, max_width: f64, look: Look, accent_name: &str, spoken: i32, side: i32) -> Option<Img> {
     if !fonts.ready() { return None; }
     let mut words = parse(raw);
     if words.is_empty() { return None; }
@@ -229,7 +229,7 @@ fn draw(fonts: &Fonts, raw: &str, base: f64, max_width: f64, look: Look, accent_
     let mut mask = vec![0u8; w * h];
     for g in &glyphs {
         let f = &fonts.faces[g.face];
-        let (x, y) = (pad_x + 1.0 + (tw - 2.0 - widths[g.line]) / 2.0 + g.x, pad_y + 1.0 + ascent + line_h * g.line as f32);   // 줄마다 가운데로
+        let (x, y) = (pad_x + 1.0 + (tw - 2.0 - widths[g.line]) * (side + 1) as f32 / 2.0 + g.x, pad_y + 1.0 + ascent + line_h * g.line as f32);   // 줄마다 side(왼쪽·가운데·오른쪽)로 맞춘다
         let Some(o) = f.outline_glyph(g.id.with_scale_and_position(fonts.scale(g.face, size), ab_glyph::point(x, y))) else { continue };
         let b = o.px_bounds();
         let c = color(g.word, &words[g.word]);
@@ -303,7 +303,7 @@ mod tests {
         let fonts = Fonts::system();
         if !fonts.ready() { return crate::soft::round::skip("한글 글꼴이 있어야 하는 시험입니다"); }
         let mut t = Texts::default();
-        let a = t.image("안녕하세요 *시험* 자막", 60.0, 1000.0, Look::Box, "yellow", -1).unwrap();
+        let a = t.image("안녕하세요 *시험* 자막", 60.0, 1000.0, Look::Box, "yellow", -1, 0).unwrap();
         assert!(a.w > 300 && a.w < 1000 && a.h > 60 && a.h < 140, "{}x{}", a.w, a.h);
         assert_eq!(ink(&a), a.w * a.h - (a.w * a.h - ink(&a)), "셈이 맞는다");
         assert!(near(&a, (1.0, 1.0, 1.0)) > 500, "흰 글자가 있다");
@@ -311,24 +311,28 @@ mod tests {
         assert_eq!(a.at(a.w / 2, 2)[3], 153, "상자는 60% 검정이다");
         assert_eq!(a.at(0, 0)[3], 0, "모서리는 둥글다");
         // 같은 글자는 같은 그림을 다시 준다.
-        let b = t.image("안녕하세요 *시험* 자막", 60.0, 1000.0, Look::Box, "yellow", -1).unwrap();
+        let b = t.image("안녕하세요 *시험* 자막", 60.0, 1000.0, Look::Box, "yellow", -1, 0).unwrap();
         assert!(Arc::ptr_eq(&a, &b));
         // 좁으면 줄이 바뀌어 높아진다.
-        let narrow = t.image("안녕하세요 *시험* 자막", 60.0, 300.0, Look::Box, "yellow", -1).unwrap();
+        let narrow = t.image("안녕하세요 *시험* 자막", 60.0, 300.0, Look::Box, "yellow", -1, 0).unwrap();
         assert!(narrow.h > a.h + 40 && narrow.w < a.w, "{}x{}", narrow.w, narrow.h);
         // 줄바꿈 글자는 줄을 바꾼다.
-        let two = t.image("제목\n부제목", 60.0, 2000.0, Look::Plain, "yellow", -1).unwrap();
-        let one = t.image("제목 부제목", 60.0, 2000.0, Look::Plain, "yellow", -1).unwrap();
+        let two = t.image("제목\n부제목", 60.0, 2000.0, Look::Plain, "yellow", -1, 0).unwrap();
+        let one = t.image("제목 부제목", 60.0, 2000.0, Look::Plain, "yellow", -1, 0).unwrap();
         assert!(two.h > one.h + 40 && two.w < one.w);
-        assert!(t.image("", 60.0, 500.0, Look::Box, "yellow", -1).is_none());
-        assert!(t.image(" * ", 60.0, 500.0, Look::Box, "yellow", -1).is_none());
+        // 왼쪽에 놓은 글자는 왼쪽에 맞춘다: 짧은 줄(제목)의 첫 점이 가운데로 맞춘 것보다 왼쪽에 있다.
+        let first = |i: &Img| (0..i.w).find(|&x| (0..i.h / 2).any(|y| i.at(x, y)[3] > 200)).unwrap();
+        let [l, m, r] = [-1, 0, 1].map(|s| first(&t.image("제목\n부제목입니다", 60.0, 2000.0, Look::Plain, "yellow", -1, s).unwrap()));
+        assert!(l + 40 < m && m + 40 < r, "{l} {m} {r}");
+        assert!(t.image("", 60.0, 500.0, Look::Box, "yellow", -1, 0).is_none());
+        assert!(t.image(" * ", 60.0, 500.0, Look::Box, "yellow", -1, 0).is_none());
     }
 
     #[test]
     fn 모양마다_다르게_그린다() {
         if !Fonts::system().ready() { return crate::soft::round::skip("한글 글꼴이 있어야 하는 시험입니다"); }
         let mut t = Texts::default();
-        let mut get = |look, spoken| t.image("하나 둘 셋", 80.0, 2000.0, look, "teal", spoken).unwrap();
+        let mut get = |look, spoken| t.image("하나 둘 셋", 80.0, 2000.0, look, "teal", spoken, 0).unwrap();
         let plain = get(Look::Plain, -1);
         let outline = get(Look::Outline, -1);
         assert!(ink(&outline) > ink(&plain) / 2);
@@ -362,10 +366,10 @@ mod tests {
     fn 긴_단어는_글자에서_끊는다() {
         if !Fonts::system().ready() { return crate::soft::round::skip("한글 글꼴이 있어야 하는 시험입니다"); }
         let mut t = Texts::default();
-        let long = t.image("가나다라마바사아자차카타파하가나다라마바사아자차카타파하", 50.0, 400.0, Look::Plain, "yellow", -1).unwrap();
+        let long = t.image("가나다라마바사아자차카타파하가나다라마바사아자차카타파하", 50.0, 400.0, Look::Plain, "yellow", -1, 0).unwrap();
         assert!(long.w <= 400 + 60 && long.h > 150, "{}x{}", long.w, long.h);
         // 글꼴에 없는 글자는 건너뛴다(멈추지 않는다).
-        assert!(t.image("A\u{10FFFF}B", 50.0, 400.0, Look::Plain, "yellow", -1).is_some());
+        assert!(t.image("A\u{10FFFF}B", 50.0, 400.0, Look::Plain, "yellow", -1, 0).is_some());
     }
 
     /// 눈으로 볼 때만: DUOCUT_SHOW=폴더 cargo test -p duocut-engine 모양_보기 -- --ignored
@@ -376,7 +380,7 @@ mod tests {
         let mut t = Texts::default();
         let mut sheet = Img::solid(1200, 1500, [70, 90, 110, 255]);
         for (i, look) in [Look::Box, Look::Plain, Look::Outline, Look::Color, Look::Bar, Look::Neon, Look::Karaoke, Look::Word, Look::Pop].into_iter().enumerate() {
-            let img = t.image("오늘은 *무료* 편집 앱을 소개합니다 abc 123", 56.0, 1000.0, look, "yellow", if look.timed() { 3 } else { -1 }).unwrap();
+            let img = t.image("오늘은 *무료* 편집 앱을 소개합니다 abc 123", 56.0, 1000.0, look, "yellow", if look.timed() { 3 } else { -1 }, 0).unwrap();
             sheet.over(&img, 40, 20 + i as i64 * 160, 1.0);
         }
         std::fs::write(std::path::Path::new(&dir).join("text.png"), sheet.png().unwrap()).unwrap();
@@ -387,6 +391,6 @@ mod tests {
         static EMPTY: OnceLock<Fonts> = OnceLock::new();
         let f = EMPTY.get_or_init(|| Fonts::load(&["/없는/글꼴.ttf".into()]));
         assert!(!f.ready());
-        assert!(Texts::with(f).image("글자", 50.0, 400.0, Look::Box, "yellow", -1).is_none());
+        assert!(Texts::with(f).image("글자", 50.0, 400.0, Look::Box, "yellow", -1, 0).is_none());
     }
 }

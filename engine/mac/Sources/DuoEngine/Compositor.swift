@@ -179,7 +179,7 @@ final class DuoCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
 
         // 1. 화면 (확대 효과는 화면에만 건다)
         // 빈 화면은 색을 바로 칠한다. 작은 영상을 늘리면 색이 달라지고 세로 화면에서 테두리가 생긴다.
-        var screen = ins.blank.flatMap { Blank.color($0, colorSpace) }.map { CIImage(color: $0).cropped(to: frame) } ?? take(ins.screenID, r, ins).map { frameIn(src($0).oriented(ins.turn), W, H) } ?? CIImage(color: .black).cropped(to: frame)
+        var screen = ins.blank.flatMap { Blank.color($0, colorSpace) }.map { CIImage(color: $0).cropped(to: frame) } ?? take(ins.screenID, r, ins).map { frameIn(src($0).oriented(ins.turn), W, H, CGFloat(st.fill)) } ?? CIImage(color: .black).cropped(to: frame)
         for l in live where l.kind == .effect && l.effect == .zoom {
             screen = scaled(screen, 1 + (CGFloat(l.scale ?? 1.3) - 1) * ramp(l, 0.4), frame)
         }
@@ -276,7 +276,7 @@ final class DuoCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         // 6. 글자 (제목, 자막 순)
         for l in live where l.kind == .text {
             let look = CaptionStyle(rawValue: l.style ?? "") ?? .plain
-            guard let text = l.text, let img = textImage(text, size: H * 0.075 * CGFloat(l.scale ?? 1), maxWidth: W * 0.84, style: look, accent: st.captionAccent, spoken: spoken(l, look)) else { continue }
+            guard let text = l.text, let img = textImage(text, size: H * 0.075 * CGFloat(l.scale ?? 1), maxWidth: W * 0.84, style: look, accent: st.captionAccent, spoken: spoken(l, look), side: (l.place ?? .center).side) else { continue }
             let o = spot(l, .center, img.extent.width, img.extent.height, W, H)
             result = faded(img.transformed(by: CGAffineTransform(translationX: o.x, y: o.y)), ramp(l, 0.25)).composited(over: result)
             mark(l.id, "text", o.x, o.y, img.extent.width, img.extent.height)
@@ -286,7 +286,7 @@ final class DuoCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         for l in live where l.kind == .caption {
             let look = CaptionStyle(rawValue: l.style ?? "") ?? st.captionLook
             guard let text = l.text, !text.isEmpty,
-                  let img = textImage(text, size: min(H, W * 1.1) * 0.042 * CGFloat(st.captionSize * (l.scale ?? 1)), maxWidth: W * 0.72, style: look, accent: st.captionAccent, spoken: spoken(l, look)) else { continue }
+                  let img = textImage(text, size: min(H, W * 1.1) * 0.042 * CGFloat(st.captionSize * (l.scale ?? 1)), maxWidth: W * 0.72, style: look, accent: st.captionAccent, spoken: spoken(l, look), side: (l.place ?? st.captionPlace).side) else { continue }
             var o = spot(l, st.captionPlace, img.extent.width, img.extent.height, W, H)
             if l.y == nil {
                 let gap = img.extent.height + H * 0.008
@@ -352,14 +352,14 @@ final class DuoCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
     }
 
     /// 비율이 비슷하면 꽉 채우고, 많이 다르면(세로 영상 등) 전체가 보이게 넣고 빈 곳은 흐린 화면으로 채운다.
-    private func frameIn(_ img: CIImage, _ W: CGFloat, _ H: CGFloat) -> CIImage {
+    private func frameIn(_ img: CIImage, _ W: CGFloat, _ H: CGFloat, _ much: CGFloat) -> CIImage {
         let ratio = (img.extent.width / img.extent.height) / (W / H)
-        if ratio > 0.88, ratio < 1.14 { return fill(img, W, H) }
+        if ratio > 0.88 && ratio < 1.14 || much > 0.999 { return fill(img, W, H) }
         let k: CGFloat = 0.1
         let back = fill(img.transformed(by: CGAffineTransform(scaleX: k, y: k)), W * k, H * k).clampedToExtent().applyingGaussianBlur(sigma: H / 40 * k)
             .transformed(by: CGAffineTransform(scaleX: 1 / k, y: 1 / k)).cropped(to: CGRect(x: 0, y: 0, width: W, height: H))
             .applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: 0.6, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: 0.6, z: 0, w: 0), "inputBVector": CIVector(x: 0, y: 0, z: 0.6, w: 0)])
-        let s = min(W / img.extent.width, H / img.extent.height)
+        let a = W / img.extent.width, b = H / img.extent.height, s = min(a, b) * pow(max(a, b) / min(a, b), max(0, much))
         let h = img.extent.height * s, w = img.extent.width * s
         return place(img, height: h, x: (W - w) / 2, y: (H - h) / 2).composited(over: back).cropped(to: CGRect(x: 0, y: 0, width: W, height: H))
     }
@@ -424,8 +424,8 @@ final class DuoCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
     }
 
     /// 글자를 그림으로 만든다. 같은 글자는 한 번만 그린다.
-    private func textImage(_ raw: String, size baseSize: CGFloat, maxWidth: CGFloat, style: CaptionStyle, accent: String, spoken: Int) -> CIImage? {
-        let key = "\(raw)|\(Int(baseSize))|\(Int(maxWidth))|\(style.rawValue)|\(accent)|\(spoken)"
+    private func textImage(_ raw: String, size baseSize: CGFloat, maxWidth: CGFloat, style: CaptionStyle, accent: String, spoken: Int, side: Int) -> CIImage? {
+        let key = "\(raw)|\(Int(baseSize))|\(Int(maxWidth))|\(style.rawValue)|\(accent)|\(spoken)|\(side)"
         if let c = textCache[key] { return c }
         if textCache.count > 400 { textCache.removeAll() }
         var words = CaptionText.parse(raw)
@@ -451,7 +451,7 @@ final class DuoCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
             }
         }
         let font = CTFontCreateUIFontForLanguage(.emphasizedSystem, size, "ko" as CFString) ?? CTFontCreateWithName("AppleSDGothicNeo-Bold" as CFString, size, nil)
-        var align = CTTextAlignment.center
+        var align: CTTextAlignment = side < 0 ? .left : side > 0 ? .right : .center
         let para = withUnsafePointer(to: &align) { p in
             CTParagraphStyleCreate([CTParagraphStyleSetting(spec: .alignment, valueSize: MemoryLayout<CTTextAlignment>.size, value: p)], 1)
         }

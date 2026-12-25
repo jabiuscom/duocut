@@ -10,6 +10,7 @@ mod mcp;
 mod motion;
 mod prefs;
 mod projects;
+mod rank;
 mod remote;
 mod shell;
 mod social;
@@ -61,6 +62,9 @@ async fn home(c: S<'_>) -> Res<Value> { let c = c.inner().clone(); work(move || 
 /// 녹화 폴더의 영상들. 네트워크 폴더면 오래 걸릴 수 있어서, 프로젝트 목록은 먼저 보이게 따로 준다.
 #[tauri::command]
 async fn recordings(c: S<'_>) -> Res<Value> { let c = c.inner().clone(); work(move || Ok(c.recorded())).await }
+/// 고른 영상과 폴더를 한꺼번에 살펴본다(순위 쇼츠)
+#[tauri::command]
+async fn look(c: S<'_>, paths: Vec<String>) -> Res<Vec<Value>> { let c = c.inner().clone(); work(move || Ok(rank::look(&c, &paths))).await }
 #[tauri::command]
 async fn assets(c: S<'_>) -> Res<Vec<Value>> { let c = c.inner().clone(); work(move || Ok(clips::assets(&c))).await }
 #[tauri::command]
@@ -443,7 +447,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![tool, view, media, pick, pick_folder, home, recordings, assets, thumb, picture, make_options, make_cost, paid_voices, insta_view, insta_cover, insta_connect, insta_disconnect, insta_upload, insta_do, youtube_view, youtube_client, youtube_file, youtube_connect, youtube_disconnect, youtube_upload, youtube_do, voice_options, read_text, voice_sample, recording, note, answer, reveal, visit, general, set_folder, set_language, set_outside, habits, set_pref, set_start, start_here, newest,
+        .invoke_handler(tauri::generate_handler![look, tool, view, media, pick, pick_folder, home, recordings, assets, thumb, picture, make_options, make_cost, paid_voices, insta_view, insta_cover, insta_connect, insta_disconnect, insta_upload, insta_do, youtube_view, youtube_client, youtube_file, youtube_connect, youtube_disconnect, youtube_upload, youtube_do, voice_options, read_text, voice_sample, recording, note, answer, reveal, visit, general, set_folder, set_language, set_outside, habits, set_pref, set_start, start_here, newest,
             remote_view, remote_connect, remote_disconnect, remote_code, remote_set, remote_test, makers, makers_save, maker_ping, read_flow, links, links_save, link_key, find_links,
             place, play, play_out, mark, seek, now, stage_frame, stage_audio, picked, ai_view, ai_choose, ai_edit, ai_key, ai_models, ai_check, ai_signed, ai_send, ai_stop, ai_new])
         .build(tauri::generate_context!())

@@ -19,7 +19,7 @@ function homeBuild() {
   who().then(paint).catch(() => {});
   const big = (i, t, s, f) => el('button', { className: 'start', onclick: f }, icon(i, 22), el('b', { textContent: t }), el('small', { textContent: s }));
   $('home').replaceChildren(el('div', { className: 'wrap' }, el('h1', { textContent: '무엇을 만들까요?' }), el('div', { className: 'idea' }, text, opts),
-    el('div', { className: 'starts' }, big('plus', '빈 프로젝트', '처음부터 직접 만듭니다', () => newBlank()), big('media', '영상 파일로 시작', '여러 개를 골라 이어 붙입니다', openVideos), big('face', '화면·얼굴 녹화로 시작', '파일을 직접 고릅니다', openPair)),
+    el('div', { className: 'starts' }, big('plus', '빈 프로젝트', '처음부터 직접 만듭니다', () => newBlank()), big('media', '영상 파일로 시작', '여러 개를 골라 이어 붙입니다', openVideos), big('rank', '순위 쇼츠', '영상 여러 개로 TOP 5를 만듭니다', () => rankBox()), big('face', '화면·얼굴 녹화로 시작', '파일을 직접 고릅니다', openPair)),
     el('h2', { textContent: '녹화' }), el('div', { id: 'recs', className: 'recs' }), el('h2', { textContent: '프로젝트' }), el('div', { id: 'projects', className: 'projects' }), el('div', { id: 'broken', className: 'list' })));
   if (homeData) homeLists();
 }

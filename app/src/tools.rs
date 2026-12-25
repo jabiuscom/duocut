@@ -46,7 +46,7 @@ pub fn list() -> Vec<ToolDef> {
         t("remove_proposal", "제안이나 레이어 하나를 지운다.", json!({ "id": s }), &["id"]),
         t("review_proposals", "제안을 승인하거나 거절하거나 대기로 되돌린다. ids를 생략하면 대기 중인 제안 전부.", json!({ "action": { "type": "string", "enum": ["accept", "reject", "pending"] }, "kind": { "type": "string", "enum": ["sync", "cut", "layout"] }, "ids": { "type": "array", "items": s } }), &["action"]),
         t("update_settings", "설정을 바꾼다. get_state의 project.settings에 있는 이름을 그대로 쓴다. 무음 관련 값(silenceMin, silencePad)을 바꾼 뒤에는 auto_improve를 다시 해야 반영된다.",
-            json!({ "removeBackground": { "type": "boolean" }, "defaultLayout": layout, "pipScale": num, "pipX": num, "pipY": num, "faceFlip": { "type": "boolean" }, "silenceMin": num, "silencePad": num, "keepActiveSilence": { "type": "boolean" },
+            json!({ "removeBackground": { "type": "boolean" }, "defaultLayout": layout, "fill": { "type": "number", "description": "화면과 모양이 다른 영상을 키워 넣는 정도. 0=다 보이게, 1=꽉 차게(넘치는 곳은 잘림)" }, "pipScale": num, "pipX": num, "pipY": num, "faceFlip": { "type": "boolean" }, "silenceMin": num, "silencePad": num, "keepActiveSilence": { "type": "boolean" },
                 "pipLeft": bool, "silenceThresholdDB": { "type": "number", "description": "0이면 자동" }, "cutStyle": { "type": "string", "enum": CUTS }, "introPath": { "type": "string", "description": "앞에 붙일 영상. 빈 글자면 뺀다" }, "outroPath": { "type": "string", "description": "뒤에 붙일 영상. 빈 글자면 뺀다" },
                 "captionSize": num, "captionPlace": place, "captionStyle": style, "captionAccent": { "type": "string", "enum": ACCENTS, "description": "강조 색" }, "micVolume": num, "systemVolume": num, "swapAudio": { "type": "boolean", "description": "화면 녹화의 소리 트랙 순서가 반대일 때(1번이 컴퓨터 소리, 2번이 마이크) true" }, "musicVolume": num, "musicDuck": { "type": "boolean", "description": "말하는 동안 배경 음악을 줄인다" }, "layoutTransition": num }), &[]),
         t("list_projects", "저장된 프로젝트 목록을 새것부터 본다. find를 주면 이름에 그 글자가 든 것만.", json!({ "find": s }), &[]),
@@ -91,6 +91,11 @@ pub fn list() -> Vec<ToolDef> {
         t("export_captions", "자막을 자막 파일(SRT)로 저장한다. 완성 영상의 시간에 맞는다.", json!({}), &[]),
         t("save_cover", "그 시간의 장면을 표지 그림(jpg)으로 저장한다.", json!({ "time": num }), &["time"]),
         t("make_short", "구간만 남긴 세로(9:16) 사본을 만들어 연다. 원래 편집은 그대로 있다. 쇼츠는 3분까지.", json!({ "start": num, "end": num }), &["start", "end"]),
+        t("make_ranking", "영상 여러 개로 순위 쇼츠(TOP 5 같은 세로 영상)를 만들어 연다. 제목, 순위표, 순위 글자, 효과음이 함께 들어가고 모두 고칠 수 있는 레이어가 된다. items는 1위부터. start를 생략하면 소리가 가장 큰 곳을 고른다. again이면 지금 열린 순위 쇼츠를 고쳐 만든다(지금 값은 get_state의 project.rank). 이름이나 순위를 지어내지 말고, 모르면 묻는다.",
+            json!({ "title": { "type": "string", "description": "맨 위에 내내 보이는 제목" }, "items": { "type": "array", "minItems": 2, "maxItems": 50, "items": { "type": "object", "properties": { "path": s, "name": s, "start": num, "seconds": num, "mute": bool }, "required": ["path", "name"] } },
+                "countdown": { "type": "boolean", "description": "마지막 순위부터 보여 준다(기본 true)" }, "seconds": { "type": "number", "description": "영상마다 보여 줄 초(기본 8)" }, "list": { "type": "boolean", "description": "순위표를 내내 띄운다(기본 true, 10개까지)" },
+                "sound": { "type": "string", "description": "넘어갈 때 낼 효과음: whoosh, pop, ding, boom 등. 빈 글자면 없음" }, "music": { "type": "string", "description": "calm, bright, lofi, tense나 소리 파일 경로. 빈 글자면 없음" }, "even": { "type": "boolean", "description": "영상마다 다른 소리 크기를 맞춘다(기본 true)" },
+                "fill": { "type": "number", "description": "0=영상이 다 보이게(기본), 1=화면을 꽉 채우게" }, "accent": { "type": "string", "enum": ACCENTS }, "again": bool }), &["items"]),
         t("wait_job", "만들기 작업이 끝날 때까지 기다린다(한 번에 45초까지). 아직 running이면 다시 부른다.", json!({ "id": s }), &["id"]),
         t(GATE, "바깥 도구를 쓰기 전에 사용자의 허락을 받는다. 직접 부르지 않는다.", json!({ "tool_name": s, "input": { "type": "object" }, "tool_use_id": s }), &["tool_name"]),
         t("undo", "마지막 변경을 되돌린다.", json!({}), &[]),
@@ -134,9 +139,9 @@ pub fn merge(st: &Settings, a: &Map<String, Value>) -> Res<Settings> {
         if k == "pipLeft" { v["pipX"] = Value::Null; v["pipY"] = Value::Null; }
         if k == "captionBox" { v["captionStyle"] = Value::Null; }
         if k == "silenceThresholdDB" && x.as_f64().unwrap_or(0.0) == 0.0 { v[k] = Value::Null; continue; }
-        let known = ["removeBackground", "defaultLayout", "pipScale", "pipX", "pipY", "pipLeft", "faceFlip", "silenceMin", "silencePad", "silenceThresholdDB", "keepActiveSilence", "captionSize", "captionPlace", "captionStyle", "captionAccent", "captionBox", "micVolume", "systemVolume", "swapAudio", "musicVolume", "musicDuck", "layoutTransition", "cutStyle"];
+        let known = ["fill", "removeBackground", "defaultLayout", "pipScale", "pipX", "pipY", "pipLeft", "faceFlip", "silenceMin", "silencePad", "silenceThresholdDB", "keepActiveSilence", "captionSize", "captionPlace", "captionStyle", "captionAccent", "captionBox", "micVolume", "systemVolume", "swapAudio", "musicVolume", "musicDuck", "layoutTransition", "cutStyle"];
         if !known.contains(&k.as_str()) { return Err(format!("모르는 설정입니다: {k}")); }
-        let r = match k.as_str() { "pipScale" => (0.1, 0.9), "pipX" | "pipY" | "musicVolume" => (0.0, 1.0), "silenceMin" => (0.3, 10.0), "silencePad" => (0.0, 1.0), "captionSize" => (0.5, 2.5), "micVolume" | "systemVolume" => (0.0, 2.0), "layoutTransition" => (0.0, 1.5), _ => (-100.0, 0.0) };
+        let r = match k.as_str() { "pipScale" => (0.1, 0.9), "pipX" | "pipY" | "musicVolume" | "fill" => (0.0, 1.0), "silenceMin" => (0.3, 10.0), "silencePad" => (0.0, 1.0), "captionSize" => (0.5, 2.5), "micVolume" | "systemVolume" => (0.0, 2.0), "layoutTransition" => (0.0, 1.5), _ => (-100.0, 0.0) };
         v[k] = match x.as_f64() { Some(n) => json!(n.clamp(r.0, r.1)), None => x.clone() };
     }
     serde_json::from_value(v).map_err(|e| format!("설정 값이 올바르지 않습니다: {e}"))
@@ -298,6 +303,10 @@ fn act(c: &Arc<Core>, who: Who, name: &str, a: &Value) -> Res<String> {
         "get_chapters" => social::chapter_text(c, &c.need()?)?,
         "export_captions" => format!("자막 파일을 저장했습니다: {}", social::save_srt(c)?),
         "save_cover" => format!("표지 그림을 저장했습니다: {}", social::cover(c, get(a, "time")?)?),
+        "make_ranking" => {
+            let _b = c.busy("순위 쇼츠 만드는 중…")?;
+            crate::rank::build(c, serde_json::from_value(a.clone()).map_err(|e| format!("순위 값이 올바르지 않습니다: {e}"))?, opt(a, "again")?.unwrap_or(false))?
+        }
         "make_short" => { let (s, e) = span(a, &c.need()?)?; let _b = c.busy("쇼츠 만드는 중…")?; social::short(c, s, e)? }
         GATE => connect::approve(c, who, a),
         // 여기부터는 화면에서만 쓴다(AI 도구 목록에는 없다).
@@ -612,7 +621,7 @@ fn guard(c: &Core, who: Who, name: &str, a: &Value) -> Res<()> {
 }
 
 /// 다른 편집이 열려 있어도 AI가 할 수 있는 일. 무엇이 열렸는지 보고, 스스로 다른 것을 열 수는 있다.
-const FREE: [&str; 9] = ["get_state", "list_recordings", "list_projects", "list_assets", "wait_job", GATE, "open_recording", "open_project", "new_project"];
+const FREE: [&str; 10] = ["make_ranking", "get_state", "list_recordings", "list_projects", "list_assets", "wait_job", GATE, "open_recording", "open_project", "new_project"];
 
 /// 열린 편집에 대해 아무것도 알려 주지 않는 것
 const NEWS: [&str; 5] = ["list_recordings", "list_projects", "list_assets", "wait_job", GATE];

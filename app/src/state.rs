@@ -409,6 +409,8 @@ impl Core {
         }
         done
     }
+    /// 파일 하나의 말소리 트랙 크기(dB). 소리가 없거나 못 읽으면 빈 목록.
+    pub fn loudness(&self, path: &str) -> Vec<f32> { let _ = self.track_db(&Project::new(path, None, 1.0, 0.0)); lock(&self.files).db.get(path).and_then(|d| d.first().cloned()).unwrap_or_default() }
     pub fn activity(&self, p: &Project) -> Res<analysis::Activity> {
         for c in p.track() {
             let len = self.probe(&c.path)?.duration;

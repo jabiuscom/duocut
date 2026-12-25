@@ -85,7 +85,7 @@ pub fn short(c: &Core, s: f64, e: f64) -> Res<String> {
         let d = q.duration;
         if e < d - 0.01 { q.remove_range(e, d); }
         if s > 0.01 { q.remove_range(0.0, s); }
-        (q.canvas, q.title, q.post, q.script, q.settings.intro_path, q.settings.outro_path) = (Some(vec![1080, 1920]), Some(title), None, None, None, None);
+        (q.canvas, q.title, q.post, q.script, q.rank, q.settings.intro_path, q.settings.outro_path) = (Some(vec![1080, 1920]), Some(title), None, None, None, None, None);
     })?;
     Ok(format!("{len:.0}초짜리 세로 사본을 만들어 열었습니다{}. 원래 편집은 그대로 있습니다", if len > 180.0 { ". 쇼츠는 3분까지라서 더 줄여야 합니다" } else { "" }))
 }

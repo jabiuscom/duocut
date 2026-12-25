@@ -6,6 +6,7 @@ use std::{path::{Path, PathBuf}, sync::Arc, time::{Duration, Instant}};
 mod doors;
 mod remote;
 mod insta;
+mod rank;
 mod state;
 mod tube;
 mod voices;

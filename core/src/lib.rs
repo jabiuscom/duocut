@@ -4,9 +4,11 @@ pub mod analysis;
 pub mod captions;
 pub mod history;
 pub mod model;
+pub mod rank;
 pub mod sound;
 pub mod transcript;
 pub mod voice;
 
 pub use history::History;
 pub use model::*;
+pub use rank::{Rank, Ranked};

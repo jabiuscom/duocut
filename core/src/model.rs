@@ -30,6 +30,10 @@ pub enum Effect { Zoom, Mono, Vivid, Warm, Blur }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Place { Top, Center, Bottom, TopLeft, TopRight, BottomLeft, BottomRight }
+impl Place {
+    /// 여러 줄인 글자를 어느 쪽에 맞춰 쓰나: -1 왼쪽, 0 가운데, 1 오른쪽
+    pub fn side(self) -> i32 { match self { Place::TopLeft | Place::BottomLeft => -1, Place::TopRight | Place::BottomRight => 1, _ => 0 } }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -126,13 +130,15 @@ pub struct Settings {
     pub swap_audio: bool,
     /// 말하는 동안 배경 음악을 줄인다.
     pub music_duck: bool,
+    /// 화면과 모양이 다른 영상을 얼마나 키워 넣나. 0이면 다 보이게(빈 곳은 흐린 화면), 1이면 꽉 차게(넘치는 곳은 잘림)
+    pub fill: f64,
 }
 impl Default for Settings {
     fn default() -> Self {
         Settings { remove_background: true, silence_min: 1.0, silence_pad: 0.2, silence_threshold_db: None, default_layout: Layout::Pip, pip_scale: 0.36,
             pip_left: false, face_flip: false, pip_x: None, pip_y: None, layout_transition: 0.35, cut_style: "none".into(), caption_size: 1.0, caption_box: true,
             caption_style: None, caption_accent: "yellow".into(), caption_place: Place::Bottom, music_path: None, intro_path: None, outro_path: None,
-            music_volume: 0.15, mic_volume: 1.0, keep_active_silence: true, system_volume: 1.0, swap_audio: false, music_duck: false }
+            music_volume: 0.15, mic_volume: 1.0, keep_active_silence: true, system_volume: 1.0, swap_audio: false, music_duck: false, fill: 0.0 }
     }
 }
 impl Settings {
@@ -198,6 +204,8 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub script: Option<String>,
     /// 올릴 곳(youtube, shorts …)마다 적어 둔 글
     #[serde(default, skip_serializing_if = "Option::is_none")] pub post: Option<BTreeMap<String, Post>>,
+    /// 순위 쇼츠를 만든 방법. 다시 고쳐 만들 때 쓴다
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub rank: Option<crate::rank::Rank>,
 }
 
 const STANDALONE: &str = "project-";
@@ -207,7 +215,7 @@ pub const DAY: f64 = 86400.0;
 impl Project {
     pub fn new(screen: &str, face: Option<&str>, duration: f64, face_duration: f64) -> Self {
         Project { screen_path: screen.into(), face_path: face.map(Into::into), duration, face_duration, settings: Settings::default(), proposals: vec![],
-            clips: None, title: None, canvas: None, background: None, words: None, screen_duration: None, speech: None, script: None, post: None }
+            clips: None, title: None, canvas: None, background: None, words: None, screen_duration: None, speech: None, script: None, post: None, rank: None }
     }
 
     /// 하나가 깨졌다고 편집 전체를 버리지 않게, 항목마다 따로 읽는다.
@@ -232,6 +240,7 @@ impl Project {
             settings, proposals, clips: Some(clips), title: s("title"), canvas, background: s("background"), words,
             screen_duration: o.get("screenDuration").and_then(Value::as_f64).map(|x| x.clamp(0.0, DAY)),
             speech: o.get("speech").and_then(|x| serde_json::from_value(x.clone()).ok()), script: o.get("script").and_then(|x| x.as_str()).map(String::from), post: o.get("post").and_then(|x| serde_json::from_value(x.clone()).ok()),
+            rank: o.get("rank").and_then(|x| serde_json::from_value(x.clone()).ok()),
         };
         p.tidy();
         // 영상이 있으면 길이는 다시 셀 수 있다. 없으면 적힌 길이 말고는 알 길이 없다.
@@ -266,7 +275,7 @@ impl Project {
         let s = &mut self.settings;
         fit(&mut s.silence_min, 0.05, 3600.0); fit(&mut s.silence_pad, 0.0, 60.0); opt(&mut s.silence_threshold_db, -200.0, 100.0);
         fit(&mut s.pip_scale, 0.01, 2.0); opt(&mut s.pip_x, -1.0, 2.0); opt(&mut s.pip_y, -1.0, 2.0);
-        fit(&mut s.layout_transition, 0.0, 10.0); fit(&mut s.caption_size, 0.1, 10.0);
+        fit(&mut s.layout_transition, 0.0, 10.0); fit(&mut s.caption_size, 0.1, 10.0); fit(&mut s.fill, 0.0, 1.0);
         for v in [&mut s.music_volume, &mut s.mic_volume, &mut s.system_volume] { fit(v, 0.0, 2.0); }
         for w in self.words.iter_mut().flat_map(|m| m.values_mut()) { w.retain(|w| w.s.abs() <= DAY && w.e.abs() <= DAY); }
         for v in self.speech.iter_mut().flat_map(|m| m.values_mut()) { v.retain(|r| r.0 >= 0.0 && r.0 < r.1 && r.1 <= DAY); }
@@ -278,7 +287,7 @@ impl Project {
         let some = [s.silence_threshold_db, s.pip_x, s.pip_y].into_iter()
             .chain(self.clips.iter().flatten().flat_map(|c| [Some(c.start), Some(c.end), c.offset, c.volume]))
             .chain(self.proposals.iter().flat_map(|p| [Some(p.start), Some(p.end), p.offset, p.scale, p.x, p.y, p.volume, p.trim, p.fade])).flatten();
-        [self.duration, self.face_duration, s.silence_min, s.silence_pad, s.pip_scale, s.layout_transition, s.caption_size, s.music_volume, s.mic_volume, s.system_volume].into_iter()
+        [self.duration, self.face_duration, s.silence_min, s.silence_pad, s.pip_scale, s.layout_transition, s.caption_size, s.music_volume, s.mic_volume, s.system_volume, s.fill].into_iter()
             .chain(some).chain(self.words.iter().flat_map(|m| m.values()).flatten().flat_map(|w| [w.s, w.e])).any(|x| !x.is_finite())
     }
 
@@ -636,6 +645,8 @@ mod tests {
         p.speech = Some([("/a/화면.mov".to_string(), vec![(0.0, 1.5), (2.0, 3600.0)])].into());
         p.post = Some([("shorts".to_string(), Post { title: "제목".into(), text: "글".into(), tags: "#가 #나".into() })].into());
         p.canvas = Some(vec![1080, 1920]);
+        p.settings.fill = v(0.0, 1.0);
+        p.rank = Some(crate::rank::Rank { title: "제목".into(), items: vec![crate::rank::Ranked { path: "/a/둘.mp4".into(), name: "둘".into(), start: Some(1.5), ..Default::default() }], ..Default::default() });
         p.screen_duration = Some(3600.25);
         p.words = Some([("/a/화면.mov".to_string(), vec![Spoken { s: -0.02, e: 0.4, t: "안녕".into() }, Spoken { s: 0.4, e: 0.4, t: "네".into() }])].into());
         p

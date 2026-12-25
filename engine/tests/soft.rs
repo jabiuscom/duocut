@@ -109,6 +109,29 @@ fn 맥_엔진과_같은_장면() {
     assert!(worst < 6.0, "장면이 많이 다릅니다: {worst}");
 }
 
+/// 가로 영상을 세로 화면에 넣는 세 가지(다 보이게, 조금 키워, 꽉 차게)와 왼쪽에 맞춘 여러 줄 글자. 순위 쇼츠가 쓴다.
+#[test]
+fn 세로_화면에_키워_넣어도_맥_엔진과_같다() {
+    let Some(Set { mut p, out, ff, _room, .. }) = setup() else { return };
+    p.canvas = Some(vec![1080, 1920]);
+    p.proposals = vec![Proposal { text: Some("1.\n2. 둘째\n*3. 세 번째 이름*".into()), style: Some("outline".into()), place: Some(Place::TopLeft), y: Some(0.25), scale: Some(0.38), ..Proposal::manual(Kind::Text, 0.0, 9.0) },
+        Proposal { layout: Some(Layout::ScreenOnly), ..Proposal::manual(Kind::Layout, 0.0, 9.0) }];
+    let mut seen: Vec<Img> = vec![];
+    for fill in [0.0, 0.5, 1.0] {
+        p.settings.fill = fill;
+        let (a, b) = (format!("{out}/채움-mac-{fill}.png"), format!("{out}/채움-soft-{fill}.png"));
+        Native.snapshot(&p, 1.0, Some(960.0), &a).unwrap();
+        run::snapshot(ff.clone(), &p, 1.0, Some(960.0), &b).unwrap();
+        let (m, s) = (Img::open(&a).unwrap(), Img::open(&b).unwrap());
+        assert_eq!((m.w, m.h), (s.w, s.h));
+        let mean = m.px.iter().zip(&s.px).map(|(x, y)| x.abs_diff(*y) as f64).sum::<f64>() / m.px.len() as f64;
+        eprintln!("채움 {fill}: 평균 차이 {mean:.2}");
+        assert!(mean < 6.0, "{fill}: {mean}");
+        for x in &seen { assert!(x.px.iter().zip(&m.px).filter(|(a, b)| a.abs_diff(**b) > 24).count() > m.px.len() / 20, "정도를 바꾸면 그림이 달라진다"); }
+        seen.push(m);
+    }
+}
+
 /// 빈 화면만 있는 편집이라 영상을 읽을 일이 없다(ffmpeg가 없어도 돌린다).
 struct Nothing;
 impl Media for Nothing {

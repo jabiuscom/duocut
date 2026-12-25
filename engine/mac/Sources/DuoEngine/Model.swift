@@ -66,6 +66,8 @@ enum CaptionText {
 /// 글자나 이미지를 놓는 자리.
 enum Place: String, Codable {
     case top, center, bottom, topLeft, topRight, bottomLeft, bottomRight
+    /// 여러 줄인 글자를 어느 쪽에 맞춰 쓰나: -1 왼쪽, 0 가운데, 1 오른쪽
+    var side: Int { switch self { case .topLeft, .bottomLeft: -1; case .topRight, .bottomRight: 1; default: 0 } }
 }
 enum Status: String, Codable { case pending, accepted, rejected }
 
@@ -137,6 +139,7 @@ struct Settings: Codable, Equatable {
     var keepActiveSilence = true     // 말이 없어도 화면이 움직이는 곳은 자르지 않는다
     var systemVolume = 1.0           // 화면 영상의 나머지 소리(컴퓨터에서 나는 소리)
     var musicDuck = false            // 말하는 동안 배경 음악을 줄인다. 어디서 얼마나 줄일지는 Rust가 정해 준다(Project.duck)
+    var fill = 0.0                   // 화면과 모양이 다른 영상을 얼마나 키워 넣나. 0 = 다 보이게, 1 = 꽉 차게
     var swapAudio = false            // 말소리가 2번 소리 트랙에 들어 있다(보통은 1번)
 
     /// 소리 트랙이 count개인 파일에서 말소리가 든 트랙(0부터). 하나뿐이면 그것이 말소리다.
