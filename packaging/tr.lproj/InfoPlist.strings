@@ -1,0 +1,3 @@
+"NSSpeechRecognitionUsageDescription" = "Transkript ve altyazı oluşturmak için konuşmayı yazıya döker.";
+"NSMicrophoneUsageDescription" = "Seslendirme sekmesinde 'Kayda başla'ya bastığınızda video için sesinizi kaydeder.";
+"NSLocalNetworkUsageDescription" = "Evde veya iş yerinde başka bir bilgisayarda çalışan bir YZ modeline bağlanır.";

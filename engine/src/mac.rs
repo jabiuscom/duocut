@@ -80,16 +80,17 @@ impl Engine for MacEngine {
         // "Yuna                ko_KR    # 안녕하세요" 꼴. 이름에 빈칸과 괄호가 들어 있을 수 있다.
         let all = String::from_utf8_lossy(&o.stdout);
         let of = |tag: &str| -> Vec<String> { all.lines().filter_map(|l| l.split('#').next()?.split_once(tag).map(|x| x.0.trim().to_string())).filter(|x| !x.is_empty()).collect() };
-        let mut ko = of("ko_KR");
-        ko.sort_by_key(|x| !x.starts_with("Yuna"));
-        if !crate::ENGLISH.load(std::sync::atomic::Ordering::Relaxed) { return ko; }
         // 노래하거나 악기 소리를 내는 장난 목소리는 뺀다.
         const TOYS: [&str; 15] = ["Albert", "Bad News", "Bahh", "Bells", "Boing", "Bubbles", "Cellos", "Good News", "Jester", "Organ", "Superstar", "Trinoids", "Whisper", "Wobble", "Zarvox"];
-        let mut v: Vec<String> = of(" en_").into_iter().filter(|x| !TOYS.contains(&x.as_str())).collect();
-        v.sort_by_key(|x| !x.starts_with("Samantha"));
-        v.dedup();
-        v.extend(ko);
-        v
+        const FIRST: [&str; 14] = ["Yuna", "Samantha", "Kyoko", "Tingting", "Meijia", "Mónica", "Luciana", "Thomas", "Anna", "Alice", "Milena", "Yelda", "Damayanti", "Linh"];
+        let mut out: Vec<String> = vec![];
+        for l in crate::tongues() {
+            let mut v = of(&if l.contains('_') { format!(" {l}") } else { format!(" {l}_") });
+            v.retain(|x| !TOYS.contains(&x.as_str()) && !out.contains(x));
+            v.sort_by_key(|x| if FIRST.iter().any(|f| x == f || l == "ko" && x.starts_with(f)) { 0 } else if x.contains('(') { 2 } else { 1 });
+            out.extend(v);
+        }
+        out
     }
     fn speak(&self, text: &str, voice: &str, speed: f64, path: &str) -> Res<()> {
         // 맥의 음성 서비스가 가끔 답을 멈춘다. 끝없이 기다리지 않고 그만둔 뒤 한 번 더 해 본다.

@@ -7,8 +7,6 @@ use std::{cell::RefCell, future::Future, sync::{atomic::{AtomicBool, Ordering::R
 use tokio::{sync::oneshot, task::AbortHandle};
 
 const PROMPT: &str = include_str!("../prompt.txt");
-/// 화면을 영어로 쓰는 사람에게
-const ENGLISH: &str = "- 이 사용자는 앱을 영어로 쓴다. 위에 한국어로 답하라고 적힌 곳은 모두 영어로 바꾸어 따른다: 답은 짧고 쉬운 영어로 하고, 영상에 넣는 제목·자막·대본도 사용자가 다른 말을 원하지 않으면 영어로 쓴다. 다만 사용자가 다른 언어로 말하면 그 언어로 답한다. 도구가 돌려주는 한국어 글은 그대로 옮기지 말고 뜻만 전한다.";
 
 /// 한 번의 부탁. 거기서 나온 도구와 만들기가 함께 들고 있다.
 #[derive(Default)]
@@ -137,7 +135,7 @@ async fn ask(c: &Arc<Core>, turn: &Arc<Turn>, door: Res<(String, String)>, choic
         format!("{manner}[상황] 열린 프로젝트: {open}, 재생 위치: {:.2}초, 화면에서 고른 것: {}{}{}", a.0, if a.1.is_null() { "없음".into() } else { a.1.to_string() },
             if out.is_empty() { String::new() } else { format!(", 쓸 수 있는 바깥 도구: {}", out.join(", ")) }, extra.map(|x| format!("\n[이번 부탁의 조건]\n{x}")).unwrap_or_default())
     };
-    let system = if crate::lang::english() { format!("{PROMPT}\n{ENGLISH}") } else { PROMPT.into() };
+    let system = format!("{PROMPT}\n- The user's app is set to {0}. Reply in {0}, and write titles, captions and scripts for the video in {0} too, unless the user writes in or asks for another language. Tools may answer in Korean: pass on the meaning, do not copy that text.", crate::lang::now().english);
     let step = |n: &str| (c.emit)("ai", json!({ "step": n }));
     let mut session = c.talk.session.lock().await;
     if c.talk.fresh.swap(false, Relaxed) { *session = Session::default(); }

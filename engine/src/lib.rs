@@ -44,7 +44,9 @@ impl Probe {
 }
 
 /// 화면을 영어로 쓰는지. 이 컴퓨터의 목소리를 고를 때만 본다.
-pub static ENGLISH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub static TONGUE: std::sync::Mutex<&str> = std::sync::Mutex::new("ko");
+/// 목소리를 찾을 말. 앞에 있는 것부터 고른다. 한국어로 쓰면 한국어만.
+pub(crate) fn tongues() -> Vec<&'static str> { match *TONGUE.lock().unwrap_or_else(|e| e.into_inner()) { "ko" => vec!["ko"], "en" => vec!["en", "ko"], t => vec![t, "en"] } }
 
 /// 오래 걸리는 일들. 화면 줄기(main)가 아닌 곳에서 부른다.
 pub trait Engine: Send + Sync {
@@ -84,7 +86,7 @@ pub trait Engine: Send + Sync {
     /// 한 가지 색으로 된 영상 파일(600초). 이미 있으면 그대로 쓴다.
     fn blank(&self, color: &str) -> Res<String>;
     /// 운영체제에 들어 있는 한국어 목소리.
-    /// ENGLISH면 영어 목소리도 앞에 넣는다.
+    /// TONGUE가 한국어가 아니면 그 말과 영어의 목소리를 앞에 넣는다.
     fn voices(&self) -> Vec<String>;
     /// 글을 읽어 소리 파일(wav)로 만든다.
     fn speak(&self, text: &str, voice: &str, speed: f64, path: &str) -> Res<()>;

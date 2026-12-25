@@ -1,70 +1,72 @@
-# 화면과 얼굴을 따로 녹화하기
+# Record your screen and face separately
 
-DuoCut은 화면 녹화와 얼굴 녹화를 두 파일로 받아 하나로 합칩니다. 여기서는 무료 프로그램 [OBS Studio](https://obsproject.com)로 한 번에 두 파일을 만드는 방법을 적습니다. 메뉴 이름은 OBS 33의 한국어 화면을 따랐습니다.
+[한국어](ko/recording.md)
 
-OBS가 아니어도 됩니다. 화면은 다른 프로그램으로, 얼굴은 휴대폰으로 찍어도 두 파일을 직접 골라 열 수 있습니다.
+DuoCut takes a screen recording and a face recording as two files and combines them into one video. This page shows how to make both files at once with the free program [OBS Studio](https://obsproject.com). The menu names are those of OBS 33.
 
-## 지키면 좋은 것 네 가지
+It does not have to be OBS. You can record the screen with another program and your face with a phone, then pick the two files yourself.
 
-1. **두 파일에 같은 목소리가 들어가게** 합니다. DuoCut은 목소리를 견줘 싱크를 맞춥니다. 두 파일의 시작이 3초 안으로 차이 나면 저절로 맞추고, 그보다 크면 10초까지 손으로 맞출 수 있습니다. 결과 영상에는 화면 파일의 소리만 나옵니다.
-2. **소리 트랙은 1번이 마이크, 2번이 컴퓨터 소리**가 되게 합니다. 그래야 두 소리의 크기를 따로 조절할 수 있습니다. 거꾸로 녹화했으면 오디오 탭의 `마이크와 컴퓨터 소리 바꾸기`를 켜면 됩니다. 트랙이 하나뿐이어도 편집할 수 있습니다.
-3. **파일 이름에 찍은 시각과 `화면`·`얼굴`**을 넣습니다. 그러면 시작 화면에 한 짝으로 나옵니다.
-4. **mov나 mp4로** 녹화합니다. 맥에서는 mkv를 열 수 없습니다.
+## Four things worth doing
 
-## 파일 이름
+1. **Get the same voice into both files.** DuoCut lines them up by comparing the voice. If the two files start within 3 seconds of each other, it does this automatically; beyond that you can adjust by hand, up to 10 seconds. Only the sound of the screen file is heard in the finished video.
+2. **Make audio track 1 the microphone and track 2 the computer's sound.** Then you can set the two volumes separately. If you recorded them the other way round, turn on `Swap mic and computer sound` in the audio tab. You can still edit with only one track.
+3. **Put the recording time and a `face` mark in the file names.** Then they show up as one pair on the start screen.
+4. **Record to mov or mp4.** mkv files cannot be opened on a Mac.
+
+## File names
 
 ```
-2026-01-02 10-00-00 화면.mov
-2026-01-02 10-00-00 얼굴.mov
+2026-01-02 10-00-00 screen.mov
+2026-01-02 10-00-00 face.mov
 ```
 
-- 시각이 3초 안으로 같으면 짝으로 봅니다. 시각이 없으면 같은 폴더에서 표시만 다른 것(`소개 화면.mp4`와 `소개 얼굴.mp4`)을 짝으로 봅니다.
-- 영어 표시도 알아봅니다. 얼굴은 `face`, `facecam`, `cam`, `webcam`, `camera`, `selfie`이고, 화면은 표시가 없어도 됩니다.
-- 이름이 어떻든 시작 화면의 `화면·얼굴 녹화로 시작`에서 두 파일을 직접 고를 수 있습니다.
+- Files whose times are within 3 seconds of each other are treated as a pair. If there is no time, files in the same folder that differ only in the mark (`intro screen.mp4` and `intro face.mp4`) are a pair.
+- The words that mark a face are `face`, `facecam`, `cam`, `webcam`, `camera` and `selfie`. The screen file needs no mark: a file without a face mark counts as the screen. The Korean marks `화면` (screen) and `얼굴` (face) work too.
+- Whatever the names are, you can pick the two files yourself with `Screen and face recordings` on the start screen.
 
-DuoCut은 동영상 폴더와 그 바로 아래 폴더에서 녹화를 찾습니다. 다른 곳에 녹화한다면 `설정 > 일반 > 녹화를 찾는 폴더`에서 바꾸세요.
+DuoCut looks for recordings in your Movies folder (Videos on Windows) and the folders directly inside it. If you record somewhere else, change it in `Settings > General > Where recordings are found`.
 
-## OBS 설정
+## Setting up OBS
 
-### 1. 화면 파일
+### 1. The screen file
 
-1. `설정 > 출력`에서 출력 방식을 `고급`으로 바꾸고 `녹화` 탭을 엽니다.
-2. 녹화 형식은 `하이브리드 MOV`나 `하이브리드 MP4`가 좋습니다. 녹화가 갑자기 끊겨도 그때까지 찍은 것이 남습니다([OBS 안내](https://obsproject.com/kb/hybrid-mp4)).
-3. 오디오 트랙은 `1`과 `2`에 표시합니다.
-4. `설정 > 고급`에서 녹화의 파일명 형식을 `%CCYY-%MM-%DD %hh-%mm-%ss 화면`으로 적습니다.
+1. In `Settings > Output`, change Output Mode to `Advanced` and open the `Recording` tab.
+2. For Recording Format, `Hybrid MOV` or `Hybrid MP4` is a good choice. If the recording stops suddenly, what you recorded up to then is kept ([OBS guide](https://obsproject.com/kb/hybrid-mp4)).
+3. For Audio Track, tick `1` and `2`.
+4. In `Settings > Advanced`, set Filename Formatting under Recording to `%CCYY-%MM-%DD %hh-%mm-%ss screen`.
 
-### 2. 소리 나누기
+### 2. Splitting the sound
 
-`편집 > 오디오 고급 설정`을 열고, 마이크는 트랙 `1`에만, 컴퓨터 소리는 트랙 `2`에만 표시합니다([OBS 안내](https://obsproject.com/kb/multiple-audio-track-recording-guide)).
+Open `Edit > Advanced Audio Properties` and tick only track `1` for the microphone and only track `2` for the computer's sound ([OBS guide](https://obsproject.com/kb/multiple-audio-track-recording-guide)).
 
-맥에서 컴퓨터 소리를 담으려면 소스에 `macOS 오디오 캡처`를 더합니다. macOS 13과 OBS 30부터 됩니다([OBS 안내](https://obsproject.com/kb/macos-desktop-audio-capture-guide)).
+To capture the computer's sound on a Mac, add `macOS Audio Capture` to your sources. It works from macOS 13 and OBS 30 ([OBS guide](https://obsproject.com/kb/macos-desktop-audio-capture-guide)).
 
-### 3. 얼굴 파일
+### 3. The face file
 
-OBS는 본디 한 파일만 만듭니다. 얼굴을 따로 저장하려면 [Source Record](https://github.com/exeldro/obs-source-record) 플러그인이 필요합니다. DuoCut과 상관없는 다른 분이 만든 공개 플러그인이고, 맥·윈도우·리눅스에서 됩니다([소개 글](https://obsproject.com/forum/resources/source-record.1285/)).
+On its own, OBS makes only one file. To save the face separately you need the [Source Record](https://github.com/exeldro/obs-source-record) plugin. It is a public plugin made by someone unrelated to DuoCut, and it works on Mac, Windows and Linux ([about it](https://obsproject.com/forum/resources/source-record.1285/)).
 
-1. 플러그인을 설치하고 OBS를 다시 켭니다.
-2. 카메라 소스를 오른쪽 단추로 눌러 `필터`를 열고 `Source Record`를 더합니다.
-3. 이렇게 정합니다.
+1. Install the plugin and restart OBS.
+2. Right-click the camera source, open `Filters` and add `Source Record`.
+3. Set it up like this.
 
-| 항목 | 값 |
+| Setting | Value |
 |---|---|
-| Record Mode | `Recording` (녹화를 시작하면 함께 시작) |
-| Path | 화면 파일과 같은 폴더 |
-| Filename Formatting | `%CCYY-%MM-%DD %hh-%mm-%ss 얼굴` |
-| Rec Format | 화면 파일과 같은 것 |
-| Different Audio | 켜고, 마이크가 들어가는 트랙 1을 고릅니다 |
+| Record Mode | `Recording` (starts together with the recording) |
+| Path | The same folder as the screen file |
+| Filename Formatting | `%CCYY-%MM-%DD %hh-%mm-%ss face` |
+| Rec Format | The same as the screen file |
+| Different Audio | Turn it on and choose track 1, the one with the microphone |
 
-4. 카메라 소스는 숨기지 말고, 소스 목록에서 화면 소스 **아래**에 둡니다. 화면이 카메라를 덮어서, 화면 파일에는 화면만 찍히고 얼굴 파일에는 얼굴만 찍힙니다.
+4. Do not hide the camera source. Put it **below** the screen source in the source list. The screen covers the camera, so the screen file shows only the screen and the face file shows only your face.
 
-### 4. 시험
+### 4. Try it
 
-5초쯤 말하면서 녹화해 봅니다. DuoCut의 시작 화면에 `화면+얼굴`이라고 적힌 그림 하나가 나오면 다 된 것입니다. 열어서 `자동 개선`을 누르면 싱크가 맞는지 볼 수 있습니다.
+Record yourself talking for about 5 seconds. If DuoCut's start screen shows one picture labelled `Screen + face`, you are done. Open it and press `Auto improve` to see whether the sync is right.
 
-## 이미 mkv로 녹화했다면
+## If you already recorded to mkv
 
-윈도우에서는 그대로 엽니다. 맥에서는 OBS의 `파일 > 녹화본 Remux`로 mp4로 바꿔 주세요. 다시 압축하지 않아서 금방 끝나고 화질도 그대로입니다.
+On Windows, just open it. On a Mac, convert it to mp4 with `File > Remux Recordings` in OBS. Nothing is compressed again, so it is quick and the quality stays the same.
 
-## 녹화 파일을 옮겼다면
+## If you moved the recordings
 
-편집은 녹화 파일을 가리키기만 하므로, 파일을 옮기거나 이름을 바꾸면 DuoCut이 찾지 못합니다. 시작 화면에 `원본을 찾을 수 없음`이라고 나오면 눌러서 파일이 있는 폴더를 알려 주세요. 이름을 바꿨으면 그 파일을 직접 고르면 됩니다. 하던 편집은 그대로 이어집니다.
+An edit only points to the recording files, so if you move or rename them, DuoCut cannot find them. If the start screen says `Original not found`, click it and show the app the folder the files are in. If you renamed a file, pick that file yourself. Your edit carries on as it was.

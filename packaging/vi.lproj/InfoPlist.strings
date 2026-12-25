@@ -1,0 +1,3 @@
+"NSSpeechRecognitionUsageDescription" = "Chuyển giọng nói thành chữ để tạo bản chép lời và phụ đề.";
+"NSMicrophoneUsageDescription" = "Ghi giọng của bạn cho video khi bạn bấm Ghi âm ở thẻ Giọng.";
+"NSLocalNetworkUsageDescription" = "Kết nối tới mô hình AI chạy trên máy tính khác ở nhà hoặc nơi làm việc.";

@@ -1,0 +1,3 @@
+"NSSpeechRecognitionUsageDescription" = "把語音轉成文字，用來產生逐字稿和字幕。";
+"NSMicrophoneUsageDescription" = "當你在「聲音」分頁按下錄音時，錄下你的聲音放進影片。";
+"NSLocalNetworkUsageDescription" = "用來連接家裡或公司裡另一台電腦上執行的 AI 模型。";

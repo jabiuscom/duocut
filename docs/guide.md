@@ -1,150 +1,152 @@
-# 쓰는 방법
+# How to use DuoCut
 
-녹화 두 개(화면, 얼굴)가 영상 하나가 되기까지를 순서대로 적었습니다. 화면 하나만 있어도 같은 순서로 하면 됩니다. 앱을 처음 여는 방법은 [README](../README.md#처음-열기)에 있습니다.
+[한국어](ko/guide.md)
 
-**준비 → 자르기 → 꾸미기 → 내보내기** 순서입니다. 급하면 [1](#1-녹화-열기), [2](#2-한-번에-다듬기), [8](#8-내보내기)만 해도 영상이 나옵니다.
+This page takes you, in order, from two recordings (screen and face) to one video. If you only have a screen recording, follow the same steps. How to open the app for the first time is in the [README](../README.md#opening-it-the-first-time).
 
-화면의 말은 `설정 > 일반 > 언어`에서 한국어나 영어로 바꿀 수 있습니다. 바꾸면 메뉴와 안내, AI의 답까지 그 말로 나옵니다.
+The order is **prepare → cut → decorate → export**. In a hurry? [1](#1-open-your-recordings), [2](#2-clean-up-in-one-go) and [9](#9-export) are enough to get a video.
 
-## 1. 녹화 열기
+The app follows your computer's language. To choose one yourself, go to `Settings > General > Language`. There are packs for English, Korean, Japanese, Chinese (Simplified and Traditional), Spanish, Portuguese (Brazil), French, German, Italian, Russian, Turkish, Indonesian and Vietnamese; any other language is shown in English. The menus, the hints and the AI's answers all use that language. The translations were made by AI, so please [tell us](https://github.com/jabiuscom/duocut/issues) if something reads oddly.
 
-- 동영상 폴더에 있는 녹화는 시작 화면의 `녹화`에 저절로 나옵니다. 이름에 `화면`과 `얼굴`이 있으면 한 쌍으로 묶이고, 카드에 `화면+얼굴`이라고 적힙니다. 카드를 누르면 편집이 시작됩니다.
-- 나오지 않으면 `화면·얼굴 녹화로 시작`을 눌러 화면 파일을 먼저, 그다음 얼굴 파일을 고릅니다. 얼굴 파일이 없으면 두 번째 창에서 취소합니다.
-- 녹화하는 방법은 [화면과 얼굴을 따로 녹화하기](recording.md)에 있습니다.
+## 1. Open your recordings
 
-![시작 화면. 1은 저절로 찾은 녹화, 2는 화면·얼굴 녹화로 시작](images/guide-open.jpg)
+- Recordings in your Movies folder (Videos on Windows) show up by themselves under `Recordings` on the start screen. If one of two matching names has `face` in it, the two are paired and the card says `Screen + face`. Click a card to start editing.
+- If yours is not there, press `Screen and face recordings` and pick the screen file first, then the face file. If you have no face file, cancel the second window.
+- How to record is in [Record your screen and face separately](recording.md).
 
-편집 화면은 네 곳만 알면 됩니다. 왼쪽 위가 도구, 가운데가 미리보기, 오른쪽이 고른 것의 설정, 아래가 타임라인(시간 줄)입니다.
+![The start screen. 1 is a recording found automatically, 2 is Screen and face recordings](images/guide-open.jpg)
 
-## 2. 한 번에 다듬기
+You only need to know four places in the editor. The tools are at the top left, the preview is in the middle, the settings of whatever you selected are on the right, and the timeline is at the bottom.
 
-1. 왼쪽 위에서 `개선`을 누르고, 맨 위의 `한 번에 다듬기`를 누릅니다(오른쪽 위의 `자동 개선`도 같습니다). 두 녹화의 어긋난 시작을 맞추고, 말이 없는 곳을 자릅니다.
-2. 타임라인에서 어두워진 곳이 잘린 곳입니다. 재생하면 그곳을 건너뜁니다.
-3. 마음에 들지 않는 것은 목록에서 `×`를 누릅니다. 그곳만 다시 살아납니다. 나머지는 이미 적용되어 있으니 그대로 두면 됩니다.
+## 2. Clean up in one go
 
-![1은 한 번에 다듬기, 2는 타임라인에서 어두워진 잘린 곳, 3은 되돌릴 때 누르는 단추](images/guide-auto.jpg)
+1. Press `Improve` at the top left, then `Clean up in one go` at the very top (`Auto improve` at the top right does the same). It lines up the different starts of the two recordings and cuts the places where nobody speaks.
+2. The darkened parts of the timeline are the cuts. Playback skips them.
+3. Press `×` in the list on any cut you do not like. Only that part comes back. The rest is already applied, so you can leave it as it is.
 
-잘못 눌렀으면 `⌘Z`입니다. 100번까지 되돌릴 수 있고, 원본 녹화는 언제나 그대로입니다. 저장은 저절로 합니다.
+![1 is Clean up in one go, 2 is a darkened cut in the timeline, 3 is the button that brings it back](images/guide-auto.jpg)
 
-## 3. 글로 자르기
+Pressed the wrong thing? `⌘Z`. You can undo up to 100 steps, and the original recordings are never changed. Saving is automatic.
 
-1. 왼쪽 위에서 `대본`을 누르고 `대본 만들기`를 누릅니다. 맥이 음성 인식을 써도 되는지 처음 한 번 묻습니다. 거절했다면 `시스템 설정 > 개인정보 보호 및 보안 > 음성 인식`에서 켤 수 있습니다.
-2. 뺄 말을 마우스로 끌어 고르고 `지우기`를 누릅니다. 그 말이 나오던 영상도 함께 잘립니다.
-3. 다시 넣고 싶으면 그 말을 골라 `되살리기`를 누릅니다.
+## 3. Cut by text
 
-![1은 지운 말, 2는 지우기](images/guide-script.jpg)
+1. Press `Script` at the top left, then `Make transcript`. The Mac asks once whether the app may use speech recognition. If you said no, you can turn it on in `System Settings > Privacy & Security > Speech Recognition`.
+2. Drag over the words you want to remove and press `Delete`. The video where those words were spoken is cut too.
+3. To put them back, select the words and press `Bring back`.
 
-## 4. AI에게 시키기
+![1 is deleted words, 2 is Delete](images/guide-script.jpg)
 
-1. 오른쪽 위의 `설정 > AI 고르기 > 말로 편집 시키기`에서 쓰던 AI를 고릅니다. 처음이면 [내 AI와 키 연결하기](connect.md)를 봐 주세요.
-2. 왼쪽 위에서 `AI`를 누르고 할 일을 적습니다.
+## 4. Ask the AI
 
-   > 더듬은 말 빼 줘
+1. At the top right, open `Settings > Choose an AI > Editing by words` and choose the AI you already use. If this is your first time, see [Connect your own AI and keys](connect.md).
+2. Press `AI` at the top left and write what you want done.
+
+   > Take out the parts where I stumble
    >
-   > 맨 앞에 제목 넣고, 사진 나오는 장면은 크게 보여 줘
+   > Put a title at the very start, and show the scenes with photos large
    >
-   > 자막을 노란색으로 바꾸고 조금 키워 줘
+   > Make the captions yellow and a little bigger
 
-3. 마음에 들지 않으면 `AI가 한 일 되돌리기`를 누릅니다. 마지막에 부탁한 일만 통째로 되돌립니다.
+3. If you do not like the result, press `Undo what the AI did`. It undoes everything from your last request, and only that.
 
-![1은 부탁을 적는 칸, 2는 AI가 한 일 되돌리기](images/guide-ai.jpg)
+![1 is the box for your request, 2 is Undo what the AI did](images/guide-ai.jpg)
 
-영상 파일은 AI에게 보내지 않습니다. 부탁한 글과 편집 정보가 가고, AI가 장면을 봐야 할 때만 그 장면의 그림이 갑니다.
+The video file is not sent to the AI. Your request and the editing information are sent, and a picture of a scene goes only when the AI needs to see that scene.
 
-## 5. 얼굴 자리 잡기
+## 5. Place the face
 
-- 오른쪽의 `얼굴`에서 `배경 지우기`를 켭니다(맥에서만 됩니다).
-- 미리보기에서 얼굴을 끌어서 옮기고, 모서리를 끌어서 크기를 바꿉니다.
-- 미리보기 아래의 `화면만`, `화면+얼굴`, `얼굴 크게`는 재생 막대가 있는 곳부터 모양을 바꿉니다. 한 곳만 바꾸려면 처음에서 `I`, 끝에서 `O`를 누르고 모양을 고릅니다.
+- Under `Face` on the right, turn on `Remove background` (Mac only).
+- In the preview, drag the face to move it and drag a corner to resize it.
+- `Screen only`, `Screen + face` and `Face large` under the preview change the layout from the playhead onwards. To change just one part, press `I` at its start and `O` at its end, then choose the layout.
 
-![1은 배경 지우기, 2는 끌어서 옮기는 얼굴, 3은 여기부터 바꾸는 화면 모양](images/guide-face.jpg)
+![1 is Remove background, 2 is the face you can drag, 3 is the layout that changes from here on](images/guide-face.jpg)
 
-## 6. 자막과 제목
+## 6. Captions and titles
 
-- 왼쪽 위의 `자막`에서 `대본으로 자막 만들기`를 누릅니다. 대본에서 지운 말은 자막에도 없습니다.
-- 모양은 아홉 가지입니다. 누르면 바로 바뀝니다. 휴대폰으로 볼 영상이면 크기를 키워 주세요.
-- 제목은 `텍스트`에서 넣습니다. 재생 막대가 있는 곳에 3초 동안 들어갑니다. 글자를 `*별표*`로 감싸면 그 말만 색이 바뀝니다.
+- In `Captions` at the top left, press `Make captions from transcript`. Words you deleted from the transcript are not in the captions either.
+- There are nine styles. Click one and it changes at once. If people will watch on a phone, make the size bigger.
+- Add a title in `Text`. It goes in at the playhead and lasts 3 seconds. Wrap a word in `*stars*` to change the colour of just that word.
 
-![1은 자막 모양 아홉 가지, 2는 크기](images/guide-caption.jpg)
+![1 is the nine caption styles, 2 is the size](images/guide-caption.jpg)
 
-## 7. 음악과 그래픽 만들기
+## 7. Make music and graphics
 
-왼쪽 위의 `만들기`에서 만듭니다.
+Make them in `Create` at the top left.
 
-| 만들 것 | 돈 |
+| What | Cost |
 |---|---|
-| 배경 음악, 효과음 | 앱이 바로 만듭니다. 무료이고, 만든 영상 어디에나 써도 됩니다 |
-| 모션(움직이는 그래픽) | 이 컴퓨터에서 만듭니다. 처음 한 번 [Node.js](https://nodejs.org)와 약 1GB 내려받기가 필요합니다. 4명 이상인 회사는 [Remotion 이용권](https://www.remotion.dev/docs/license)이 필요합니다 |
-| 이미지, 영상, 음성 | 연결한 AI 회사의 요금이 듭니다. 내 컴퓨터의 모델을 연결하면 들지 않습니다 |
+| Background music, sound effects | Made by the app itself. Free, and you may use them in any video you make |
+| Motion (moving graphics) | Made on this computer. The first time, it needs [Node.js](https://nodejs.org) and a download of about 1 GB. Companies of four or more people need a [Remotion licence](https://www.remotion.dev/docs/license) |
+| Images, video, speech | Whatever the AI provider you connected charges. Nothing if you connect a model on your own computer |
 
-![음악은 1 음악, 2 분위기, 3 만들기 차례로 누릅니다](images/guide-music.jpg)
+![For music, press 1 Music, 2 the mood, 3 Create, in that order](images/guide-music.jpg)
 
-## 8. 목소리 다듬기
+## 8. Polish the voice
 
-왼쪽 위의 `목소리`에 목소리로 할 수 있는 일이 모두 있습니다. 영상이나 소리를 골라 두면 그것만, 아무것도 고르지 않으면 모든 영상에 걸립니다.
+Everything you can do with a voice is in `Voice` at the top left. If you select a clip or a sound, it applies to that one only; with nothing selected, it applies to every clip.
 
-- **한 번에 좋게**: 잡음을 줄이고, 또렷하게 하고, 크기를 맞춥니다. 원래 파일은 그대로 있어서 끄면 돌아옵니다. 잡음 줄이기는 조용한 곳의 소리로 잡음을 배우므로, 말하기 전후에 1초쯤 쉬어 주면 더 잘 됩니다.
-- **목소리 효과**: 낮게, 로봇, 전화기, 메아리처럼 열 가지입니다. 다른 사람인 척 속이는 데는 쓰지 마세요.
-- **나레이션 만들기**
-  - `대본`: 한 줄이 한 마디입니다. 빈 줄을 두면 조금 더 쉽니다. `[0:12]`를 앞에 적으면 완성 영상의 12초에 읽습니다. `AI에게 써 달라고 하기`는 장면을 보고 대본을 적어 두고, `파일에서…`는 글이나 자막 파일(TXT, MD, SRT, VTT)을 가져옵니다.
-  - `자막 그대로`: 자막마다 제자리에서 읽습니다.
-  - `직접 녹음`(맥): 영상을 보면서 말하면 그 자리에 들어갑니다. 적어 둔 대본이 함께 보입니다. 영상 소리가 섞이지 않게 이어폰을 쓰세요.
-  - 읽는 곳과 목소리를 고르고 `첫 줄 들어 보기`로 확인한 뒤 `나레이션 넣기`를 누릅니다. 다시 누르면 앞서 넣은 것을 바꾸고, 고친 줄만 새로 만듭니다.
-  - 맥의 목소리는 개인적으로만 쓸 수 있습니다. 공개할 영상에는 직접 녹음하거나 다른 곳을 고르세요.
-- **말할 때 줄이기**: 배경 음악을 넣었으면, 말하는 동안 음악을 줄입니다.
+- **Improve in one go**: reduces noise, makes speech clearer and evens out the loudness. The original file stays as it was, so turning this off brings it back. Noise reduction learns the noise from the quiet parts, so it works better if you pause for about a second before and after speaking.
+- **Voice effects**: ten of them, such as low, robot, phone and echo. Please do not use them to deceive people by posing as someone else.
+- **Make narration**
+  - `Script`: one line is one phrase. A blank line adds a slightly longer pause. Put `[0:12]` in front and the line is read at 12 seconds in the finished video. `Ask the AI to write it` looks at the scenes and writes a script for you, and `From file…` loads a text or subtitle file (TXT, MD, SRT, VTT).
+  - `Read captions`: reads each caption in its own place.
+  - `Record myself` (Mac): speak while you watch the video, and it goes in at that spot. The script you wrote is shown alongside. Wear earphones so the sound of the video does not get mixed in.
+  - Choose who reads it and the voice, check it with `Listen to the first line`, then press `Add narration`. Press it again and it replaces what it added before, making only the lines you changed.
+  - The voices in macOS are for personal use only. For a video you will publish, record yourself or choose another source.
+- **Lower under speech**: if you added background music, this lowers it while you speak.
 
-## 9. 내보내기
+## 9. Export
 
-1. 오른쪽 위의 `내보내기`를 누릅니다.
-2. 끝나면 동영상 폴더의 `DuoCut`에 mp4가 생깁니다. 알림의 `Finder에서 보기`(윈도우는 `폴더에서 보기`)를 누르면 바로 보입니다.
+1. Press `Export` at the top right.
+2. When it is done, there is an mp4 in the `DuoCut` folder inside your Movies folder (Videos on Windows). Press `Show in Finder` in the notice (`Show in folder` on Windows) to go straight to it.
 
-![1은 내보내기, 2는 끝나면 뜨는 Finder에서 보기](images/guide-export.jpg)
+![1 is Export, 2 is Show in Finder, which appears when it is done](images/guide-export.jpg)
 
-쇼츠처럼 세로로 만들려면, 아무것도 고르지 않은 채 오른쪽 `프로젝트`의 `모양`에서 세로를 고르고 내보냅니다. 긴 영상의 한 부분만 쇼츠로 만들려면 구간을 표시하고 `올리기 > 세로 사본 만들기`를 누릅니다.
+To make a vertical video such as a Short, select nothing, choose `Tall` as the `Shape` under `Project` on the right, and export. To turn just one part of a long video into a Short, mark the range and press `Post > Make a tall copy`.
 
-### 순위 쇼츠
+### Ranking shorts
 
-"가장 빠른 동물 TOP 5"처럼 영상 여러 개로 순위를 매기는 세로 영상입니다. 시작 화면의 `순위 쇼츠`나 `미디어` 탭의 `새로 만들기…`에서 만듭니다.
+These are vertical videos that rank several clips, like "TOP 5 fastest animals". Make one with `Ranking Short` on the start screen, or `New ranking…` in the `Media` tab.
 
-1. `영상 고르기…`에서 여러 개를 한꺼번에 고릅니다. `폴더째 넣기…`를 쓰거나 창에 끌어다 놓아도 됩니다. 50개까지 넣을 수 있고, 쓸 수 없는 파일은 까닭을 알려 주고 뺍니다.
-2. 왼쪽 손잡이를 끌어 순위를 정하고 이름을 적습니다. 파일 이름이 처음 이름이 됩니다.
-3. `시작`을 비워 두면 그 영상에서 소리가 가장 큰 곳을 골라 씁니다. 마음에 들지 않으면 몇 초부터 쓸지 적습니다.
-4. `만들기`를 누르면 제목, 순위표, 순위 글자, 효과음이 놓인 새 프로젝트가 열립니다. 영상마다 다른 소리 크기도 비슷하게 맞춥니다.
+1. Pick several videos at once with `Choose videos…`. You can also use `Add a folder…` or drag them onto the window. Up to 50 fit, and files that cannot be used are left out with the reason.
+2. Drag the handle on the left to set the ranks, and write the names. The file name is the first name.
+3. Leave `Start` empty and the app uses the loudest part of that video. If you do not like it, write the second to start from.
+4. Press `Create`, and a new project opens with the title, the ranking list, the rank text and the sound effects in place. Videos with different loudness are evened out too.
 
-순위표는 하나씩 나올 때마다 이름이 채워지고, 10개까지만 나옵니다. 놓인 글자와 영상은 보통 레이어라서 하나씩 고칠 수 있습니다. 순위나 길이를 바꾸려면 `미디어` 탭의 `이 순위 고치기…`에서 고쳐 만듭니다. 직접 넣은 글자와 소리는 남습니다.
+The ranking list fills in one name at a time as each clip appears, and shows up to 10 only. The text and videos placed for you are ordinary layers, so you can edit each one. To change the ranks or lengths, use `Edit this ranking…` in the `Media` tab and make it again. Text and sounds you added yourself stay.
 
-가로 영상은 다 보이게 넣는 것이 기본입니다. `꽉 채우기`를 고르면 양옆이 잘립니다. 다른 프로젝트에서도 오른쪽 `프로젝트`의 `다른 모양 영상`에서 고를 수 있습니다.
+By default, wide videos are fitted in so that all of the picture shows. Choose `Fill the screen` and the sides are cut off. In other projects you can choose this in `Other shapes` under `Project` on the right.
 
-다른 사람의 영상은 허락을 받았거나 써도 되는 것만 쓰세요.
+Use other people's videos only if you have permission or are otherwise allowed to.
 
-## 10. 올릴 준비
+## 10. Get ready to post
 
-왼쪽 위의 `올리기`에서 유튜브, 쇼츠, 릴스, 틱톡 가운데 하나를 고릅니다.
+In `Post` at the top left, choose YouTube, Shorts, Reels or TikTok.
 
-1. `올리기 전 확인`에서 빨간 줄을 고칩니다. 그곳의 공식 안내에 적힌 규칙으로 봅니다. 규칙은 바뀔 수 있습니다(2026년 12월 25일에 확인).
-2. 제목과 설명, 해시태그를 적습니다. 편집과 함께 저장됩니다. `AI에게 써 달라고 하기`를 누르면 연결해 둔 AI가 대본을 보고 초안을 씁니다.
-3. 유튜브라면 `챕터를 설명에 넣기`를 누릅니다. 제목이 셋 이상 있어야 합니다.
-4. `올리기 화면 열기`를 누르고, 열린 화면에 완성 영상을 끌어다 놓고 글을 붙여 넣습니다. 
+1. Fix the red lines in `Check before posting`. It checks against the rules in that site's official guide. The rules can change (checked on 25 December 2026).
+2. Write the title, description and hashtags. They are saved with your edit. Press `Ask the AI to write it` and the AI you connected reads the transcript and writes a draft.
+3. For YouTube, press `Add chapters to description`. You need at least three titles.
+4. Press the button that opens the upload page (`Open the YouTube upload page`), drag the finished video onto the page that opens and paste in the text.
 
-유튜브와 쇼츠는 [계정을 연결](connect.md#유튜브-계정)하면 이 탭의 `유튜브에 올리기…`로 바로 올립니다. 처음에는 비공개로 올려서 확인한 다음 공개하세요.
+For YouTube and Shorts, [connect your account](connect.md#youtube-account) and you can upload directly with `Upload to YouTube…` in this tab. Upload as private first, check it, then make it public.
 
-릴스는 [인스타그램 계정을 연결](connect.md#인스타그램-계정)하면 `인스타그램에 올리기…`로 바로 올립니다. 올리면 바로 공개됩니다. 틱톡은 `글 복사하고 올리기 화면 열기`를 누른 뒤, 함께 열린 폴더의 영상을 끌어다 놓고 설명을 붙여 넣습니다.
+For Reels, [connect your Instagram account](connect.md#instagram-account) and you can post directly with `Post to Instagram…`. It is public as soon as it is posted. For TikTok, press `Copy the text and open the upload page`, then drag the video from the folder that opens with it and paste in the description.
 
-## 많이 쓰는 단축키
+## Shortcuts you will use a lot
 
-| 키 | 하는 일 |
+| Key | What it does |
 |---|---|
-| 스페이스 | 재생, 멈춤 |
-| `I`, `O` | 구간의 처음과 끝 |
-| `⌘B` | 재생 막대에서 나누기 |
-| `⌘Z` | 되돌리기 |
-| `⌘E` | 내보내기 |
+| Space | Play, pause |
+| `I`, `O` | Start and end of a range |
+| `⌘B` | Split at the playhead |
+| `⌘Z` | Undo |
+| `⌘E` | Export |
 
-윈도우에서는 `⌘` 대신 `Ctrl`을 누릅니다. 나머지는 `설정 > 단축키`에 모두 적혀 있고, 눌러서 원하는 글쇠로 바꿀 수 있습니다.
+On Windows, press `Ctrl` instead of `⌘`. The rest are all listed in `Settings > Shortcuts`, where you can click one to change it to the key you want.
 
-## 막혔을 때
+## If you get stuck
 
-- **녹화가 시작 화면에 없습니다**: `설정 > 일반 > 녹화를 찾는 폴더`를 확인해 주세요. 바로 아래 폴더까지만 찾습니다.
-- **싱크가 맞지 않습니다**: 두 파일에 같은 목소리가 들어 있어야 맞출 수 있습니다. 아무것도 고르지 않은 채 오른쪽의 `싱크`에서 손으로도 맞출 수 있습니다.
-- **대본이 만들어지지 않습니다**: 윈도우에는 기본 받아쓰기가 없어서 ElevenLabs 키가 필요합니다.
-- **그 밖의 문제**: `설정 > 일반 > 기록 열기`에 까닭이 적혀 있을 수 있습니다. [이슈](https://github.com/jabiuscom/duocut/issues)로 알려 주세요.
+- **A recording is not on the start screen**: check `Settings > General > Where recordings are found`. The app looks only in that folder and the folders directly inside it.
+- **The sync is off**: the same voice has to be in both files for the app to line them up. You can also do it by hand: select nothing and use `Sync` on the right.
+- **The transcript is not made**: Windows has no built-in transcription, so you need an ElevenLabs key.
+- **Anything else**: the reason may be in `Settings > General > Open log`. Please tell us in an [issue](https://github.com/jabiuscom/duocut/issues).

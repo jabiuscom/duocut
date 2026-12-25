@@ -1,57 +1,59 @@
-name: 안 되는 것이 있어요
-description: 오류가 나거나, 멈추거나, 결과가 이상할 때
+name: Something doesn't work
+description: Errors, freezes, or a result that looks wrong
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        이 글은 누구나 볼 수 있습니다. **녹화 영상, 대본, 키(`mcp-key`, API 키, 메신저 토큰)는 올리지 마세요.**
-        보안 문제는 여기에 쓰지 말고, 이 저장소의 `Security and quality` 탭에서 `Report a vulnerability`로 알려 주세요.
+        한국어로 적어도 됩니다.
+
+        Anyone can see this post. **Do not post recordings, transcripts or keys (`mcp-key`, API keys, messenger tokens).**
+        Do not write about security problems here. Report them with `Report a vulnerability` in this repository's `Security and quality` tab.
   - type: dropdown
     id: os
     attributes:
-      label: 운영체제
-      options: [맥, 윈도우 11, 윈도우 10]
+      label: Operating system
+      options: [macOS, Windows 11, Windows 10]
     validations:
       required: true
   - type: input
     id: os-version
     attributes:
-      label: 운영체제의 판 번호와 컴퓨터
-      description: 맥은 애플 메뉴 > 이 Mac에 관하여, 윈도우는 설정 > 시스템 > 정보에 있습니다.
-      placeholder: 예) macOS 26.2, 애플 M2 / 윈도우 11 25H2, 인텔 i5, 그래픽 카드 이름
+      label: Operating system version and computer
+      description: On macOS, see Apple menu > About This Mac. On Windows, see Settings > System > About.
+      placeholder: e.g. macOS 26.2, Apple M2 / Windows 11 25H2, Intel i5, name of the graphics card
     validations:
       required: true
   - type: input
     id: app-version
     attributes:
-      label: 앱의 판 번호
-      description: 맥은 화면 맨 위 DuoCut > DuoCut 정보, 윈도우는 실행 파일을 오른쪽 단추로 눌러 속성 > 자세히에 있습니다. 직접 만들었으면 소스를 받은 날짜도 적어 주세요.
+      label: App version
+      description: On macOS, see DuoCut > About DuoCut at the top of the screen. On Windows, right-click the program file and see Properties > Details. If you built it yourself, please also give the date you got the source.
     validations:
       required: true
   - type: textarea
     id: what
     attributes:
-      label: 무슨 일이 있었나요?
-      description: 무엇을 했을 때, 무엇을 기대했고, 실제로는 어떻게 됐는지 적어 주세요. 화면에 나온 오류 글은 그대로 옮겨 주세요.
+      label: What happened?
+      description: Tell us what you did, what you expected, and what happened instead. Please copy any error message exactly as shown.
       placeholder: |
-        1. 새 프로젝트를 만들고 아이폰 영상을 넣었습니다.
-        2. 내보내기를 눌렀습니다.
-        3. 30%에서 멈추고 "…"라고 나왔습니다.
+        1. I created a new project and added an iPhone video.
+        2. I pressed Export.
+        3. It stopped at 30% and said "…".
     validations:
       required: true
   - type: textarea
     id: log
     attributes:
-      label: 앱의 기록 파일
+      label: The app's log file
       description: |
-        `duocut.log`의 마지막 부분을 붙여 주세요. 맥은 `~/Library/Application Support/DuoCutRust`, 윈도우는 `%APPDATA%\DuoCutRust`에 있습니다.
-        **파일 이름, 폴더 이름, 사용자 이름이 들어 있을 수 있습니다. 붙이기 전에 읽어 보고, 보이고 싶지 않은 것은 지워 주세요.**
+        Please paste the last part of `duocut.log`. It is in `~/Library/Application Support/DuoCutRust` on macOS and `%APPDATA%\DuoCutRust` on Windows.
+        **It may contain file names, folder names and your user name. Read it before you paste it, and remove anything you do not want to show.**
       render: text
   - type: checkboxes
     id: private
     attributes:
-      label: 올리기 전에
+      label: Before you submit
       options:
-        - label: 개인 정보와 키가 들어 있지 않은지 확인했습니다.
+        - label: I checked that it contains no private information or keys.
           required: true

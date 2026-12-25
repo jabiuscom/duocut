@@ -1,94 +1,96 @@
-# 어떻게 만들어졌나
+# How it is built
 
-코드를 고치려는 분을 위한 설명입니다. 만들고 시험하는 방법, 폴더, 새 AI·도구·효과를 더하는 순서는 [CONTRIBUTING.md](../CONTRIBUTING.md)에 있습니다.
+[한국어](ko/development.md)
 
-## 큰 그림
+This is for people who want to change the code. How to build and test, the folders, and the steps for adding an AI, a tool or an effect are in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
-화면은 `app/ui`의 HTML·CSS·JavaScript이고 [Tauri](https://tauri.app)가 창에 띄웁니다. 나머지는 모두 Rust입니다. 편집 상태는 `app/src/state.rs`의 `Core` 하나에만 있고, 화면의 단추, 앱 안의 AI, 메신저, 바깥 AI가 모두 `app/src/tools.rs`의 같은 도구로 그것을 바꿉니다. 그래서 사람이 한 일과 AI가 한 일이 똑같이 저장되고 똑같이 되돌려집니다.
+## The big picture
 
-편집 계산(`core`)과 화면은 두 운영체제가 함께 씁니다. 영상을 읽고 합치고 쓰는 일(`engine`)만 갈라져 있고, `engine/src/lib.rs`의 `Engine`(오래 걸리는 일)과 `Stage`(미리보기)가 그 약속입니다.
+The screen is the HTML, CSS and JavaScript in `app/ui`, shown in a window by [Tauri](https://tauri.app). Everything else is Rust. The state of the edit lives in one place only, `Core` in `app/src/state.rs`, and the buttons on the screen, the AI in the app, the messengers and outside AIs all change it with the same tools in `app/src/tools.rs`. So what a person did and what an AI did are saved the same way and undone the same way.
 
-## 편집은 제안의 목록
+The edit calculations (`core`) and the screen are shared by both operating systems. Only reading, combining and writing video (`engine`) is split, and `Engine` (long-running work) and `Stage` (the preview) in `engine/src/lib.rs` are the contract for it.
 
-프로젝트(`core/src/model.rs`의 `Project`)는 원본 영상의 자리와 제안(`Proposal`)의 목록입니다. 싱크, 자르기, 화면 구성, 자막, 제목, 효과, 그림, 소리가 모두 제안 하나씩입니다.
+## An edit is a list of proposals
 
-- 상태는 `pending`(대기), `accepted`(수락), `rejected`(거절)이고, **거절한 것만 결과에서 빠집니다.** 자동 개선이 찾은 것은 그대로 두어도 들어갑니다.
-- 시간은 모두 **타임라인의 초**, 곧 잘라 내기 전의 시간입니다. 하나를 잘라도 나머지의 시간을 고칠 필요가 없습니다. 결과의 시간은 `engine`이 마지막에 계산합니다.
-- 되돌리기는 프로젝트를 통째로 쌓아 두는 것입니다(`core/src/history.rs`, 100번).
-- 원본 영상은 읽기만 합니다.
+A project (`Project` in `core/src/model.rs`) is the location of the original videos and a list of proposals (`Proposal`). Sync, cuts, layouts, captions, titles, effects, pictures and sounds are one proposal each.
 
-편집을 바꾸는 코드는 꼭 `Core::edit`을 거쳐야 합니다. 저장, 되돌리기, 화면 갱신이 그 안에 있습니다.
+- The state is `pending`, `accepted` or `rejected`, and **only rejected ones are left out of the result.** What auto-improve finds goes in even if you leave it alone.
+- All times are **seconds on the timeline**, that is, the time before anything is cut out. Cutting one thing does not mean correcting the times of the rest. `engine` works out the times in the result at the very end.
+- Undo keeps whole copies of the project in a stack (`core/src/history.rs`, 100 steps).
+- The original videos are only ever read.
 
-## 영상 처리의 두 갈래
+Code that changes the edit must go through `Core::edit`. Saving, undo and refreshing the screen are inside it.
 
-| | 맥 | 윈도우 |
+## Two ways of handling video
+
+| | macOS | Windows |
 |---|---|---|
-| 코드 | `engine/mac`(Swift). `engine/src/mac.rs`가 JSON을 주고받으며 부릅니다 | `engine/src/windows.rs`, `engine/src/soft/` |
-| 읽기·쓰기 | AVFoundation | Media Foundation. 그래픽 카드로 풀고 압축하고, 안 되면 CPU로 바꿔 다시 합니다 |
-| 합치기 | Core Image(그래픽 카드) | `soft`(CPU) |
-| 미리보기 | 운영체제가 창에 바로 그립니다 | 엔진이 그린 장면(JPEG)과 소리(PCM)를 화면이 받아 캔버스와 Web Audio로 보여 줍니다(`app/ui/stage.js`) |
-| 얼굴 배경 | Vision | 없습니다. 쓸 수 있는 모델과 라이선스를 아직 정하지 못했습니다 |
-| 받아쓰기 | Speech(컴퓨터 안에서만) | 없습니다. 말소리만 뽑아 ElevenLabs에 맡깁니다 |
-| 글꼴 | 시스템 글꼴 | 맑은 고딕. 그래서 글자 모양이 조금 다릅니다 |
+| Code | `engine/mac` (Swift). `engine/src/mac.rs` calls it, passing JSON back and forth | `engine/src/windows.rs`, `engine/src/soft/` |
+| Reading and writing | AVFoundation | Media Foundation. Decodes and encodes on the graphics card, and if that fails, starts again on the CPU |
+| Combining | Core Image (graphics card) | `soft` (CPU) |
+| Preview | The operating system draws straight into the window | The screen receives frames (JPEG) and sound (PCM) from the engine and shows them with a canvas and Web Audio (`app/ui/stage.js`) |
+| Face background | Vision | None. We have not settled on a model and licence we can use yet |
+| Transcription | Speech (only on this computer) | None. Only the speech is extracted and given to ElevenLabs |
+| Font | The system font | Malgun Gothic, so the letters look slightly different |
 
-`soft`는 운영체제를 가리지 않는 코드라 맥에서도 돕니다. 색은 원본 그대로 두고, 반투명·흐림·색 효과는 빛의 양(선형)으로 계산해서 맥의 결과와 같게 맞췄습니다. `engine/tests/soft.rs`가 같은 편집을 두 엔진으로 만들어 장면, 소리, 길이를 견줍니다. 어느 프레임을 보여 줄지 고르는 일(`soft/pick.rs`)은 간격이 들쭉날쭉한 화면 녹화, 파일 끝, 늦게 시작하는 영상을 가짜 영상으로 시험합니다.
+`soft` does not depend on the operating system, so it runs on macOS too. Colours are kept as in the original, and transparency, blur and colour effects are calculated on the amount of light (linear), matched to give the same result as macOS. `engine/tests/soft.rs` makes the same edit with both engines and compares frames, sound and length. Choosing which frame to show (`soft/pick.rs`) is tested with fake videos for screen recordings with uneven intervals, the end of a file, and videos that start late.
 
-윈도우용 코드는 고칠 때마다 깃허브의 윈도우 컴퓨터에서 시험하고, 만든 앱을 켜서 편집하고 내보내 봅니다(`.github/workflows/ci.yml`). 윈도우의 영상 기능은 판마다 조금씩 달라서, 영상 엔진은 윈도우 10에 가까운 서버 2022에서도 시험합니다. 그 컴퓨터들에는 그래픽 카드가 없습니다. 맥에서는 `./check-windows.sh`로 컴파일되는지만 볼 수 있습니다. 사람이 쓰는 PC에서 봐야 할 것은 [윈도우에서 확인할 것](../CONTRIBUTING.md#윈도우에서-확인할-것)에 모아 두었습니다.
+The Windows code is tested on GitHub's Windows machines when that check is started by hand, and the built app is started, used to edit and used to export there (`.github/workflows/ci.yml`). The video features of Windows differ a little from version to version, so the video engine is also tested on Server 2022, which is close to Windows 10. Those machines have no graphics card. On a Mac, `./check-windows.sh` can only tell you whether the code compiles. What needs to be looked at on a PC someone uses is collected in [What to check on Windows](../CONTRIBUTING.md#what-to-check-on-windows).
 
-## 누가 시킨 일인가
+## Who asked for it
 
-도구를 부를 때는 언제나 누가 시켰는지(`app/src/asks.rs`의 `Who`)가 함께 갑니다.
+Every call to a tool carries who asked for it (`Who` in `app/src/asks.rs`).
 
-| | 누구 | 다른 점 |
+| | Who | What is different |
 |---|---|---|
-| `User` | 화면을 누른 사람 | 도구는 묻지 않고 합니다. 말소리를 바깥으로 보내는 받아쓰기만 매번 묻습니다. 돈이 들거나 내려받는 만들기는 도구를 부르기 전에 화면(`app/ui/ai.js`)이 묻습니다 |
-| `Ai` | 앱 안의 AI. 메신저로 시킨 일도 이쪽입니다 | 돈이 들거나, 바깥으로 보내거나, 내려받거나, 녹화 폴더와 보관함 밖의 파일을 쓰거나, 직접 쓴 코드를 돌리려면 먼저 묻습니다. 메신저에서 시킨 일은 메신저의 단추로도 답할 수 있습니다 |
-| `Outside` | MCP로 붙은 바깥 프로그램 | 같은 것을 앱 화면에서만 묻습니다. 앱 안의 AI에게 `앱을 끌 때까지 허용`한 것은 넘어오지 않습니다 |
+| `User` | The person who pressed something on the screen | Tools do it without asking. Only transcription that sends speech out is asked about every time. For making things that cost money or need a download, the screen (`app/ui/ai.js`) asks before it calls the tool |
+| `Ai` | The AI in the app. Requests from a messenger count as this too | Asks first before it spends money, sends something out, downloads, uses a file outside the recordings folder and the library, or runs code it wrote itself. Requests from a messenger can also be answered with the buttons in the messenger |
+| `Outside` | An outside program connected over MCP | Asks about the same things, but only on the app's screen. An *Allow until I quit the app* given to the AI in the app does not carry over |
 
-Claude Code와 Codex는 앱이 따로 띄우는 프로그램이라 MCP 서버(`app/src/mcp.rs`, `127.0.0.1:47831`)로 도구를 씁니다. 키가 둘입니다. 안쪽 키는 부탁마다 새로 만들어 앱이 띄운 AI에게만 주고, 바깥 키(`mcp-key`)는 `설정 > 일반 > 바깥 AI에서 지시받기`를 켰을 때만 통합니다. API로 부르는 AI는 앱 안에서 도구를 바로 씁니다.
+Claude Code and Codex are separate programs that the app starts, so they use the tools through the MCP server (`app/src/mcp.rs`, `127.0.0.1:47831`). There are two keys. The inner key is made anew for each request and given only to the AI the app started; the outer key (`mcp-key`) works only while *Settings > General > Take orders from an outside AI (MCP)* is on. An AI called through an API uses the tools directly inside the app.
 
-한 번 시킨 일은 끝날 때 앞의 편집을 통째로 남겨 두어 한 번에 되돌릴 수 있습니다(`app/src/talk.rs`).
+When a request finishes, the whole edit from before it is kept, so it can be undone in one go (`app/src/talk.rs`).
 
-## 저장하는 자리
+## Where things are saved
 
-편집과 설정은 맥에서는 `~/Library/Application Support/DuoCutRust`, 윈도우에서는 `%APPDATA%\DuoCutRust`에 있습니다.
+Edits and settings are in `~/Library/Application Support/DuoCutRust` on macOS and `%APPDATA%\DuoCutRust` on Windows.
 
-| 이름 | 내용 |
+| Name | Contents |
 |---|---|
-| `projects/` | 편집마다 json 하나. 녹화의 이름을 따릅니다. 덮어쓰면 잃을 것이 있는 파일은 먼저 옆에 `.1.bak`처럼 남깁니다(깨진 설정 파일도 같습니다) |
-| `settings.json` | 폴더, 바깥 AI 스위치, 받아쓸 말 |
-| `ai.json`, `engines.json`, `links.json` | 고른 AI, 붙인 로컬 모델, 연결한 바깥 도구 |
-| `remote.json` | 메신저를 켰는지, 짝을 맺은 사람 |
-| `mcp-key` | 바깥 AI의 키. 켰을 때만 생깁니다 |
-| `ai/` | 명령줄 AI가 도는 빈 폴더 |
-| `blank/` | 빈 프로젝트에 쓰는 한 가지 색 영상 |
-| `kept/` | 만드는 사이에 보관함에 쓸 수 없게 되었을 때, 만든 것을 잃지 않게 두는 곳. 그때만 생깁니다 |
-| `hidden.json` | 시작 화면의 목록에서 감춘, 예전 맥용 앱(DuoCut 1)의 편집 |
-| `lock` | 두 개가 함께 켜지지 않게 잠그는 파일 |
-| `duocut.log` | 기록 |
+| `projects/` | One json per edit, named after the recording. If overwriting a file would lose something, the file is first kept next to it as `.1.bak` and so on (the same goes for damaged settings files) |
+| `settings.json` | Folders, the outside AI switch, the language to transcribe |
+| `ai.json`, `engines.json`, `links.json` | The AI you chose, the local models you connected, the outside tools you connected |
+| `remote.json` | Whether a messenger is on, and who is paired |
+| `mcp-key` | The key for outside AIs. Exists only once you turn that on |
+| `ai/` | The empty folder command-line AIs run in |
+| `blank/` | Single-colour videos used for blank projects |
+| `kept/` | Where something that was made is kept so it is not lost, if the library became unwritable while it was being made. Exists only then |
+| `hidden.json` | Edits from the old macOS app (DuoCut 1) that you hid from the list on the start screen |
+| `lock` | The file that keeps two copies from running at once |
+| `duocut.log` | The log |
 
-움직이는 그래픽 도구(Remotion)도 저장 폴더의 `remotion/`에 받습니다(약 1GB). 예전 DuoCut이 그 옆의 `DuoCut/remotion`에 같은 판을 이미 다 받아 두었으면 그것을 씁니다. 그리는 동안 쓰는 `remotion/jobs/`의 폴더는 끝나면 지웁니다.
+The motion graphics tool (Remotion) is also downloaded into `remotion/` in the data folder (about 1 GB). If an older DuoCut has already fully downloaded the same version into `DuoCut/remotion` next to it, that one is used. The folders in `remotion/jobs/` used while drawing are deleted when it is done.
 
-API 키와 메신저 토큰은 여기에 적지 않습니다. 맥의 키체인과 윈도우의 자격 증명 관리자에 둡니다(`ai/src/vault.rs`).
+API keys and messenger tokens are not written here. They are kept in the macOS Keychain and the Windows Credential Manager (`ai/src/vault.rs`).
 
-## 환경 변수
+## Environment variables
 
-| 이름 | 뜻 |
+| Name | Meaning |
 |---|---|
-| `DUOCUT_DATA` | 편집과 설정을 두는 폴더 |
-| `DUOCUT_RECORDINGS` | 녹화를 찾는 폴더(기본: 동영상 폴더와 그 바로 아래 폴더들) |
-| `DUOCUT_ASSETS` | 보관함(기본: 동영상 폴더의 `DuoCut/Assets`) |
-| `DUOCUT_EXPORTS` | 내보낸 영상을 두는 폴더(기본: 동영상 폴더의 `DuoCut`) |
-| `DUOCUT_OLD` | 공개하기 전에 있던 맥 전용 앱의 편집 폴더. 시작 화면에 함께 보여 주고, 읽기만 합니다 |
-| `DUOCUT_PORT` | MCP 서버의 번호. `0`이면 빈 번호를 고릅니다 |
-| `DUOCUT_MCP=1` | 이번에 켠 동안만 바깥 AI의 문을 엽니다. 설정은 바뀌지 않습니다 |
-| `DUOCUT_KEYS=memory` | 키와 토큰을 기억만 하고 저장하지 않습니다. 저장해 둔 것도 열지 않습니다 |
-| `DUOCUT_SOFT=1` | 맥에서 윈도우용 미리보기를 켭니다(ffmpeg 필요) |
-| `DUOCUT_STAGE_LOG=1` | 그 미리보기가 초당 몇 장을 그리는지 기록합니다 |
-| `DUOCUT_CPU_DECODE=1`, `DUOCUT_CPU_ENCODE=1` | 윈도우에서 그래픽 카드로 풀거나 압축하지 않습니다 |
+| `DUOCUT_DATA` | The folder for edits and settings |
+| `DUOCUT_RECORDINGS` | The folder to look for recordings in (default: the videos folder and the folders directly below it) |
+| `DUOCUT_ASSETS` | The library (default: `DuoCut/Assets` in the videos folder) |
+| `DUOCUT_EXPORTS` | The folder for exported videos (default: `DuoCut` in the videos folder) |
+| `DUOCUT_OLD` | The edits folder of the macOS-only app that existed before this was made public. Its edits are shown on the start screen too, and are only read |
+| `DUOCUT_PORT` | The port of the MCP server. `0` picks a free one |
+| `DUOCUT_MCP=1` | Opens the door to outside AIs only for this run. The setting does not change |
+| `DUOCUT_KEYS=memory` | Keeps keys and tokens in memory only and does not save them. Saved ones are not opened either |
+| `DUOCUT_SOFT=1` | Turns on the Windows preview on macOS (needs ffmpeg) |
+| `DUOCUT_STAGE_LOG=1` | Logs how many frames per second that preview draws |
+| `DUOCUT_CPU_DECODE=1`, `DUOCUT_CPU_ENCODE=1` | Does not decode or encode on the graphics card on Windows |
 
-폴더 셋은 `설정 > 일반`에서도 바꿀 수 있고, 환경 변수가 있으면 그것이 먼저입니다. 맥에서 앱을 열면서 주려면 이렇게 합니다.
+The three folders can also be changed in *Settings > General*; an environment variable, if there is one, comes first. To set one when opening the app on macOS:
 
 ```sh
-open --env DUOCUT_RECORDINGS="$HOME/Movies/강의" "build/DuoCut.app"
+open --env DUOCUT_RECORDINGS="$HOME/Movies/Lectures" "build/DuoCut.app"
 ```

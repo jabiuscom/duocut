@@ -273,9 +273,9 @@ fn writable(c: &Core, size: usize) -> Res<()> {
 }
 /// 결과를 보관함에 넣는다. 그 사이에 쓸 수 없게 되었으면(외장 디스크가 빠졌다) 버리지 않고 앱의 폴더에 둔다. 돈을 낸 것일 수 있다.
 fn store(c: &Core, r: &Request, id: &str, ext: &str, made: Made) -> Res<PathBuf> {
-    let text = if r.code.is_some() && r.prompt.is_empty() { "모션" } else { r.words() };
+    let text = if r.code.is_some() && r.prompt.is_empty() { if crate::lang::foreign() { "motion" } else { "모션" } } else { r.words() };
     let words: String = text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join("-").chars().take(20).collect();
-    let name = format!("{}_{words}_{id}.{ext}", r.kind.label());
+    let name = format!("{}_{words}_{id}.{ext}", crate::lang::file(r.kind.label()));
     let put = |to: PathBuf| match &made { Made::Bytes(d) => std::fs::write(&to, d), Made::File(t) => std::fs::rename(&t.0, &to).or_else(|_| std::fs::copy(&t.0, &to).map(|_| ())) }
         .map(|_| to.clone()).map_err(|e| { let _ = std::fs::remove_file(&to); e.to_string() });
     clips::asset_path(c, &name).and_then(put).or_else(|e| {
@@ -312,10 +312,10 @@ async fn produce(c: &Arc<Core>, r: &Request, e: &Errand) -> Res<(String, Made)> 
         }
         (Make::Voice, Provider::System) => {
             note(c, id, "읽는 중…", None);
-            let (to, c2, want, speed) = (Temp::new(".wav"), c.clone(), r.voice.clone().unwrap_or(if crate::lang::english() { "Samantha" } else { "Yuna" }.into()), r.speed.clamp(0.5, 2.0));
+            let (to, c2, want, speed) = (Temp::new(".wav"), c.clone(), r.voice.clone().unwrap_or_default(), r.speed.clamp(0.5, 2.0));
             block(move || {
                 let v = c2.engine.voices();
-                let v = v.iter().find(|x| **x == want).or_else(|| v.iter().find(|x| x.starts_with(&want))).or(v.first()).ok_or(if cfg!(windows) { "이 컴퓨터에 한국어 목소리가 없습니다. 윈도우 설정의 시간 및 언어 > 음성에서 추가할 수 있습니다" } else { "이 컴퓨터에 한국어 목소리가 없습니다. 시스템 설정의 손쉬운 사용 > 콘텐츠 말하기에서 받을 수 있습니다" })?;
+                let v = v.iter().find(|x| **x == want).or_else(|| v.iter().find(|x| !want.is_empty() && x.starts_with(&want))).or(v.first()).ok_or(if cfg!(windows) { "이 컴퓨터에 한국어 목소리가 없습니다. 윈도우 설정의 시간 및 언어 > 음성에서 추가할 수 있습니다" } else { "이 컴퓨터에 한국어 목소리가 없습니다. 시스템 설정의 손쉬운 사용 > 콘텐츠 말하기에서 받을 수 있습니다" })?;
                 c2.engine.speak(&text, v, speed, &to.0.to_string_lossy())?;
                 Ok(("wav".into(), Made::File(to)))
             }).await

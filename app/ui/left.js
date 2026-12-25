@@ -1,6 +1,10 @@
 'use strict';
 // 왼쪽 패널. 넣을 것을 고르는 곳.
 const TABS = { media: [tx('미디어'), 'media'], asset: [tx('에셋'), 'asset'], chat: ['AI', 'ai'], make: [tx('만들기'), 'make'], fix: [tx('개선'), 'fix'], text: [tx('텍스트'), 'text'], script: [tx('대본'), 'script'], caption: [tx('자막'), 'caption'], effect: [tx('효과'), 'effect'], trans: [tx('전환'), 'trans'], audio: [tx('오디오'), 'audio'], voice: [tx('목소리'), 'mic'], post: [tx('올리기'), 'out'] };
+/** 글이 긴 언어에서는 탭 이름이 서로 겹친다. 한 줄에 안 들어가면 두 줄로 놓는다. */
+let tabsWide = 0;
+const fitTabs = () => { const t = $('tabs'), w = t.clientWidth; if (!w || !t.childElementCount || w === tabsWide) return; tabsWide = w; t.classList.remove('rows'); t.classList.toggle('rows', [...t.children].some(b => b.lastChild.offsetWidth > b.clientWidth - 2)); };
+new ResizeObserver(fitTabs).observe($('tabs'));
 let leftKey = '', wordKey = null;
 function go(t) { tab = t; leftKey = ''; if (st.open) drawLeft(); }
 function drawLeft() {
@@ -94,7 +98,7 @@ const PANELS = {
   },
 };
 /** 받아쓸 말. 한 번 고르면 다음에도 그대로 쓴다 */
-const LANGS = { 'ko-KR': tx('한국어'), 'en-US': tx('영어'), 'ja-JP': tx('일본어'), 'zh-CN': tx('중국어(간체)'), 'zh-TW': tx('중국어(번체)'), 'es-ES': tx('스페인어'), 'fr-FR': tx('프랑스어'), 'de-DE': tx('독일어') };
+const LANGS = Object.fromEntries(['en-US', 'ko-KR', 'ja-JP', 'zh-CN', 'zh-TW', 'es-ES', 'pt-BR', 'fr-FR', 'de-DE', 'it-IT', 'ru-RU', 'tr-TR', 'id-ID', 'vi-VN'].map(k => [k, new Intl.DisplayNames([LANG], { type: 'language' }).of({ 'zh-CN': 'zh-Hans', 'zh-TW': 'zh-Hant', 'pt-BR': 'pt-BR' }[k] || k.slice(0, 2))]));
 const spoken = () => line(tx('말하는 언어'), el('select', { onchange: e => invoke('set_language', { language: e.target.value }).catch(x => toast(String(x))) }, Object.entries({ ...(LANGS[st.language] ? {} : { [st.language]: st.language }), ...LANGS }).map(([k, n]) => el('option', { value: k, textContent: n, selected: k === st.language }))));
 /** 말소리로 대본이나 자막을 만든다. 전에 만든 것이 있으면 고쳐 둔 글까지 바뀌므로 먼저 묻는다 */
 function hear(name) {

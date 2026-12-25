@@ -41,7 +41,7 @@ pub fn look(c: &Core, paths: &[String]) -> Vec<Value> {
 
 /// 앱이 만들 수 있는 소리는 보관함에 한 번만 만들어 두고 계속 쓴다. (파일, 길이)
 fn tone(c: &Core, name: &str, make: impl FnOnce() -> Vec<[f32; 2]>) -> Res<Tone> {
-    let f = c.assets().join(format!("순위_{name}.wav"));
+    let f = c.assets().join(format!("{}_{name}.wav", if crate::lang::foreign() { "Ranking" } else { "순위" }));
     let path = f.to_string_lossy().into_owned();
     if let Ok(x) = c.probe(&path) { if x.duration > 0.05 { return Ok(Tone { path, length: x.duration }); } }
     let x = make();
@@ -61,7 +61,7 @@ fn music(c: &Core, m: &str) -> Res<Option<String>> {
 
 /// 순위 쇼츠를 만든다. again이면 지금 열린 순위 쇼츠를 고쳐 만들고(되돌리기 한 번으로 돌아간다), 아니면 새 프로젝트로 연다.
 pub fn build(c: &Core, mut r: Rank, again: bool) -> Res<String> {
-    r.english = crate::lang::english();
+    r.english = crate::lang::foreign();
     if r.items.len() < 2 { return Err("순위를 매기려면 영상이 두 개는 있어야 합니다".into()); }
     if r.items.len() > rank::MOST { return Err(format!("한 번에 {}개까지 넣을 수 있습니다", rank::MOST)); }
     if !ACCENTS.contains(&r.accent.as_str()) { return Err(format!("강조 색은 {} 가운데 고릅니다", ACCENTS.join(", "))); }
@@ -85,7 +85,7 @@ pub fn build(c: &Core, mut r: Rank, again: bool) -> Res<String> {
         Some(p) => { c.edit_same(&p, |p| p.put_rank(&r, &parts, tones, song))?; }
         None => {
             let name = r.title.replace('*', "");
-            projects::create(c, if name.trim().is_empty() { if r.english { "Ranking Short" } else { "순위 쇼츠" } } else { &name }, (1080, 1920), "#101014")?;
+            projects::create(c, &if name.trim().is_empty() { crate::lang::told("순위 쇼츠") } else { name.clone() }, (1080, 1920), "#101014")?;
             c.edit(|p| p.put_rank(&r, &parts, tones, song))?;
         }
     }

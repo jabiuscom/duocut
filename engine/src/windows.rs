@@ -515,9 +515,7 @@ impl Sink for MfSink {
 fn speech<T: Send>(f: impl FnOnce() -> Result<T> + Send) -> Res<T> {
     std::thread::scope(|s| s.spawn(|| { start()?; f() }).join()).map_err(|_| "목소리 기능이 멈췄습니다".to_string())?.map_err(|e| format!("목소리를 만들지 못했습니다: {e}"))
 }
-fn reads(v: &::windows::Media::SpeechSynthesis::VoiceInformation, l: &str) -> bool { v.Language().is_ok_and(|x| x.to_string().to_lowercase().starts_with(l)) }
-/// 쓸 수 있는 목소리의 말. 앞에 있는 것부터 고른다.
-fn tongues() -> &'static [&'static str] { if crate::ENGLISH.load(std::sync::atomic::Ordering::Relaxed) { &["en", "ko"] } else { &["ko"] } }
+fn reads(v: &::windows::Media::SpeechSynthesis::VoiceInformation, l: &str) -> bool { v.Language().is_ok_and(|x| x.to_string().to_lowercase().starts_with(&l.replace('_', "-").to_lowercase())) }
 
 /// 앱이 정해 준 자료 폴더. 정해 주지 않았으면 %APPDATA%\DuoCutRust.
 static HOME: Mutex<Option<PathBuf>> = Mutex::new(None);
@@ -574,7 +572,7 @@ impl Engine for WinEngine {
     fn voices(&self) -> Vec<String> {
         speech(|| {
             let mut out = vec![];
-            for l in tongues() { for v in ::windows::Media::SpeechSynthesis::SpeechSynthesizer::AllVoices()? { if reads(&v, l) { out.push(v.DisplayName()?.to_string()); } } }
+            for l in crate::tongues() { for v in ::windows::Media::SpeechSynthesis::SpeechSynthesizer::AllVoices()? { if reads(&v, l) { out.push(v.DisplayName()?.to_string()); } } }
             Ok(out)
         }).unwrap_or_default()
     }
@@ -584,7 +582,7 @@ impl Engine for WinEngine {
             let syn = SpeechSynthesizer::new()?;
             // 고른 목소리, 없으면 한국어 목소리. 그것도 없으면 그만둔다(다른 나라 말 목소리는 한글을 읽지 못한다).
             let all: Vec<_> = SpeechSynthesizer::AllVoices()?.into_iter().collect();
-            let Some(v) = all.iter().find(|v| v.DisplayName().is_ok_and(|n| n.to_string() == voice)).or_else(|| tongues().iter().find_map(|l| all.iter().find(|v| reads(v, l)))) else { return Ok(None) };
+            let Some(v) = all.iter().find(|v| v.DisplayName().is_ok_and(|n| n.to_string() == voice)).or_else(|| crate::tongues().iter().find_map(|l| all.iter().find(|v| reads(v, l)))) else { return Ok(None) };
             syn.SetVoice(v)?;
             if let Ok(o) = syn.Options() { let _ = o.SetSpeakingRate(speed.clamp(0.5, 6.0)); }
             // 답으로 오는 것은 wav 파일의 내용이다.

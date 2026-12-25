@@ -206,7 +206,7 @@ fn narrate(c: &Arc<Core>, who: Who, mut r: Request, l: Vec<Line>, from: f64, mar
     for (q, text) in &mut out {
         let f = PathBuf::from(q.path.as_deref().unwrap_or_default());
         let words: String = text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join("-").chars().take(20).collect();
-        let name = format!("음성_{words}_{:08x}.{}", hash(&file_name(&f.to_string_lossy())) as u32, f.extension().unwrap_or_default().to_string_lossy());
+        let name = format!("{}_{words}_{:08x}.{}", crate::lang::file("음성"), hash(&file_name(&f.to_string_lossy())) as u32, f.extension().unwrap_or_default().to_string_lossy());
         let mut to = c.assets().join(&name);
         if !to.is_file() { to = clips::asset_path(c, &name)?; std::fs::copy(&f, &to).map_err(|e| format!("보관함에 저장하지 못했습니다: {e}"))?; }
         q.path = Some(to.to_string_lossy().into());
@@ -266,7 +266,7 @@ pub fn stop(c: &Core, at: Option<f64>, keep: bool) -> Res<String> {
     if !keep || len.as_ref().is_ok_and(|l| *l < 0.2) { let _ = std::fs::remove_file(&f); return len.map(|_| if keep { "너무 짧아서 버렸습니다" } else { "녹음을 버렸습니다" }.into()); }
     let len = len?;
     // 보관함에 넣지 못해도 녹음은 버리지 않는다.
-    let to = clips::asset_path(c, &format!("녹음_{}.wav", stamp_name())).and_then(|to| std::fs::rename(&f, &to).or_else(|_| std::fs::copy(&f, &to).map(|_| { let _ = std::fs::remove_file(&f); })).map(|_| to).map_err(|e| e.to_string())).map_err(|e| format!("녹음을 보관함에 넣지 못했습니다({e}). 녹음한 파일은 여기에 있습니다: {}", f.display()))?;
+    let to = clips::asset_path(c, &format!("{}_{}.wav", crate::lang::file("녹음"), stamp_name())).and_then(|to| std::fs::rename(&f, &to).or_else(|_| std::fs::copy(&f, &to).map(|_| { let _ = std::fs::remove_file(&f); })).map(|_| to).map_err(|e| e.to_string())).map_err(|e| format!("녹음을 보관함에 넣지 못했습니다({e}). 녹음한 파일은 여기에 있습니다: {}", f.display()))?;
     let path = to.to_string_lossy().to_string();
     match at.filter(|_| c.project().is_some_and(|p| p.screen_path == screen)) {
         Some(t) => Ok(format!("{len:.1}초를 녹음해 넣었습니다 (id {})", clips::sound(c, &path, t, None)?)),
@@ -285,7 +285,7 @@ pub fn extract(c: &Core, id: &str) -> Res<String> {
     let raw = Temp::new(".pcm");
     let ch = c.engine.pcm(&path, p.settings.voice_track(n), &raw.0.to_string_lossy())?;
     let name = file_name(&path);
-    let to = clips::asset_path(c, &format!("소리_{}.wav", name.rsplit_once('.').map_or(name.as_str(), |x| x.0)))?;
+    let to = clips::asset_path(c, &format!("{}_{}.wav", crate::lang::file("소리"), name.rsplit_once('.').map_or(name.as_str(), |x| x.0)))?;
     voice::copy(&raw.0, ch, &to)?;
     c.changed();
     Ok(format!("소리를 보관함에 넣었습니다: {}", to.display()))

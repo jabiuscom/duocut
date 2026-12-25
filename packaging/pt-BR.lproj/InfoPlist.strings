@@ -1,0 +1,3 @@
+"NSSpeechRecognitionUsageDescription" = "Transforma fala em texto para criar transcrições e legendas.";
+"NSMicrophoneUsageDescription" = "Grava sua voz para o vídeo quando você pressiona Iniciar gravação na aba Voz.";
+"NSLocalNetworkUsageDescription" = "Conecta a um modelo de IA rodando em outro computador, em casa ou no trabalho.";

@@ -3,14 +3,15 @@
 const { listen } = window.__TAURI__.event;
 /** 앱이 만든 글이 들어 있는 답. 화면의 말로 옮겨서 받는다 */
 const WORDY = new Set(['make_options', 'voice_options', 'ai_view', 'ai_check', 'remote_view', 'youtube_view', 'insta_view', 'maker_ping', 'make_cost', 'look']);
-const invoke = (n, a) => window.__TAURI__.core.invoke(n, a).then(r => ENGLISH && WORDY.has(n) ? inside(r) : r, e => { throw ENGLISH ? told(String(e)) : e; });
+const invoke = (n, a) => window.__TAURI__.core.invoke(n, a).then(r => FOREIGN && WORDY.has(n) ? inside(r) : r, e => { throw FOREIGN ? told(String(e)) : e; });
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.flat().filter(k => k != null && k !== false)); return e; };
 const mmss = (t, n = 1) => { const u = 10 ** n; t = Math.round(Math.max(0, t || 0) * u) / u; return `${Math.floor(t / 60)}:${(t % 60).toFixed(n).padStart(n ? 3 + n : 2, '0')}`; };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const base = p => (p || '').split(/[\\/]/).pop();
 /** 앱이 만든 파일은 이름 끝에 번호가 있다. 보여 줄 때는 종류와 내용만 적는다: 배경 음악_밝은_1a2b3c4d.wav → 배경 음악 · 밝은 */
-const called = p => { const m = /^(모션 그래픽|이미지|영상|음성|효과음|배경 음악)_(.*)_[0-9a-f]{8}\.\w+$/.exec(base(p)); return m ? [told(m[1]), m[2].replace(/-/g, ' ')].filter(Boolean).join(' · ') : base(p); };
+const MADE = { Motion: '모션 그래픽', Image: '이미지', Video: '영상', Voice: '음성', SFX: '효과음', Music: '배경 음악' };
+const called = p => { const m = /^(모션 그래픽|이미지|영상|음성|효과음|배경 음악|Motion|Image|Video|Voice|SFX|Music)_(.*)_[0-9a-f]{8}\.\w+$/.exec(base(p)); return m ? [told(MADE[m[1]] || m[1]), m[2].replace(/-/g, ' ')].filter(Boolean).join(' · ') : base(p); };
 const MAC = navigator.platform.startsWith('Mac'), CMD = MAC ? '⌘' : 'Ctrl+', SHIFT = MAC ? '⇧' : 'Shift+', VAULT = MAC ? tx('이 맥의 키체인') : tx('이 컴퓨터의 자격 증명 관리자');
 
 const KIND = { sync: tx('싱크'), cut: tx('자르기'), layout: tx('화면 구성'), caption: tx('자막'), text: tx('제목'), effect: tx('효과'), image: tx('이미지'), sound: tx('소리') };

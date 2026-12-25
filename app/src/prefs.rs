@@ -53,7 +53,7 @@ impl Core {
     pub fn assets(&self) -> PathBuf { dir("DUOCUT_ASSETS", &lock(&self.prefs).assets, "DuoCut/Assets") }
     /// 내보낸 영상이 가는 폴더
     pub fn exports(&self) -> PathBuf { dir("DUOCUT_EXPORTS", &lock(&self.prefs).exports, "DuoCut") }
-    pub fn language(&self) -> String { Some(lock(&self.prefs).language.clone()).filter(|l| !l.is_empty()).unwrap_or("ko-KR".into()) }
+    pub fn language(&self) -> String { Some(lock(&self.prefs).language.clone()).filter(|l| !l.is_empty()).unwrap_or(crate::lang::now().heard.into()) }
 
     fn set_prefs(&self, f: impl FnOnce(&mut Prefs)) -> Res<()> {
         let mut now = lock(&self.prefs);
@@ -111,7 +111,7 @@ impl Core {
             "keys" => { let m: BTreeMap<String, String> = read(v)?; if m.len() > 200 || m.iter().any(|(k, s)| k.len() > 40 || s.len() > 40) { return Err("받을 수 없는 값입니다".into()); } self.set_prefs(|p| p.keys = m) }
             "manner" => { let t = words(2000)?; self.set_prefs(|p| p.manner = t) }
             "minutes" => { let n = read::<u64>(v)?.clamp(1, LONGEST); self.set_prefs(|p| p.minutes = n) }
-            "screen" => { let t = words(5)?; if !["", "ko", "en"].contains(&&*t) { return Err("받을 수 없는 값입니다".into()); } self.set_prefs(|p| p.screen = t.clone())?; crate::lang::set(&t); Ok(()) }
+            "screen" => { let t = words(5)?; if !t.is_empty() && !crate::lang::LANGS.iter().any(|l| l.code == t) { return Err("받을 수 없는 값입니다".into()); } self.set_prefs(|p| p.screen = t.clone())?; crate::lang::set(&t); Ok(()) }
             "look" => { let on = read(v)?; self.set_prefs(|p| p.look = on) }
             "port" => { let n: u16 = read::<u16>(v).ok().filter(|n| *n == 0 || *n >= 1024).ok_or("1024부터 65535까지의 수를 적어 주세요")?; self.set_prefs(|p| p.port = if n == crate::mcp::PORT { 0 } else { n }) }
             "jump" => { let n = number(0.1, 60.0)?; self.set_prefs(|p| p.jump = n) }
@@ -138,7 +138,7 @@ impl Core {
     /// 설정 화면의 "일반"에 보일 것. 바깥 열쇠는 켰을 때만 준다.
     pub fn general(&self) -> Value {
         let folder = |k: &str, env: &str, now: PathBuf| json!({ "id": k, "path": now, "picked": match k { "recordings" => lock(&self.prefs).recordings.is_some(), "assets" => lock(&self.prefs).assets.is_some(), _ => lock(&self.prefs).exports.is_some() }, "fixed": env_dir(env).is_some() });
-        json!({ "version": env!("CARGO_PKG_VERSION"), "data": self.data, "language": self.language(), "screen": lock(&self.prefs).screen, "speaks": if crate::lang::english() { "en" } else { "ko" },
+        json!({ "version": env!("CARGO_PKG_VERSION"), "data": self.data, "language": self.language(), "screen": lock(&self.prefs).screen, "speaks": crate::lang::now().code, "langs": crate::lang::LANGS.iter().map(|l| (l.code, l.name)).collect::<Vec<_>>(),
             "folders": [folder("recordings", "DUOCUT_RECORDINGS", self.recordings()), folder("assets", "DUOCUT_ASSETS", self.assets()), folder("exports", "DUOCUT_EXPORTS", self.exports())],
             "outside": lock(&self.prefs).outside || self.door.outside().is_some(), "key": self.door.outside(), "busyPort": self.door.moved(), "url": self.door.port().filter(|_| !self.door.moved()).map(crate::mcp::url) })
     }

@@ -48,9 +48,8 @@ async fn hello(b: &Bot) -> Result<Event, Fail> {
     let me = ask(b, "getMe", json!({}), 30).await?.0;
     let name = text(&me["username"]);
     // 글 쓰는 칸 옆의 메뉴에 나오는 명령들. 안 되어도 그만이다.
-    let english = crate::ENGLISH.load(std::sync::atomic::Ordering::Relaxed);
-    let c = |a: &str, d: &str, e: &str| json!({ "command": a, "description": if english { e } else { d } });
-    let _ = ask(b, "setMyCommands", json!({ "commands": [c("state", "지금 상태", "Current state"), c("shot", "지금 장면 보기", "Show the current frame"), c("list", "최근 프로젝트 보기", "Show recent projects"), c("undo", "마지막 편집 되돌리기", "Undo the last edit"), c("redo", "되돌린 것 다시 하기", "Redo"), c("export", "완성 영상 만들어 받기", "Make and receive the finished video"), c("stop", "하던 일 멈추기", "Stop what's running"), c("new", "새 대화", "New chat"), c("help", "쓰는 방법", "How to use")] }), 30).await;
+    let c = |a: &str, d: &str| json!({ "command": a, "description": crate::TOLD.get().map_or(d.into(), |f| f(d)) });
+    let _ = ask(b, "setMyCommands", json!({ "commands": [c("state", "지금 상태"), c("shot", "지금 장면 보기"), c("list", "최근 프로젝트 보기"), c("undo", "마지막 편집 되돌리기"), c("redo", "되돌린 것 다시 하기"), c("export", "완성 영상 만들어 받기"), c("stop", "하던 일 멈추기"), c("new", "새 대화"), c("help", "쓰는 방법")] }), 30).await;
     Ok(Event::Online { link: format!("https://t.me/{name}"), name: format!("@{name}"), fresh: false })   // 끊긴 동안 온 말은 서버가 맡아 둔다
 }
 async fn more(b: &Bot, next: &mut Option<i64>, on: On<'_>) -> Result<(), Fail> {

@@ -60,7 +60,7 @@ function silenceProps() {
 function projectProps() {
   const c = st.canvas, shape = !proj().canvas ? 'original' : c[0] === c[1] ? 'square' : c[0] > c[1] ? 'wide' : 'tall', col = el('input', { type: 'color', value: st.background.toLowerCase(), onchange: e => run('set_project', { background: e.target.value }, true) });
   col.setAttribute('aria-label', tx('배경색'));
-  return [section(tx('프로젝트'), line(tx('모양'), chips(st.standalone ? SHAPES : { original: tx('원본'), ...SHAPES }, shape, v => run('set_project', { shape: v }, true))), proj().canvas ? line(tx('다른 모양 영상'), chips(FILLS, fillName(conf().fill || 0), v => setConf('fill', FILL[v]))) : null, line(tx('크기'), el('span', { className: 'num', textContent: tx`${c[0]} × ${c[1]} · 초당 30장` })), row(tx('배경색'), col), line(tx('결과 길이'), el('span', { className: 'num', textContent: mmss(st.outputDuration) }))), faceProps(), section(tx('자막 모양'), ...captionLook(conf())), st.clips.length ? silenceProps() : null, syncProps()];
+  return [section(tx('프로젝트'), line(tx('화면 비율'), chips(st.standalone ? SHAPES : { original: tx('원본'), ...SHAPES }, shape, v => run('set_project', { shape: v }, true))), proj().canvas ? line(tx('다른 모양 영상'), chips(FILLS, fillName(conf().fill || 0), v => setConf('fill', FILL[v]))) : null, line(tx('크기'), el('span', { className: 'num', textContent: tx`${c[0]} × ${c[1]} · 초당 30장` })), row(tx('배경색'), col), line(tx('결과 길이'), el('span', { className: 'num', textContent: mmss(st.outputDuration) }))), faceProps(), section(tx('자막 모양'), ...captionLook(conf())), st.clips.length ? silenceProps() : null, syncProps()];
 }
 function laneProps(l) {
   const L = LANES[l];

@@ -510,7 +510,7 @@ pub fn asked(c: &Core, id: &str, title: &str, detail: &str, r: Room) {
     // 긴 글은 나뉘어 가고 단추는 마지막 글에 붙는다. 그래도 다 보낼 수 없을 만큼 길면, 보지 못한 것을 허락하지 않게 거절만 할 수 있다.
     let whole = detail.chars().count() <= 8000;
     let (detail, more) = if whole { (detail.into(), "") } else { (cut(detail, 1500), "너무 길어서 여기에 다 보여 드릴 수 없습니다. 허락하려면 컴퓨터의 DuoCut에서 모두 본 다음에 눌러 주세요.\n") };
-    let (lines, live, id, text) = (c.remote.lines.clone(), c.remote.live.clone(), id.to_string(), plain(r.kind, &format!("{title}\n\n{detail}\n\n{}{}", told(more), if crate::lang::english() { format!("Without an answer in {} minutes, it won't be done.", c.minutes()) } else { format!("{}분 안에 답이 없으면 하지 않습니다.", c.minutes()) })));
+    let (lines, live, id, text) = (c.remote.lines.clone(), c.remote.live.clone(), id.to_string(), plain(r.kind, &format!("{title}\n\n{detail}\n\n{}{}", told(more), told(&format!("{}분 안에 답이 없으면 하지 않습니다.", c.minutes())))));
     tauri::async_runtime::spawn(async move {
         let (yes, no) = (format!("once:{id}"), format!("no:{id}"));
         // 인터넷이 끊겨 다시 보내는 사이에 짝을 바꿨을 수 있다. 앞 사람에게 보여 주면 안 되는 것이 들어 있다.

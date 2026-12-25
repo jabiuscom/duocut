@@ -1,0 +1,3 @@
+"NSSpeechRecognitionUsageDescription" = "Mengubah ucapan menjadi teks untuk membuat transkrip dan subtitel.";
+"NSMicrophoneUsageDescription" = "Merekam suara Anda untuk video saat Anda menekan Rekam di tab Suara.";
+"NSLocalNetworkUsageDescription" = "Menghubungkan ke model AI yang berjalan di komputer lain di rumah atau kantor.";

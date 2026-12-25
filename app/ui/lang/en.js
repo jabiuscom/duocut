@@ -1960,5 +1960,12 @@ window.EN = {
 "언어": "Language",
 "자동 (컴퓨터 설정에 맞춤)": "Automatic (same as this computer)",
 "화면과 메뉴, 안내에 쓰는 말입니다. 바꾸면 화면이 새로 그려집니다. 편집한 내용과 파일 이름은 그대로이고, 받아쓸 말은 AI 쪽에서 따로 고릅니다.": "The language of the screen, menus and messages. The screen reloads when you change it. Your edits and file names stay as they are, and the language for speech to text is chosen separately under AI.",
-"{0} 쓰기": "Use {0}"
+"{0} 쓰기": "Use {0}",
+"{0}분 안에 답이 없으면 하지 않습니다.": "Without an answer in {0} minutes, it won't be done.",
+"자동은 컴퓨터의 언어를 따라갑니다. 언어팩이 없는 언어는 영어로 나옵니다.": "Automatic follows your computer's language. A language without a pack is shown in English.",
+"이 번역은 AI가 했습니다. 어색한 곳은 깃허브에서 알려 주세요.": "This translation was made by AI. Please tell us on GitHub if something reads oddly.",
+"말소리를 글자로 옮겨 대본과 자막을 만듭니다.": "Turns speech into text to make transcripts and captions.",
+"목소리 탭에서 녹음을 누르면 내 목소리를 녹음해 영상에 넣습니다.": "Records your voice for the video when you press Record in the Voice tab.",
+"집이나 회사 안의 다른 컴퓨터에서 도는 AI 모델에 연결할 때 씁니다.": "Connects to an AI model running on another computer at home or at work.",
+"화면 비율": "Shape"
 };

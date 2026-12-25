@@ -1,0 +1,3 @@
+"NSSpeechRecognitionUsageDescription" = "Convertit la parole en texte pour créer des transcriptions et des sous-titres.";
+"NSMicrophoneUsageDescription" = "Enregistre votre voix pour la vidéo quand vous appuyez sur Enregistrer dans l'onglet Voix.";
+"NSLocalNetworkUsageDescription" = "Se connecte à un modèle d'IA qui tourne sur un autre ordinateur chez vous ou au travail.";

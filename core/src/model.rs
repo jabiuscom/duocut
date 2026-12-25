@@ -79,7 +79,7 @@ impl Proposal {
     /// 소리 레이어에서 실제로 낼 파일
     pub fn sound(&self) -> Option<&String> { self.voice.as_ref().map(|v| &v.path).filter(|f| std::path::Path::new(f).is_file()).or(self.path.as_ref()) }
     /// 말하는 소리인가. 앱이 만들거나 녹음한 음성은 이름으로 안다.
-    pub fn speaks(&self) -> bool { self.kind == Kind::Sound && (self.voice.is_some() || self.path.as_deref().and_then(|p| p.rsplit(['/', '\\']).next()).is_some_and(|n| n.starts_with("음성_") || n.starts_with("녹음_"))) }
+    pub fn speaks(&self) -> bool { self.kind == Kind::Sound && (self.voice.is_some() || self.path.as_deref().and_then(|p| p.rsplit(['/', '\\']).next()).is_some_and(|n| ["음성_", "녹음_", "Voice_", "Recording_"].iter().any(|k| n.starts_with(k)))) }
     /// 거절된 것만 결과에서 빠진다.
     pub fn active(&self) -> bool { self.status != Status::Rejected }
 }

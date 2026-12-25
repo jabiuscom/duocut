@@ -1,175 +1,102 @@
-![DuoCut: 무료 오픈소스 영상 편집 앱. 구독료 0원, 회원가입 없음, 워터마크 없음](docs/images/cover.jpg)
+![DuoCut, a free and open-source video editor written in Rust. No subscription, no sign-up, no watermark](docs/images/cover.jpg)
 
 # DuoCut
 
-**무료 오픈소스 영상 편집 앱. 편집은 쓰던 AI에게 시키세요.**
+English · [한국어](README.ko.md)
 
-화면 녹화와 얼굴 녹화를 함께 편집하는 앱입니다. 구독료도, 회원가입도, 워터마크도 없습니다. [Rust](https://www.rust-lang.org)로 만들었고, 소스는 [MIT 라이선스](LICENSE)로 모두 공개합니다.
+**A free, open-source video editor. Let the AI you already use do the editing.**
 
-**돈은 안 받습니다. 별은 받습니다.** 위쪽의 ☆ Star를 눌러 두면 나중에 다시 찾기도 쉽습니다.
+DuoCut edits a screen recording and a face recording together. No subscription, no sign-up, no watermark. It is written in [Rust](https://www.rust-lang.org), and all of the source is here under the [MIT licence](LICENSE).
 
-| 맥에서 쓰기 | 윈도우에서 쓰기 |
+**I don't take money. I do take stars.** Pressing ☆ Star at the top also makes this page easy to find again.
+
+| For Mac | For Windows |
 |---|---|
 | **[⬇ DuoCut-mac-arm64.dmg](https://github.com/jabiuscom/duocut/releases/latest/download/DuoCut-mac-arm64.dmg)** | **[⬇ DuoCut-windows-x64.exe](https://github.com/jabiuscom/duocut/releases/latest/download/DuoCut-windows-x64.exe)** |
-| 애플 칩(M1부터), macOS 13 이상 | 윈도우 10·11(64비트). 설치 없이 바로 켜집니다 |
+| Apple silicon (M1 or later), macOS 13 or later | Windows 10 or 11 (64-bit). One file, nothing to install |
 
-처음 한 번은 경고가 뜹니다. [여는 방법](#처음-열기)을 봐 주세요. 코드로 직접 만들 수도 있습니다. → [코드로 만들기](#코드로-만들기)
+**The app speaks 14 languages:** English, 한국어, 日本語, 简体中文, 繁體中文, Español, Português (Brasil), Français, Deutsch, Italiano, Русский, Türkçe, Bahasa Indonesia and Tiếng Việt. It follows your computer's language, and shows English if yours is not on the list. You can also pick one in *Settings > General > Language*. (The Windows file is still 0.2.0 and is in Korean only.) Your computer shows a warning the first time you open it; here is [how to get past it](#opening-it-the-first-time). You can also [build it yourself](#build).
 
-**설치부터 첫 영상까지, 영상으로 보기 (5분 45초):**
+**Watch it from install to first video (5:45, in Korean):**
 
-[![유튜브에서 보기: 맥용 무료 오픈소스 영상 편집 앱, 설치부터 첫 영상까지](docs/images/video.jpg)](https://www.youtube.com/watch?v=Ph6M_nGe_r8)
+[![Watch on YouTube: from installing DuoCut to the first finished video](docs/images/video.jpg)](https://www.youtube.com/watch?v=Ph6M_nGe_r8)
 
-짧게 보려면 [34초 쇼츠](https://www.youtube.com/shorts/e1ZDP28y8ug)가 있습니다.
+There is also a [34-second Short](https://www.youtube.com/shorts/e1ZDP28y8ug).
 
-![DuoCut의 편집 화면](docs/images/editor.png)
+![The editor](docs/images/editor.png)
 
-!["더듬은 말 빼 줘"라고 적으면 AI가 그 부분을 잘라 냅니다. 기다린 14초는 줄였습니다](docs/images/demo.gif)
+![Type "Take out my stumble" and that part is cut from the video. A short illustration; the wait for the AI is left out](docs/images/demo.gif)
 
-- **말로 시킵니다.** "더듬은 말 빼 줘"라고 적으면 AI가 편집합니다. 이 컴퓨터에 설치해 둔 Claude Code나 Codex, 내 API 키, 내 컴퓨터의 모델 가운데 [골라 연결합니다](docs/connect.md). AI 요금과 사용량은 그 회사와 맺은 내 계정의 조건을 따르고, AI 없이도 편집할 수 있습니다.
-- **글을 지우면 영상이 잘립니다.** 대본에서 단어를 지우면 영상도 그 자리가 잘립니다. 두 녹화의 싱크 맞추기와 말 없는 곳 자르기는 저절로 합니다.
-- **없는 것은 만듭니다.** 효과음과 배경 음악은 앱이 무료로 만들고, 움직이는 그래픽도 이 컴퓨터에서 만듭니다. 이미지·영상·목소리는 연결한 AI 회사의 요금이 듭니다.
-- **AI 도구가 앱을 직접 조종합니다.** MCP 서버가 들어 있습니다. 설정에서 켜면 Claude Code 같은 도구가 DuoCut에서 바로 편집합니다.
+- **Tell it what to do.** Type "take out the parts where I stumble" and AI makes the edit. Use the Claude Code or Codex you installed and signed in to yourself, your own API key, or a model on your own computer. Usage is billed under your own agreement with that provider, not by DuoCut, and you can edit without AI too.
+- **Delete the text, cut the video.** Remove a word from the transcript and that moment is gone from the video. Syncing the two recordings and cutting the silences are automatic.
+- **Make what you don't have.** The app makes sound effects and music for free, and motion graphics on your own computer. Images, video and speech cost whatever your AI provider charges.
+- **Fix and change the voice.** Noise reduction, clarity, loudness levelling and ten voice effects run on your own computer for free. Lower the music while you speak.
+- **Make a narration in several ways.** Write the script, let an AI write it, load it from a text or subtitle file, have the captions read in place, or record yourself with the script on screen (macOS). Pick the voices built into your computer, Gemini, ElevenLabs (including your own voice) or a model on your own machine. Only the lines you change are made again.
+- **Ranking shorts.** Drop in many clips at once, drag them into order, and get a vertical TOP 5 style countdown with a title, a ranking list and sound effects. Every piece stays editable.
+- **Get ready to post.** Checks the video against the published limits of YouTube, Shorts, Reels and TikTok, keeps your title and description, and makes chapters, an SRT file, a cover and a vertical copy.
+- **Upload to YouTube from the app.** Connect your own account (you create a free Google Cloud client once), choose privacy or a schedule, and an interrupted upload picks up where it stopped. Private by default. The AI cannot upload; only you can press the button. See [privacy](docs/privacy.md).
+- **Instagram Reels too**, for a business or creator account linked to a Facebook Page, with your own free Meta app. Instagram has no private mode, so a reel is public at once. TikTok does not accept apps for personal use, so there the app copies your text and opens the video folder and the upload page.
+- **Let your AI tools drive it.** There is an MCP server inside. Turn it on in the settings, and tools like Claude Code can edit in DuoCut directly.
 
-고친 코드도 받습니다. 오타 하나도 좋습니다. → [함께 만들기](CONTRIBUTING.md)
+I take code, too: a one-letter typo fix is fine, and English is welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). Korean is welcome too.
 
-**English:** [README.en.md](README.en.md). The app speaks English and Korean (0.7.0 and later).
-
-| | 지금 |
+| | Now |
 |---|---|
-| 맥 | 쓸 수 있습니다. 애플 칩이 필요합니다. macOS 27.3에서 만들고 써 봤고, macOS 15에서는 켜서 편집하고 내보내는 시험을 저절로 합니다. macOS 13과 14에서도 열리게 했지만 확인하지는 못했습니다 |
-| 윈도우 | 시험판입니다. 지금 받을 수 있는 파일은 0.2.0이라 `목소리`와 `올리기` 탭이 아직 없습니다. 그 파일은 깃허브의 윈도우 컴퓨터에서 켜서 편집하고 내보내는 시험을 했지만, **사람이 쓰는 PC에서는 아직 확인하지 못했습니다.** [써 보고 알려 주시면](CONTRIBUTING.md#윈도우에서-확인할-것) 큰 도움이 됩니다 |
+| macOS | Works. Needs an Apple silicon Mac. Built and used on macOS 27.3; on macOS 15 it is started and tested automatically. It is set to open on macOS 13 and later, but 13 and 14 have not been tried yet |
+| Windows | A trial version. The file on offer is still 0.2.0, so it has no voice or posting tab yet. That version was started, used to edit and used to export on GitHub's Windows machines, but **nobody has tried it on their own PC yet**. Reports are very welcome |
 
-## 할 수 있는 일
+## What it does
 
-- **화면과 얼굴을 한 번에.** 따로 찍은 두 파일의 목소리를 견줘 싱크를 맞춥니다. 구간마다 `화면만`, `화면+얼굴`, `얼굴 크게`를 고르고, 얼굴의 배경을 지우고, 얼굴을 끌어서 옮깁니다.
-- **저절로 다듬기.** 말이 없는 곳을 찾아 자릅니다. 마음에 들지 않는 것만 거절하면 됩니다.
-- **글로 편집.** 말한 내용을 대본으로 만듭니다. 단어를 지우면 그 말이 나오는 영상도 잘리고, 되살리면 돌아옵니다.
-- **자막.** 대본으로 말에 맞춰 넣습니다. 말하는 단어를 따라 칠하기까지 모양이 아홉 가지입니다.
-- **이어 붙이고 얹기.** 여러 영상을 잇고 나누고 순서를 바꾸고, 제목·그림·영상·소리·효과·배경 음악·인트로와 아웃트로를 넣습니다.
-- **말로 시키기.** "더듬은 말을 빼 줘", "맨 앞 3초에 제목 넣어 줘"처럼 적으면 AI가 편집합니다. 한 번에 되돌릴 수 있습니다.
-- **만들기.** 움직이는 그래픽, 이미지, 영상, 목소리, 효과음, 배경 음악을 만들어 넣습니다. 돈이 드는 일은 먼저 묻습니다.
-- **목소리를 한곳에서.** 잡음 줄이기, 또렷하게, 크기 맞추기와 목소리 효과 열 가지(낮게, 로봇, 메아리…)를 무료로 겁니다. 소리만 꺼내기, 말할 때 배경 음악 줄이기도 같은 탭에 있습니다.
-- **나레이션을 여러 방법으로.** 대본을 직접 적거나, AI에게 써 달라고 하거나, 글·자막 파일에서 가져오거나, 자막을 그대로 읽게 합니다. 직접 녹음할 때는 대본을 보여 줍니다(맥). 목소리는 컴퓨터의 기본 목소리(무료), Gemini(말투 고르기), ElevenLabs(내 목소리 포함), 내 컴퓨터의 모델에서 고릅니다. 고친 줄만 다시 만듭니다.
-- **순위 쇼츠.** [영상 여러 개를 한꺼번에 넣고](docs/guide.md#순위-쇼츠) 끌어서 순위를 정하면, 제목·순위표·효과음까지 놓인 TOP 5 같은 세로 영상을 만듭니다.
-- **올릴 준비.** 유튜브, 쇼츠, 릴스, 틱톡의 규칙에 맞는지 확인하고, 제목과 설명을 적어 두고, 챕터·자막 파일·표지·세로 사본을 만듭니다.
-- **유튜브에 바로 올리기.** [내 유튜브 계정을 연결](docs/connect.md#유튜브-계정)하면 완성 영상을 앱에서 올립니다. 공개 범위와 예약을 고르고, 끊기면 이어서 올립니다. 처음에는 비공개로 올라갑니다. AI는 올리지 못하고, 사람이 누를 때만 올라갑니다.
-- **인스타그램 릴스도 바로.** [페이스북 페이지에 이어진 비즈니스·크리에이터 계정](docs/connect.md#인스타그램-계정)이면 앱에서 올립니다. 인스타그램에는 비공개로 올리는 기능이 없어서 바로 공개됩니다. 틱톡은 개인용 앱을 허락하지 않아서, 글을 복사하고 영상 폴더와 올리기 화면을 여는 데까지 한 번에 합니다.
-- **휴대폰에서 시키기.** 텔레그램이나 디스코드로 편집을 시키고, 장면 그림과 완성 영상을 받습니다.
-- **녹화 없이.** 빈 프로젝트에서 시작하거나, 주제를 적고 AI에게 처음부터 만들게 할 수 있습니다.
+- Lines up a screen recording and a face recording by sound, and switches between screen only, screen with face, and full face. On macOS it also removes the background behind the face.
+- Finds silences and cuts them. You reject the cuts you do not like.
+- Makes a transcript. Delete words and the video is cut to match. Captions are made from the transcript and come in nine styles.
+- Joins, splits and reorders clips, and adds titles, pictures, video, sounds, effects, music, an intro and an outro.
+- Edits on request through Claude Code, Codex, an API key (Claude, OpenAI, Gemini) or a model on your own computer. One click undoes everything the AI did.
+- Makes motion graphics (Remotion), images, video, speech, sound effects and music. Anything that costs money asks first.
+- Takes requests from your phone through your own Telegram or Discord bot, and sends back frames and the finished video.
+- Can be driven by other AI programs on the same computer over MCP. This is off by default, needs a key, and can be limited to looking only.
+- Shortcuts can be changed, and new projects can start with your own caption style, face position, silence rules and intro.
 
-원본 영상은 고치지 않습니다. 편집 내용만 따로 저장하고, 100번까지 되돌릴 수 있습니다.
+The original recordings are never changed.
 
-| | 맥 | 윈도우 |
+| | macOS | Windows |
 |---|---|---|
-| 얼굴 배경 지우기 | 됩니다 | 아직 안 됩니다. 얼굴이 네모로 나옵니다 |
-| 말소리를 글자로 | 맥의 기능(무료) 또는 ElevenLabs(유료) | ElevenLabs(유료) |
-| 뒤가 비치는 움직이는 그래픽 | 됩니다 | 아직 안 됩니다. 이어 붙이기만 됩니다 |
-| 여는 영상 | mov, mp4, m4v | mov, mp4, m4v, mkv, webm |
-| 내보내는 영상 | mp4(H.264, 초당 30장). 원본 크기(4K까지), 1920×1080, 1080×1080, 1080×1920 | 같음 |
+| Removing the background behind the face | Yes | Not yet. The face is shown in a box |
+| Speech to text | The one in macOS (free) or ElevenLabs (paid) | ElevenLabs (paid key; the speech is sent to them) |
+| Motion graphics you can see through | Yes | Not yet. They can only be placed as their own clip |
+| Opens | mov, mp4, m4v | mov, mp4, m4v, mkv, webm |
+| Exports | mp4 (H.264, 30 frames per second) at the original size, 1920×1080, 1080×1080 or 1080×1920 | Same |
 
-## 쓰는 방법
+Step by step, with pictures: [How to use DuoCut](docs/guide.md).
 
-### 처음 열기
+## Opening it the first time
 
-정식 서명에는 해마다 돈이 들어서 아직 하지 않았습니다. 그래서 맥과 윈도우가 "모르는 사람이 만든 앱"이라고 처음 한 번 막습니다. 앱은 꼭 [이 저장소](https://github.com/jabiuscom/duocut/releases)에서만 받아 주세요.
+The app has no paid developer signature yet, so macOS and Windows stop it once. Please download it only from [this repository](https://github.com/jabiuscom/duocut/releases).
 
-**맥**
+- **macOS**: open the DMG, drag DuoCut to the *Applications* folder next to it, and open it from there. Press *Done* in the warning, not *Move to Trash*. Then open *System Settings > Privacy & Security*, scroll down to *Security* and press *Open Anyway*, and enter your login password ([Apple's guide](https://support.apple.com/guide/mac-help/mh40616/mac)). The button is there for about an hour after you tried to open the app.
+- **Windows**: if your browser holds the download back as uncommon, open the `…` menu next to it and choose *Keep* (Chrome: *Download suspicious file*). Then run the file. If *Windows protected your PC* appears, press *More info*, then *Run anyway*. Smart App Control in Windows 11 blocks unsigned apps with no exception for a single app; please do not turn it off for this one. On the N editions of Windows, add the *Media Feature Pack* under *Optional features* first.
 
-1. 받은 `DuoCut-mac-arm64.dmg`를 열고, DuoCut을 옆의 `Applications` 폴더로 끌어 놓습니다.
-2. 응용 프로그램에서 DuoCut을 엽니다. 경고 창이 뜨면 `완료`를 누릅니다. `휴지통으로 이동`은 누르지 마세요.
-3. `시스템 설정 > 개인정보 보호 및 보안`을 열고, 아래쪽 `보안`에서 `그래도 열기`를 누른 뒤 맥의 로그인 암호를 넣습니다([애플 안내](https://support.apple.com/ko-kr/guide/mac-help/mh40616/mac)). 이 버튼은 2번을 한 뒤 한 시간쯤 보입니다.
-4. 다음부터는 그냥 열립니다. 새 판을 받으면 한 번 더 합니다.
+The app does not update itself. Download the new version from the same place and replace the old file; your edits and settings stay.
 
-**윈도우**
+## Your own AI and keys
 
-1. `DuoCut-windows-x64.exe`를 받습니다. 브라우저가 잘 알려지지 않은 파일이라며 멈추면, 내려받기 목록에서 그 파일의 `…`을 눌러 `유지`를 고릅니다(크롬은 `의심스러운 파일 다운로드`). 글자는 브라우저마다 조금 다릅니다.
-2. 받은 파일을 켭니다. 설치 과정은 없습니다. 원하는 폴더에 두고 쓰면 됩니다.
-3. `Windows의 PC 보호` 창이 뜨면 `추가 정보`, `실행`을 차례로 누릅니다.
+There is no AI and no key of ours inside the app. **You connect your own account or key**, and you pay that provider directly. Editing, cutting silences, captions, the built-in sounds and (on macOS) transcription work without any AI.
 
-그래도 열리지 않으면 이 가운데 하나일 수 있습니다.
-
-- **스마트 앱 컨트롤**: 윈도우 11의 이 기능은 서명 없는 앱을 막고, 앱 하나만 풀어 주는 방법이 없습니다. 이 앱 때문에 보안 기능을 끄지는 마세요([마이크로소프트 안내](https://support.microsoft.com/ko-kr/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions)).
-- **윈도우 이름 끝에 `N`이나 `KN`이 붙은 판**: 윈도우 설정에서 `선택적 기능`을 찾아 `미디어 기능 팩`을 더하고, 컴퓨터를 다시 켠 뒤 여세요.
-- **회사나 학교 컴퓨터**: 관리하는 사람이 막아 두었을 수 있습니다.
-
-새 판은 저절로 받지 않습니다. `설정 > 일반 > 새 버전 확인`을 누르면 나왔는지 알 수 있습니다. 같은 곳에서 받아 덮어쓰면 됩니다. 편집과 설정은 그대로 남습니다.
-
-맥에서 쓰다 보면 `음성 인식`, `마이크`, `키체인`을 써도 되는지 맥이 물을 수 있습니다. 음성 인식은 대본을 만들 때, 마이크는 `목소리` 탭에서 녹음을 누를 때, 키체인은 API 키를 꺼낼 때 씁니다.
-
-### 첫 편집
-
-1. **녹화합니다.** 화면과 얼굴을 두 파일로 찍습니다. OBS로 한 번에 하는 방법은 [화면과 얼굴을 따로 녹화하기](docs/recording.md)에 있습니다.
-2. **엽니다.** 동영상 폴더에 있고 이름에 찍은 시각과 `화면`·`얼굴`이 있으면 시작 화면에 저절로 나옵니다. 그 밖에는 `화면·얼굴 녹화로 시작`에서 두 파일을 고릅니다. 화면 하나만 있어도 되고, 녹화가 없으면 `영상 파일로 시작`에서 가지고 있는 영상을 고르면 됩니다.
-3. **`자동 개선`을 누릅니다.** 싱크를 맞추고 말이 없는 곳을 자릅니다. 바뀐 곳이 타임라인에 나오니, 눌러 보고 마음에 들지 않는 것만 거절합니다.
-4. **대본과 자막을 만듭니다.** `대본` 탭에서 뺄 말을 지우고, `자막` 탭에서 모양을 고릅니다.
-5. **`내보내기`를 누릅니다.** 동영상 폴더의 `DuoCut`에 mp4가 생깁니다.
-
-장면마다 무엇을 누르는지는 [쓰는 방법](docs/guide.md)에 자세히 적었습니다.
-
-단축키는 `설정 > 단축키`에 모두 적혀 있고, 거기서 원하는 글쇠로 바꿀 수 있습니다. 많이 쓰는 것은 스페이스(재생), `I`와 `O`(구간), `⌘B`(나누기), `⌘Z`(되돌리기)입니다. 윈도우에서는 `⌘` 대신 `Ctrl`을 누릅니다.
-
-화면의 말은 `설정 > 일반 > 언어`에서 한국어나 영어로 바꿉니다. 정하지 않으면 컴퓨터의 말을 따릅니다.
-
-늘 같은 모양으로 만든다면 `설정 > 편집`에서 자막 모양, 얼굴 자리, 무음 기준, 인트로를 정해 두세요. 새로 여는 편집에 처음부터 들어갑니다.
-
-## 내 AI 연결하기
-
-앱 안에는 AI도, 만든 사람의 키도 들어 있지 않습니다. **각자 자기 계정과 키를 연결해 씁니다.** AI는 없어도 됩니다. 편집, 무음 자르기, 맥의 받아쓰기와 자막, 기본 효과음과 배경 음악은 AI 없이 됩니다.
-
-말로 시키려면 `설정 > AI 고르기`에서 하나를 고릅니다. 하나씩 따라 하는 순서는 [내 AI와 키 연결하기](docs/connect.md)에 있습니다.
-
-| 고를 것 | 준비 | 돈 |
+| In `Settings > Choose an AI` | You need | Cost |
 |---|---|---|
-| Claude Code, Codex | [한 줄로 설치하고](docs/connect.md#쓰던-구독으로) 그 프로그램에서 로그인합니다 | 로그인한 계정의 사용량을 씁니다 |
-| Claude, OpenAI, Gemini API | API 키를 넣습니다 | 쓴 만큼 냅니다 |
-| 내 컴퓨터의 모델 | Ollama나 LM Studio처럼 OpenAI와 같은 방식으로 답하고, 도구를 쓸 줄 아는 모델이면 됩니다 | 들지 않습니다 |
+| Claude Code, Codex | The program installed on this computer, and signed in once in the terminal | Counts against the account you signed in with |
+| Claude, OpenAI, Gemini API | An API key | Pay per use |
+| A model on your own computer | Ollama, LM Studio or anything with an OpenAI-style address, and a model that can use tools | None |
 
-DuoCut은 이 컴퓨터에 깔려 있는 Claude Code와 Codex를 고치지 않고 그대로 부릅니다. 로그인은 그 프로그램에서 직접 하고, DuoCut은 로그인을 대신해 주거나 로그인 정보를 저장하거나 어디로 보내지 않습니다. 구독은 본인만 쓰게 되어 있으니 다른 사람이 시키게 하지 마세요. 컴퓨터에 `ANTHROPIC_API_KEY`를 적어 두었다면 Claude Code는 구독 대신 그 키로 돈을 냅니다.
+Step by step for each one: [docs/connect.md](docs/connect.md).
 
-### 무엇이 어디로 가는지
+DuoCut runs the Claude Code or Codex already installed on your computer, unmodified. You sign in through that program; DuoCut does not offer a login, and does not store your sign-in or send it anywhere. Your plan is for you alone, so do not let other people send requests through it. If `ANTHROPIC_API_KEY` is set on your computer, Claude Code bills that key instead of your subscription.
 
-영상은 이 컴퓨터에서 편집합니다. 아래 기능을 쓸 때만 적힌 것이 그 서비스로 갑니다.
+You must be 18 or older to use the Gemini API. In the European Economic Area, Switzerland and the UK, use a key with billing enabled: Google requires the paid service for apps offered to users there.
 
-| 기능 | 가는 것 | 가는 곳 |
-|---|---|---|
-| 말로 시키기 | 부탁한 글, 편집 정보(시간, 자막, 대본, 파일 이름과 폴더 위치), 녹화·보관함·프로젝트의 목록. AI가 장면을 볼 때는 그 장면의 그림 | 고른 AI의 회사 |
-| 이미지·영상 만들기 | 적은 설명, 시작 그림으로 고른 그림 | OpenAI, Google |
-| 목소리 | 읽을 글 | 고른 곳(ElevenLabs나 Google) |
-| ElevenLabs 효과음·음악 | 적은 설명 | ElevenLabs |
-| ElevenLabs 받아쓰기 | 녹화의 말소리 | ElevenLabs |
-| 유튜브에 올리기 | 완성 영상, 제목과 설명, 표지, 고른 설정 | 구글(유튜브). [자세히](docs/privacy.md) |
-| 인스타그램에 올리기 | 완성 영상, 설명, 고른 설정 | 메타(인스타그램). [자세히](docs/privacy.md) |
-| 맥의 받아쓰기, 얼굴 배경 지우기, 목소리 다듬기와 효과, 녹음 | 없습니다. 이 컴퓨터 안에서만 합니다 | |
-| 움직이는 그래픽 | 없습니다. 처음 쓸 때 그래픽 도구(약 1GB)를 내려받습니다 | npm, Remotion |
-| 메신저 | 주고받은 글, 장면 그림, 완성 영상 | 텔레그램, 디스코드 |
-| 새 버전 확인(단추를 눌렀을 때만) | 없습니다. 깃허브에서 새 버전의 번호만 받아 옵니다 | GitHub |
-| 직접 연결한 외부 도구와 모델 | 적은 설명과 고른 그림, AI가 보내려고 해서 허락한 내용 | 그 도구나 모델의 주소 |
+## Build
 
-Claude Code나 Codex로 시키면 그 프로그램도 주고받은 말을 이 컴퓨터에 따로 남깁니다(Claude Code는 `~/.claude/projects`에 보통 30일, Codex는 `~/.codex`). 윈도우에서는 화면을 그리는 마이크로소프트의 WebView2가 진단 정보를 마이크로소프트에 보냅니다. 얼마나 보낼지는 윈도우 설정의 진단 데이터에서 정합니다.
-
-보낸 뒤에 어떻게 쓰이는지는 그 회사의 약관을 따릅니다. 개인 요금제로 로그인한 Claude Code와 Codex는, 그 계정의 설정에 따라 보낸 글과 장면 그림이 AI를 가르치는 데 쓰일 수 있습니다. 원하지 않으면 그 회사의 계정 설정에서 끄세요. Gemini API를 무료로 쓰면 구글이 보낸 내용을 제품을 개선하는 데 쓰고 사람이 읽어 볼 수도 있으니, 얼굴이나 사적인 내용은 유료 키로 보내세요.
-
-돈이 드는 일, 말소리를 보내는 일, 내려받는 일, AI가 녹화 폴더와 보관함 밖의 파일을 쓰거나 직접 쓴 코드를 돌리는 일은 앱이 먼저 묻습니다. API 키와 메신저 토큰은 맥의 키체인이나 윈도우의 자격 증명 관리자에만 저장합니다. 자세한 것은 [SECURITY.md](SECURITY.md)에 있습니다.
-
-### 휴대폰에서 시키기
-
-`설정 > 메신저`에서 텔레그램이나 디스코드를 연결합니다. 나만 쓰는 봇을 하나 만들어 토큰을 붙여 넣고, 앱이 보여 주는 번호를 내 휴대폰에서 봇에게 보내면 짝이 맺어집니다. 순서는 그 화면에 적혀 있습니다.
-
-그다음부터는 봇에게 말하면 됩니다. 그림이나 영상을 보내면 가져와서 넣고, "내보내 줘"라고 하면 완성 영상을 보내 줍니다. `/list`(최근 프로젝트), `/undo`(되돌리기)처럼 AI 없이 바로 듣는 명령도 있습니다. 컴퓨터가 켜져 있고 DuoCut이 열려 있어야 합니다. 컴퓨터가 잠들어 있으면 말을 받지 못합니다. 맡은 일을 하는 동안에는 저절로 잠들지 않습니다.
-
-### 다른 AI 프로그램에서 조종하기
-
-`설정 > 바깥 AI`를 켜면, Claude Code 같은 프로그램에 DuoCut을 연결하는 명령이 나옵니다(MCP). 이 컴퓨터 안에서만, 키를 아는 프로그램만 접속할 수 있습니다. 고치지 못하고 보기만 하게 할 수도 있습니다. 앱 안의 AI를 쓸 때는 켜지 않아도 됩니다.
-
-## 코드로 만들기
-
-| | 맥 | 윈도우 |
-|---|---|---|
-| 컴퓨터 | 애플 칩, macOS 13 이상(확인한 것은 27.3) | 64비트 윈도우 10이나 11 |
-| 꼭 필요한 것 | Xcode 26 이상(확인한 것은 27.3), [Rust](https://rustup.rs) | [Rust](https://rustup.rs), [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)의 `C++를 사용한 데스크톱 개발`, [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)(윈도우 11에는 들어 있습니다) |
-| 쓸 때만 | [Node.js](https://nodejs.org) 20 이상(움직이는 그래픽), Claude Code나 Codex(말로 시키기) | 같음 |
-
-맥:
+macOS needs Xcode 26 or later (checked with 27.3) and [Rust](https://rustup.rs):
 
 ```sh
 git clone https://github.com/jabiuscom/duocut
@@ -178,84 +105,72 @@ cd duocut
 open "build/DuoCut.app"
 ```
 
-윈도우(PowerShell):
+Windows needs [Rust](https://rustup.rs), the *Desktop development with C++* workload of Visual Studio Build Tools, and WebView2. `DuoCut.exe` is the whole app in one file, with the licence texts of the code inside it.
 
 ```powershell
-git clone https://github.com/jabiuscom/duocut
-cd duocut
 powershell -ExecutionPolicy Bypass -File build-windows.ps1
 & "build\DuoCut\DuoCut.exe"
 ```
 
-처음 만들 때는 몇 분 걸립니다. 직접 만든 앱은 경고 없이 열립니다. 맥에서는 앱을 다시 만들 때마다 음성 인식과 키체인을 써도 되는지 한 번 더 묻습니다.
+Motion graphics also need Node.js 20 or newer. To record two files at once with OBS, see [docs/recording.md](docs/recording.md).
 
-## 만든 영상을 공개할 때
+## Why Rust
 
-이 앱으로 만든 영상에 DuoCut이 따로 붙이는 조건은 없습니다. 앱에 든 효과음·배경 음악·그래픽 틀도 마음대로 써도 됩니다. 다만 앱이 불러 쓰는 다른 회사의 기능에는 저마다 조건이 있습니다. 아래는 2026년 12월에 확인한 것이니, 공개하기 전에 그 회사의 글을 직접 확인해 주세요.
+The same edit should give the same result on macOS and Windows, while video is handled in the way that suits each system.
 
-- **맥의 기본 목소리**: 애플이 개인적인 용도로만 허락합니다. **공개로 올리는 영상에는 쓸 수 없습니다.** 직접 녹음하거나 ElevenLabs의 유료 요금제를 쓰세요.
-- **윈도우의 기본 목소리**: 윈도우 사용권에는 이 목소리를 공개하는 영상에 써도 되는지가 적혀 있지 않습니다. 확실히 하려면 직접 녹음하거나 ElevenLabs의 유료 요금제를 쓰세요.
-- **ElevenLabs**: 무료 요금제로 만든 것은 수익이 나는 영상에 쓸 수 없고, 공개할 때 제목에 elevenlabs.io나 11.ai를 적어야 합니다. 나중에 유료로 바꿔도 무료일 때 만든 것은 그대로입니다. 음악은 유료 요금제에서만 만들 수 있고, 요금제마다 쓸 수 있는 사람과 회사의 크기가 다릅니다. 영화·TV·라디오·상업 게임에는 따로 계약해야 합니다([음악 약관](https://elevenlabs.io/music-terms)). 음악 설명에 가수·작곡가 이름, 노래·앨범 제목, 가사를 적으면 안 됩니다.
-- **OpenAI, Gemini로 만든 이미지, 영상, 목소리**: AI로 만든 것임을 보는 사람이 알 수 있게 밝히세요([OpenAI](https://openai.com/policies/sharing-publication-policy/), [구글](https://policies.google.com/terms/generative-ai/use-policy)). 실제 있는 사람의 모습을 허락 없이 진짜처럼 만들면 안 됩니다. 말로 시키는 편집, ElevenLabs의 목소리와 음악, 내 컴퓨터의 모델로 만든 것도 AI가 만든 것입니다. 유튜브에 올릴 때는 [AI 사용 표시](https://support.google.com/youtube/answer/14328491?hl=ko)가 필요할 수 있습니다.
-- **Remotion**(움직이는 그래픽): 이 저장소와 라이선스가 다릅니다. 개인, 일하는 사람이 3명 이하인 회사(대표와 외주 인력도 셉니다), 비영리 단체는 무료이고 더 큰 회사는 [유료 이용권](https://www.remotion.dev/docs/license)이 필요합니다. 학교와 공공기관은 먼저 Remotion의 허락을 받아야 합니다.
-- **내 컴퓨터의 모델**: 모델마다 조건이 다릅니다.
-- **영상 압축(H.264)**: 맥과 윈도우에 든 것을 씁니다. 두 운영체제의 사용권은 이 기능을 개인적이고 돈을 벌지 않는 용도로 허락한다고 적고 있습니다. 같은 기능을 쓰는 다른 편집 앱도 마찬가지입니다.
+- **Shared parts are written once, in Rust:** the edit model, saving and undo, sound analysis, and the links to AI and messengers.
+- **The video engine is split.** macOS uses Swift to reach the graphics features of the Mac directly. Windows uses Rust on top of Media Foundation.
+- **The window** is HTML, CSS and JavaScript on [Tauri](https://tauri.app).
 
-## Rust로 만든 까닭
+About 80% of the code in this repository is Rust. [docs/development.md](docs/development.md) has the details.
 
-맥과 윈도우에서 같은 편집이 같은 결과를 내면서도, 영상 처리는 운영체제마다 가장 알맞은 길로 하고 싶었습니다.
+## Privacy
 
-- **함께 쓰는 것은 Rust로 한 번만 썼습니다.** 편집 계산, 저장과 되돌리기, 소리 분석, AI와 메신저 연결입니다.
-- **영상 엔진은 갈랐습니다.** 맥은 Swift로 맥의 그래픽 기능을 바로 쓰고, 윈도우는 Rust로 윈도우의 영상 기능(Media Foundation)을 씁니다.
-- **창 안의 화면**은 [Tauri](https://tauri.app) 위의 HTML·CSS·JavaScript입니다.
+Editing happens on your computer. These features send something out, and only when you use them:
 
-저장소 코드의 약 80%가 Rust입니다. 자세한 것은 [어떻게 만들어졌나](docs/development.md)에 있습니다.
+| Feature | What is sent | Where |
+|---|---|---|
+| Uploading to YouTube | The finished video, its title, description, cover and settings, when you press upload | Google (YouTube). [More](docs/privacy.md) |
+| Uploading to Instagram | The finished video, its description and settings, when you press upload | Meta (Instagram). [More](docs/privacy.md) |
+| Asking the AI | Your request, the edit (times, captions, transcript, file names and folder paths), the lists of your recordings, library and projects. Single frames when the AI looks at a scene | The AI you chose |
+| Making images or video | Your description and the picture you chose to start from | OpenAI, Google |
+| Speech | The text to read | The one you chose (ElevenLabs or Google) |
+| ElevenLabs sound effects, music | Your description | ElevenLabs |
+| ElevenLabs transcription | The speech in your recording | ElevenLabs |
+| macOS transcription, face background removal | Nothing. They run on this computer | |
+| Motion graphics | Nothing. The first use downloads the graphics tool (about 1 GB) | npm, Remotion |
+| Messenger | Messages, frames, the finished video | Telegram, Discord |
+| Checking for a new version (only when you press the button) | Nothing. It only reads the latest version number | GitHub |
+| Tools and models you connect yourself | Your description and chosen picture, and what you allow the AI to send | The address of that tool or model |
 
-## 아직 안 되는 것
+Claude Code and Codex also keep their own record of the conversation on this computer (`~/.claude/projects`, normally for 30 days, and `~/.codex`). On Windows, the Microsoft WebView2 component that draws the window sends diagnostic data to Microsoft; you choose how much in the Windows diagnostic data settings.
 
-- 화면의 글은 한국어뿐입니다. 받아쓰기는 다른 말도 고를 수 있습니다.
-- 내보내는 영상은 언제나 초당 30장입니다.
-- 내보내기를 시작하면 끝날 때까지 멈출 수 없습니다.
-- 소리 트랙이 둘이면 1번을 마이크, 2번을 컴퓨터 소리로 봅니다. 거꾸로면 오디오 탭에서 바꿀 수 있습니다.
-- 정식 서명이 없어서 [처음 열 때 경고](#처음-열기)가 나옵니다.
-- 인텔 맥에서는 확인하지 않았습니다. 리눅스에서는 돌지 않습니다.
+What happens to the content after that follows the provider's terms. If you signed in to Claude Code or Codex with a personal plan, what the app sends may be used to train models, depending on a setting in that account. Turn it off there if you do not want that. On the free tier of the Gemini API, Google uses what you send to improve its products and people may read it, so use a paid key for faces or anything private.
 
-## 자주 묻는 것
+The app asks before anything that costs money, sends speech, downloads something, uses a file outside your recordings and library, or runs code the AI wrote. API keys and bot tokens are kept in the macOS Keychain or the Windows Credential Manager. See [SECURITY.md](SECURITY.md).
 
-**맥이나 윈도우가 열 수 없다고 합니다. 바이러스인가요?**
-아닙니다. 애플과 마이크로소프트의 정식 서명(유료)을 아직 받지 않아서, 누가 만들었는지 확인하지 못했다고 알리는 것입니다. 이 저장소에서 받은 파일이면 [처음 열기](#처음-열기)대로 한 번만 열어 주면 됩니다. 다른 곳에서 받은 파일이면 열지 말고 지우세요.
+## Before you publish a video
 
-**AI가 없어도 되나요? 어디까지 무료인가요?**
-됩니다. 앱은 모두 무료입니다. 자르기, 무음 자르기, 제목과 효과, 앱이 만드는 효과음과 배경 음악, 내보내기는 AI 없이 됩니다. 맥은 받아쓰기와 자막도 무료이고, 윈도우의 받아쓰기는 ElevenLabs 키가 있어야 합니다. 말로 시키기와 이미지·영상·목소리 만들기는 연결한 회사의 요금이나 구독 사용량이 듭니다. 내 컴퓨터의 모델을 연결하면 들지 않습니다.
+DuoCut adds no conditions of its own to the videos you make, and its built-in sound effects, music and graphic templates are free to use. Services the app calls have their own terms (checked in December 2026; please read them yourself before you publish):
 
-**Claude 앱(ChatGPT 앱)을 쓰는데 왜 설치되어 있지 않다고 하나요?**
-DuoCut은 채팅 앱이 아니라 Claude Code와 Codex라는 프로그램을 부릅니다. 같은 계정으로 쓰지만 따로 설치해야 합니다. [한 줄을 붙여 넣으면](docs/connect.md#쓰던-구독으로) 됩니다. 방금 설치했다면 DuoCut을 껐다 켜 보세요.
+- **The voices in macOS**: Apple allows them for personal use only. **Do not use them in a video you publish.**
+- **The voices in Windows**: the Windows licence does not say whether audio made with them may be published. To be safe, record your own voice or use a paid ElevenLabs plan.
+- **ElevenLabs**: audio made on the free plan may not be used in videos that earn money, and needs elevenlabs.io or 11.ai in the title when you publish it. Upgrading later does not change that. Music needs a paid plan, each plan allows a different size of company, and film, TV, radio and commercial games need a separate agreement ([music terms](https://elevenlabs.io/music-terms)). Do not put artist or songwriter names, song or album titles, or lyrics in the music description.
+- **Images, video and speech made with OpenAI or Gemini**: say clearly that they were made with AI ([OpenAI](https://openai.com/policies/sharing-publication-policy/), [Google](https://policies.google.com/terms/generative-ai/use-policy)), and do not make a realistic likeness of a real person without their consent. Edits made by asking the AI, ElevenLabs voices and music, and anything from a model on your own computer are AI-made too.
+- **Remotion** (motion graphics): free for individuals, companies of up to three people (founders and contractors count) and non-profits. Schools and public bodies need Remotion's permission first. Others need a [company licence](https://www.remotion.dev/docs/license).
+- **Models on your own computer**: conditions differ per model.
+- **Video compression (H.264)**: DuoCut uses what macOS and Windows provide. The licences of both systems describe that feature as being for personal, non-commercial use. The same is true of every other editor that uses it.
 
-**구독이 있는데 API 키도 사야 하나요?**
-아니요. 구독이 있으면 Claude Code나 Codex를 고르세요. 로그인한 계정의 사용량에서 나갑니다. 키는 구독 없이 쓰거나 이미지·영상·목소리를 만들 때 필요하고, 쓴 만큼 돈이 나갑니다.
+## What does not work yet
 
-**앱을 지우려면요?**
-먼저 설정에서 넣어 둔 키를 `지우기`, 메신저를 `연결 끊기` 합니다. 그다음 앱과 데이터 폴더(맥 `~/Library/Application Support/DuoCutRust`, 윈도우 `%APPDATA%\DuoCutRust`)를 지웁니다. 만든 영상과 보관함은 동영상 폴더의 `DuoCut`에 남습니다.
+- Every language except Korean was translated by AI and has not been checked by a native speaker. Each one is a single file in [`app/ui/lang`](app/ui/lang), and corrections are welcome. The guides are in English and Korean only, and the comments in the code are mostly Korean.
+- Exports are always 30 frames per second, and an export cannot be stopped once it has started.
+- If a recording has two audio tracks, the first is taken as the microphone and the second as the computer's sound. You can swap them in the audio tab.
+- The app is not signed, so your computer [shows a warning the first time](#opening-it-the-first-time).
+- Intel Macs have not been tried. There is no Linux version.
 
-## 문제가 생기면
+## Contributing and licence
 
-`설정 > 일반 > 기록 열기`에 까닭이 적혀 있을 수 있습니다. 이슈로 알려 주실 때 함께 붙여 주시면 도움이 됩니다. 기록에는 파일 이름이 들어 있을 수 있으니 먼저 읽어 보고, 녹화 영상과 API 키는 올리지 마세요.
+Issues and pull requests in English or Korean are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Made by [jabiuscom](https://github.com/jabiuscom) + you. The code is under the [MIT licence](LICENSE).
 
-## 더 읽기
-
-- [쓰는 방법](docs/guide.md): 녹화 두 개가 영상 하나가 되기까지
-- [내 AI와 키 연결하기](docs/connect.md): 구독, API 키, 내 컴퓨터의 모델, 다른 AI 프로그램
-- [화면과 얼굴을 따로 녹화하기](docs/recording.md): OBS 설정, 파일 이름
-- [어떻게 만들어졌나](docs/development.md): 두 운영체제의 영상 처리, 폴더, 환경 변수
-- [함께 만들기](CONTRIBUTING.md): 시험, 코드 모양, 새 AI와 도구 더하기
-- [보안](SECURITY.md): 앱이 지키는 것과 지키지 못하는 것, 문제를 알리는 방법
-
-## 만든 사람
-
-[jabiuscom](https://github.com/jabiuscom) + 당신. 마음에 드시면 ☆ Star를 눌러 주세요. 다른 사람이 이 앱을 찾는 데 도움이 됩니다.
-
-## 라이선스
-
-[MIT](LICENSE)입니다. 앱에 함께 들어가는 다른 사람의 공개 코드는 저마다의 라이선스를 따르고, 그 글은 앱을 만들 때 `THIRD-PARTY-NOTICES.txt`로 모입니다(`설정 > 일반 > 쓰인 공개 소프트웨어`).
-
-독립 프로젝트입니다. Anthropic, OpenAI, Google, ElevenLabs, Remotion, OBS, 텔레그램, 디스코드, 애플, 마이크로소프트가 만들거나 보증하지 않으며, 이름이 같은 다른 서비스나 앱과도 관계가 없습니다. 이 글에 나오는 제품과 회사의 이름은 저마다 그 주인의 상표입니다.
+This is an independent project and is not affiliated with or endorsed by Anthropic, OpenAI, Google, ElevenLabs, Remotion, OBS, Telegram, Discord, Apple or Microsoft, nor with other services or apps that share its name. Product and company names belong to their owners.

@@ -1,16 +1,18 @@
-## 무엇을 왜 바꿨나요?
+<!-- 한국어로 적어도 됩니다. -->
+
+## What did you change, and why?
 
 
 
-## 어떻게 확인했나요?
+## How did you check it?
 
-<!-- 돌려 본 시험, 앱에서 해 본 것. 맥과 윈도우 중 어디에서 했는지도 적어 주세요. 확인하지 못한 것은 못 했다고 적으면 됩니다. -->
+<!-- The tests you ran and what you tried in the app. Please also say whether it was on macOS or Windows. If there is something you could not check, just say so. -->
 
-- [ ] 맥
-- [ ] 윈도우
+- [ ] macOS
+- [ ] Windows
 
-## 올리기 전에
+## Before you submit
 
-- [ ] 녹화 영상, 대본, 키 같은 개인적인 것이 들어 있지 않습니다.
-- [ ] 새 부품(crate)을 더했다면 왜 필요한지 위에 적었습니다.
-- [ ] 이 저장소의 라이선스(MIT)로 나누는 데 동의합니다.
+- [ ] It contains nothing private, such as recordings, transcripts or keys.
+- [ ] If I added a new dependency (crate), I wrote above why it is needed.
+- [ ] I agree to share this under this repository's licence (MIT).

@@ -85,7 +85,7 @@ function paintTl() {
   g.restore();
   // 줄 이름
   g.fillStyle = '#1a1a1d'; g.fillRect(0, 0, GUT - 4, h); g.save(); g.beginPath(); g.rect(0, RULER, GUT, h); g.clip();
-  for (const r of rs) { const on = sel.lane === r.k, y = r.y - top, c = on ? '#21ccd6' : 'rgba(255,255,255,.6)'; if (on) { g.fillStyle = 'rgba(33,204,214,.14)'; g.beginPath(); g.roundRect(4, y, GUT - 12, r.h, 4); g.fill(); } paintIcon(LANES[r.k].icon, 9, y + r.h / 2 - 6, c); g.fillStyle = c; g.fillText(LANES[r.k].name, 27, y + r.h / 2 + .5); }
+  for (const r of rs) { const on = sel.lane === r.k, y = r.y - top, c = on ? '#21ccd6' : 'rgba(255,255,255,.6)'; if (on) { g.fillStyle = 'rgba(33,204,214,.14)'; g.beginPath(); g.roundRect(4, y, GUT - 12, r.h, 4); g.fill(); } paintIcon(LANES[r.k].icon, 9, y + r.h / 2 - 6, c); g.fillStyle = c; g.fillText(LANES[r.k].name, 27, y + r.h / 2 + .5, GUT - 29); }
   g.restore();
 }
 /** 끄는 동안에는 아직 저장하지 않은 자리를 그린다 */

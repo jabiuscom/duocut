@@ -1,0 +1,3 @@
+"NSSpeechRecognitionUsageDescription" = "Превращает речь в текст для транскриптов и субтитров.";
+"NSMicrophoneUsageDescription" = "Записывает ваш голос для видео, когда вы нажимаете кнопку записи на вкладке «Голос».";
+"NSLocalNetworkUsageDescription" = "Подключение к модели ИИ на другом компьютере дома или на работе.";
