@@ -15,6 +15,12 @@
 
 처음 한 번은 경고가 뜹니다. [여는 방법](#처음-열기)을 봐 주세요. 코드로 직접 만들 수도 있습니다. → [코드로 만들기](#코드로-만들기)
 
+**설치부터 첫 영상까지, 영상으로 보기 (5분 45초):**
+
+[![유튜브에서 보기: 맥용 무료 오픈소스 영상 편집 앱, 설치부터 첫 영상까지](docs/images/video.jpg)](https://www.youtube.com/watch?v=Ph6M_nGe_r8)
+
+짧게 보려면 [34초 쇼츠](https://www.youtube.com/shorts/e1ZDP28y8ug)가 있습니다.
+
 ![DuoCut의 편집 화면](docs/images/editor.png)
 
 !["더듬은 말 빼 줘"라고 적으면 AI가 그 부분을 잘라 냅니다. 기다린 14초는 줄였습니다](docs/images/demo.gif)

@@ -15,6 +15,12 @@ DuoCut edits a screen recording and a face recording together. No subscription, 
 
 **The app itself is in Korean only.** Your computer shows a warning the first time you open it; here is [how to get past it](#opening-it-the-first-time). You can also [build it yourself](#build).
 
+**Watch it from install to first video (5:45, in Korean):**
+
+[![Watch on YouTube: from installing DuoCut to the first finished video](docs/images/video.jpg)](https://www.youtube.com/watch?v=Ph6M_nGe_r8)
+
+There is also a [34-second Short](https://www.youtube.com/shorts/e1ZDP28y8ug).
+
 ![The editor](docs/images/editor.png)
 
 ![Type "cut the stumbles" in Korean and the AI trims that part. The 14-second wait is cut out](docs/images/demo.gif)
