@@ -27,34 +27,58 @@ There is also a [34-second Short](https://www.youtube.com/shorts/e1ZDP28y8ug).
 
 ![Type "Take out my stumble" and that part is cut from the video. A short illustration; the wait for the AI is left out](docs/images/demo.gif)
 
-- **Tell it what to do.** Type "take out the parts where I stumble" and AI makes the edit. Use the Claude Code or Codex you installed and signed in to yourself, your own API key, or a model on your own computer. Usage is billed under your own agreement with that provider, not by DuoCut, and you can edit without AI too.
-- **Delete the text, cut the video.** Remove a word from the transcript and that moment is gone from the video. Syncing the two recordings and cutting the silences are automatic.
-- **Make what you don't have.** The app makes sound effects and music for free, and motion graphics on your own computer. Images, video and speech cost whatever your AI provider charges.
-- **Fix and change the voice.** Noise reduction, clarity, loudness levelling and ten voice effects run on your own computer for free. Lower the music while you speak.
-- **Make a narration in several ways.** Write the script, let an AI write it, load it from a text or subtitle file, have the captions read in place, or record yourself with the script on screen (macOS). Pick the voices built into your computer, Gemini, ElevenLabs (including your own voice) or a model on your own machine. Only the lines you change are made again.
-- **Ranking shorts.** Drop in many clips at once, drag them into order, and get a vertical TOP 5 style countdown with a title, a ranking list and sound effects. Every piece stays editable.
-- **Get ready to post.** Checks the video against the published limits of YouTube, Shorts, Reels and TikTok, keeps your title and description, and makes chapters, an SRT file, a cover and a vertical copy.
-- **Upload to YouTube from the app.** Connect your own account (you create a free Google Cloud client once), choose privacy or a schedule, and an interrupted upload picks up where it stopped. Private by default. The AI cannot upload; only you can press the button. See [privacy](docs/privacy.md).
-- **Instagram Reels too**, for a business or creator account linked to a Facebook Page, with your own free Meta app. Instagram has no private mode, so a reel is public at once. TikTok does not accept apps for personal use, so there the app copies your text and opens the video folder and the upload page.
-- **Let your AI tools drive it.** There is an MCP server inside. Turn it on in the settings, and tools like Claude Code can edit in DuoCut directly.
+- **Tell it what to do.** Type "take out the parts where I stumble" and AI makes the edit.
+- **Delete the text, cut the video.** Remove a word from the transcript and that moment is gone from the video.
+- **Post it.** Make vertical copies and ranking shorts, and upload to YouTube and Instagram from the app.
+
+[See everything it does](#what-it-does).
 
 I take code, too: a one-letter typo fix is fine, and English is welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). Korean is welcome too.
 
 | | Now |
 |---|---|
 | macOS | Works. Needs an Apple silicon Mac. Built and used on macOS 27.3; on macOS 15 it is started and tested automatically. It is set to open on macOS 13 and later, but 13 and 14 have not been tried yet |
-| Windows | A trial version. The 0.8.0 file was built without errors, but **it has not been started on any Windows computer yet**. If it does not work, [0.2.0](https://github.com/jabiuscom/duocut/releases/tag/v0.2.0) (in Korean only) was started, used to edit and used to export on GitHub's Windows machines. Reports are very welcome |
+| Windows | A trial version. The 0.9.0 file was built without errors, but **it has not been started on any Windows computer yet**. If it does not work, [0.2.0](https://github.com/jabiuscom/duocut/releases/tag/v0.2.0) (in Korean only) was started, used to edit and used to export on GitHub's Windows machines. Reports are very welcome |
 
 ## What it does
 
-- Lines up a screen recording and a face recording by sound, and switches between screen only, screen with face, and full face. On macOS it also removes the background behind the face.
-- Finds silences and cuts them. You reject the cuts you do not like.
-- Makes a transcript. Delete words and the video is cut to match. Captions are made from the transcript and come in nine styles.
-- Joins, splits and reorders clips, and adds titles, pictures, video, sounds, effects, music, an intro and an outro.
-- Edits on request through Claude Code, Codex, an API key (Claude, OpenAI, Gemini) or a model on your own computer. One click undoes everything the AI did.
-- Makes motion graphics (Remotion), images, video, speech, sound effects and music. Anything that costs money asks first.
-- Takes requests from your phone through your own Telegram or Discord bot, and sends back frames and the finished video.
-- Can be driven by other AI programs on the same computer over MCP. This is off by default, needs a key, and can be limited to looking only.
+**Edit**
+
+- **Screen and face together.** Lines up the two recordings by sound, and switches between screen only, screen with face, and full face. On macOS it also removes the background behind the face.
+- **Automatic clean-up.** Finds silences and cuts them. You reject the cuts you do not like.
+- **Edit by text.** Makes a transcript. Delete words and the video is cut to match; bring them back and the video returns.
+- **Captions** made from the transcript, in nine styles.
+- **Join and layer.** Joins, splits and reorders clips, and adds titles, pictures, video, sounds, effects, music, an intro and an outro.
+
+**Let AI do it**
+
+- **Ask in your own words.** Use the Claude Code or Codex you installed and signed in to yourself, your own API key (Claude, OpenAI, Gemini), or a model on your own computer. Usage is billed under your own agreement with that provider, not by DuoCut, and you can edit without AI too. One click undoes everything the AI did.
+- **From your phone.** Send requests through your own Telegram or Discord bot, and get back frames and the finished video.
+- **From your AI tools.** Other AI programs on the same computer, such as Claude Code, can edit in DuoCut directly over MCP. This is off by default, needs a key, and can be limited to looking only.
+
+**Sound and voice**
+
+- **Fix and change the voice.** Noise reduction, clarity, loudness levelling and ten voice effects run on your own computer for free. Lower the music while you speak.
+- **Make a narration in several ways.** Write the script, let an AI write it, load it from a text or subtitle file, have the captions read in place, or record yourself with the script on screen (macOS). Pick the voices built into your computer, Gemini, ElevenLabs (including your own voice) or a model on your own machine. Only the lines you change are made again.
+
+**Make what you don't have**
+
+- **Free:** sound effects, music, and motion graphics (Remotion) made on your own computer.
+- **Charged by your AI provider:** images, video and speech. The app asks before anything that costs money.
+- **Without a recording.** Start from an empty project, or type a topic and let AI make the whole video.
+
+**Shorts and posting**
+
+- **Ranking shorts.** Drop in many clips at once, drag them into order, and get a vertical TOP 5 style countdown with a title, a ranking list and sound effects. Every piece stays editable.
+- **Get ready to post.** Checks the video against the published limits of YouTube, Shorts, Reels and TikTok, keeps your title and description, and makes chapters, an SRT file, a cover and a vertical copy.
+- **Upload to YouTube.** Connect your own account (you create a free Google Cloud client once), choose privacy or a schedule, and an interrupted upload picks up where it stopped. Private by default.
+- **Upload Instagram Reels**, for a business or creator account linked to a Facebook Page, with your own free Meta app. Instagram has no private mode, so a reel is public at once.
+- **TikTok** does not accept apps for personal use, so there the app copies your text and opens the video folder and the upload page.
+- The AI cannot upload; only you can press the button. See [privacy](docs/privacy.md).
+
+**Your way**
+
+- **Export in 1080p or 4K**, wide, square, tall or in the shape of your recording.
 - Shortcuts can be changed, and new projects can start with your own caption style, face position, silence rules and intro.
 
 The original recordings are never changed.
@@ -65,7 +89,7 @@ The original recordings are never changed.
 | Speech to text | The one in macOS (free) or ElevenLabs (paid) | ElevenLabs (paid key; the speech is sent to them) |
 | Motion graphics you can see through | Yes | Not yet. They can only be placed as their own clip |
 | Opens | mov, mp4, m4v | mov, mp4, m4v, mkv, webm |
-| Exports | mp4 (H.264, 30 frames per second) at the original size (up to 4K), wide, square or tall. Pick 1080p or 4K for any of them | Same, but choosing 1080p or 4K is not in the 0.8.0 file yet |
+| Exports | mp4 (H.264, 30 frames per second) at the original size (up to 4K), wide, square or tall. Pick 1080p or 4K for any of them | Same |
 
 Step by step, with pictures: [How to use DuoCut](docs/guide.md).
 
