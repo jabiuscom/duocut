@@ -47,9 +47,9 @@ impl Voice {
         while idx >= self.end() && !self.done { self.more(); }
         // 읽기 시작한 자리보다 소리가 늦게 시작한다: 그 사이에는 소리가 없다.
         if idx < self.start { self.gap = Some((idx, self.start)); return false; }
-        // 지나간 것은 버린다(바로 앞의 몇 개는 이어 읽는 데 쓴다).
+        // 지나간 것은 버린다(바로 앞의 것은 이어 읽는 데와, 빠르기를 바꿀 때 겹쳐 읽는 데 쓴다).
         if self.buf.len() > self.rate as usize * 4 {
-            let drop = ((idx - self.start - 64).max(0) as usize).min(self.buf.len());
+            let drop = ((idx - self.start - 16384).max(0) as usize).min(self.buf.len());
             self.buf.drain(..drop);
             self.start += drop as i64;
         }
@@ -150,25 +150,57 @@ pub fn pcm48(audio: Box<dyn Audio>, mut put: impl FnMut(&[f32]) -> Res<()>) -> R
 /// 열어 둔 소리 파일. used·until: 마지막으로 쓴 차례와, 그 차례에 어디까지 썼는지.
 struct Slot { path: String, track: usize, voice: Option<Voice>, used: u64, until: i64 }
 
+/// 높낮이는 그대로 두고 빠르기만 바꾼다(WSOLA). 소리를 0.04초씩 떼어 반씩 겹쳐 놓되, 앞에 놓은 것과 물결이 가장 잘 맞는 자리에서 뗀다.
+/// 맞추지 않고 떼면 말소리가 떨리고, 그냥 빨리 읽으면 목소리가 가늘어진다. 앞에서부터 차례로 부르면 어떻게 나눠 불러도 같은 소리가 난다.
+struct Stretch { tone: usize, hop: i64, start: i64, out: Vec<[f32; 2]> }
+const HOP: usize = 960;
+const SEEK: i64 = 600;
+impl Stretch {
+    fn new(tone: usize) -> Stretch { Stretch { tone, hop: i64::MIN, start: 0, out: vec![] } }
+    /// 줄기가 시작한 뒤 q번째 표본. 파일에서 읽는 자리도 결과와 같은 초당 표본 수로 센다.
+    fn at(&mut self, v: &mut Voice, t: &Tone, q: i64) -> [f32; 2] {
+        let k = q.div_euclid(HOP as i64);
+        if k != self.hop { self.go(v, t, k); }
+        self.out[q.rem_euclid(HOP as i64) as usize]
+    }
+    fn go(&mut self, v: &mut Voice, t: &Tone, k: i64) {
+        let step = v.rate / RATE;
+        let mut read = |from: i64, n: usize| (0..n as i64).map(|i| v.sample((from + i) as f64 * step)).collect::<Vec<_>>();
+        let want = (t.at * RATE + k as f64 * HOP as f64 * t.speed).round() as i64;
+        // 처음이거나 다른 데로 옮겼으면 그 자리의 소리를 그대로 낸다.
+        if self.hop == i64::MIN || k != self.hop + 1 { (self.out, self.start) = (read(want, HOP), want); self.hop = k; return; }
+        let tail = read(self.start + HOP as i64, HOP);   // 앞에 놓은 것이 그대로 이어졌다면 났을 소리
+        let near = read(want - SEEK, HOP + 2 * SEEK as usize);
+        let one = |l: &[[f32; 2]]| l.iter().map(|x| x[0] + x[1]).collect::<Vec<f32>>();
+        let (a, b) = (one(&tail), one(&near));
+        let fit = |d: usize, skip: usize| { let (mut xy, mut yy) = (0f32, 1e-6f32); for i in (0..HOP).step_by(skip) { let y = b[d + i]; xy += a[i] * y; yy += y * y; } xy / yy.sqrt() };
+        let best = |l: &mut dyn Iterator<Item = usize>, skip: usize, first: usize| l.fold((first, fit(first, skip)), |m, d| { let x = fit(d, skip); if x > m.1 { (d, x) } else { m } }).0;
+        let rough = best(&mut (0..=2 * SEEK as usize).step_by(4), 4, SEEK as usize);   // 성기게 찾고 그 둘레만 자세히 본다
+        let d = best(&mut (rough.saturating_sub(4)..=(rough + 4).min(2 * SEEK as usize)), 1, rough);
+        self.out = (0..HOP).map(|i| { let w = 0.5 - 0.5 * (std::f32::consts::PI * (i as f32 + 0.5) / HOP as f32).cos(); let (x, y) = (tail[i], near[d + i]); [x[0] + (y[0] - x[0]) * w, x[1] + (y[1] - x[1]) * w] }).collect();
+        (self.start, self.hop) = (want - SEEK + d as i64, k);
+    }
+}
+
 /// 결과 영상의 소리를 아무 자리부터나 만들어 준다.
-pub struct Mixer { media: Arc<dyn Media>, tones: Vec<Tone>, slots: Vec<Slot>, turn: u64 }
+pub struct Mixer { media: Arc<dyn Media>, tones: Vec<Tone>, slots: Vec<Slot>, turn: u64, paced: Vec<Stretch> }
 
 impl Mixer {
     pub fn new(media: Arc<dyn Media>, plan: &Plan) -> Mixer { Mixer::with(media, plan.tones.clone()) }
-    pub fn with(media: Arc<dyn Media>, tones: Vec<Tone>) -> Mixer { Mixer { media, tones, slots: vec![], turn: 0 } }
+    pub fn with(media: Arc<dyn Media>, tones: Vec<Tone>) -> Mixer { Mixer { media, tones, slots: vec![], turn: 0, paced: vec![] } }
 
     /// 결과의 first번째 표본부터 n개. 왼쪽·오른쪽이 번갈아 든다.
     pub fn read(&mut self, first: u64, n: usize) -> Vec<f32> {
         let mut out = vec![0f32; n * 2];
         self.turn += 1;
         let (first, last) = (first as i64, first as i64 + n as i64);
-        for t in &self.tones {
+        for (n, t) in self.tones.iter().enumerate() {
             let (lo, hi) = (((t.out * RATE).ceil() as i64).max(first), (((t.out + t.len) * RATE).ceil() as i64).min(last));
             if hi <= lo || t.volume <= 0.0 { continue; }
             // 같은 파일을 읽던 것이 있으면 이어 쓴다(자를 때마다 파일을 새로 열지 않게). 같은 때 겹쳐 쓰는 것은 따로 연다.
             let turn = self.turn;
             // 줄기 안에서 흐른 시간 → 파일 안의 시간.
-            let place = |s: i64| { let local = s as f64 / RATE - t.out; t.at + match t.repeat.filter(|r| *r > 0.0) { Some(r) => local % r, None => local } };
+            let place = |s: i64| { let local = s as f64 / RATE - t.out; t.at + match t.repeat.filter(|r| *r > 0.0) { Some(r) => local % r, None => local * t.speed } };
             let free = |s: &Slot| s.path == t.path && s.track == t.track && (s.used != turn || s.until <= lo);
             let want = place(lo);
             let found = self.slots.iter().position(|s| free(s) && s.voice.as_ref().is_some_and(|v| v.near((want * v.rate) as i64))).or_else(|| self.slots.iter().position(|s| free(s)));
@@ -178,15 +210,19 @@ impl Mixer {
             };
             (self.slots[i].used, self.slots[i].until) = (turn, hi);
             let Some(v) = self.slots[i].voice.as_mut() else { continue };
+            // 빠르기를 바꾸는 줄기. 어디까지 했는지를 적어 두고 이어 간다.
+            let mut paced = (t.speed != 1.0).then(|| self.paced.iter().position(|x| x.tone == n).map_or_else(|| Stretch::new(n), |i| self.paced.swap_remove(i)));
+            let base = (t.out * RATE).ceil() as i64;
             for s in lo..hi {
                 let mut gain = t.volume;
                 if !t.duck.is_empty() { gain *= duocut_core::Project::duck_at(&t.duck, s as f64 / RATE); }
                 if t.fade > 0.0 { gain *= ((t.len - (s as f64 / RATE - t.out)) / t.fade).clamp(0.0, 1.0); }
-                let y = v.sample(place(s) * v.rate);
+                let y = match &mut paced { Some(x) => x.at(v, t, s - base), None => v.sample(place(s) * v.rate) };
                 let o = (s - first) as usize * 2;
                 out[o] += y[0] * gain as f32;
                 out[o + 1] += y[1] * gain as f32;
             }
+            if hi < ((t.out + t.len) * RATE).ceil() as i64 { self.paced.extend(paced); }
         }
         // 오래 쓰지 않은 파일은 닫는다.
         let turn = self.turn;
@@ -219,6 +255,49 @@ mod tests {
         }
         let mut v = Voice::new(Box::new(Bad(Some(vec![0.5, f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1e30, -0.25]))));
         assert_eq!((0..6).map(|i| v.at(i)[0]).collect::<Vec<_>>(), [0.5, 0.0, 0.0, 0.0, 16.0, -0.25]);
+    }
+
+    /// 440Hz 소리를 여러 빠르기로 돌린다. 높낮이와 크기가 그대로이고, 나눠 불러도 같다.
+    #[test]
+    fn 빠르게_돌려도_높낮이는_그대로다() {
+        struct Sine(usize);
+        impl Audio for Sine {
+            fn rate(&self) -> f64 { 44100.0 }
+            fn channels(&self) -> usize { 1 }
+            fn seek(&mut self, t: f64) -> crate::Res<()> { self.0 = (t * 44100.0) as usize; Ok(()) }
+            fn next(&mut self) -> crate::Res<Option<(f64, Vec<f32>)>> {
+                if self.0 >= 44100 * 20 { return Ok(None); }
+                let a = self.0; self.0 += 4096;
+                Ok(Some((a as f64 / 44100.0, (a..a + 4096).map(|i| 0.5 * (i as f32 / 44100.0 * 440.0 * std::f32::consts::TAU % std::f32::consts::TAU).sin()).collect())))
+            }
+        }
+        for speed in [0.25, 0.5, 1.5, 2.0, 4.0, 8.0] {
+            let t = Tone { path: String::new(), track: 0, out: 0.0, len: 2.0, at: 1.0, speed, volume: 1.0, repeat: None, fade: 0.0, duck: vec![] };
+            let run = || { let (mut v, mut s) = (Voice::new(Box::new(Sine(0))), Stretch::new(0)); (0..96000).map(|q| s.at(&mut v, &t, q)[0]).collect::<Vec<f32>>() };
+            let y = run();
+            let ups = y.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
+            assert!((878..=882).contains(&ups), "{speed}배: {ups}번 떨렸다");
+            for (i, c) in y.chunks(480).enumerate() { let top = c.iter().fold(0f32, |m, x| m.max(x.abs())); assert!((0.46..0.52).contains(&top), "{speed}배 {i}: {top}"); }
+        }
+    }
+
+    /// 빠르게 돌린 조각이 파일의 맞는 자리를 읽고, 그 뒤도 어긋나지 않는다. 잘게 나눠 읽어도 같다.
+    #[test]
+    fn 빠르게_돌린_조각도_제자리의_소리를_낸다() {
+        let fake = Arc::new(Fake::new().file("s.mp4", 20.0, (640, 360), 1));
+        let mut p = Project::new(&fake.path("s.mp4"), None, 20.0, 0.0);
+        p.set_speed(4.0, 12.0, 4.0, false);
+        let plan = Plan::new(&p, &*fake, None).unwrap();
+        assert_eq!(plan.length, 14.0);
+        let all = Mixer::new(fake.clone(), &plan).read(0, (14.0 * RATE) as usize);
+        for (t, file) in [(1.0, 1.0), (4.5, 6.0), (5.5, 10.0), (7.0, 13.0), (13.5, 19.5)] { let y = all[(t * RATE) as usize * 2] as f64 * 100.0; assert!((y - file).abs() < 0.12, "{t}초에 파일의 {file}초 대신 {y}초"); }
+        let mut m = Mixer::new(fake.clone(), &plan);
+        let bits: Vec<f32> = (0..14 * 48).flat_map(|i| m.read(i * 1000, 1000)).collect();
+        assert_eq!(all, bits);
+        p.set_speed(4.0, 12.0, 4.0, true);
+        let plan = Plan::new(&p, &*fake, None).unwrap();
+        let all = Mixer::new(fake.clone(), &plan).read(0, (14.0 * RATE) as usize);
+        assert!(all[4 * 96000 + 200..6 * 96000 - 200].iter().all(|x| *x == 0.0) && all[7 * 96000] > 0.1);
     }
 
     #[test]
@@ -315,7 +394,7 @@ mod tests {
         // 열 수 없는 파일은 조용히 건너뛴다.
         std::fs::write(fake.path("x.wav"), b"").unwrap();
         let mut plan = plan;
-        plan.tones.push(Tone { path: fake.path("x.wav"), track: 0, out: 0.0, len: 1.0, at: 0.0, volume: 1.0, repeat: None, fade: 0.0, duck: vec![] });
+        plan.tones.push(Tone { path: fake.path("x.wav"), track: 0, out: 0.0, len: 1.0, at: 0.0, speed: 1.0, volume: 1.0, repeat: None, fade: 0.0, duck: vec![] });
         assert!(Mixer::new(fake.clone(), &plan).read(0, 100).iter().all(|v| *v == 0.0));
     }
 

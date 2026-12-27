@@ -1968,5 +1968,16 @@ window.PACK = {
 "화면 비율": "Format",
 "해상도": "Résolution",
 "4K로 내보내면 글자는 또렷해지지만, 작게 찍은 영상이 더 선명해지지는 않습니다. 내보내는 시간도 길어집니다.": "En 4K, le texte est plus net, mais une vidéo filmée en plus petit ne gagne pas en détail. L’exportation prend aussi plus de temps.",
-"해상도는 original, 1080p, 4k 중 하나입니다": "La résolution doit être original, 1080p ou 4k"
+"해상도는 original, 1080p, 4k 중 하나입니다": "La résolution doit être original, 1080p ou 4k",
+"속도": "Vitesse",
+"소리 끔": "sans son",
+"빠르게·느리게": "Accélérer ou ralentir",
+"이 구간의 소리 끄기": "Couper le son de ce passage",
+"먼저 구간을 표시하거나 타임라인의 영상을 고르세요.": "Marquez d'abord un passage ou sélectionnez un clip sur la timeline.",
+"눈금자를 끌어 구간을 표시하거나 타임라인의 영상을 고른 뒤 누르세요.": "Faites glisser sur la règle pour marquer un passage, ou sélectionnez un clip sur la timeline, puis choisissez une vitesse.",
+"목소리의 높낮이는 그대로 두고 빠르기만 바꿉니다. 자막과 얼굴도 함께 따라가고, 따로 넣은 소리와 음악은 원래 빠르기로 나옵니다.": "Change la vitesse en gardant la hauteur des voix. Les sous-titres et votre visage suivent ; les sons et la musique ajoutés gardent leur vitesse normale.",
+"빠르기는 0.25에서 8 사이여야 합니다": "La vitesse doit être comprise entre 0.25 et 8",
+"빠르기를 바꿨습니다 (id {0})": "Vitesse modifiée (id {0})",
+"원래 빠르기로 되돌렸습니다": "Retour à la vitesse normale",
+"속도에는 쓸 수 없는 값입니다": "Cette valeur ne s'applique pas à la vitesse"
 };

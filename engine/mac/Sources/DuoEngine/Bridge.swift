@@ -141,7 +141,7 @@ private func run(_ op: String, _ data: Data, _ hook: Hook) async throws -> Any {
     case "recordStop":
         return try Mic.stop()
     case "snapshot":
-        let b = try await Builder.build(try project(), maxHeight: (o["height"] as? Double).map { CGFloat($0) }, highQuality: false)
+        let b = try await Builder.build(try project(), maxHeight: (o["height"] as? Double).map { CGFloat($0) }, highQuality: false, quick: true)
         // 맨 끝 시간에는 그릴 장면이 없다(재생 막대를 끝에 두고 장면을 저장할 때). 마지막 장면을 준다.
         let t = min(output(b.segments, o["time"] as? Double ?? 0), seconds(b.composition.duration) - 0.01)
         // 있어야 할 장면이 오지 않았으면(맥의 해독기가 바쁠 때) 잠시 뒤에 다시 그린다. 그대로 두면 검은 그림이 저장된다.
@@ -211,7 +211,7 @@ private func run(_ op: String, _ data: Data, _ hook: Hook) async throws -> Any {
         return out
     case "compare":   // Rust 계산이 이 엔진과 같은지 맞춰 볼 때만 쓴다
         let p = try project()
-        return ["segments": p.segments().map { ["start": $0.start, "end": $0.end, "layout": $0.layout.rawValue, "outStart": $0.outStart, "afterCut": $0.afterCut, "beforeCut": $0.beforeCut, "clip": $0.clip, "run": $0.run] as [String: Any] },
+        return ["segments": p.segments().map { ["start": $0.start, "end": $0.end, "layout": $0.layout.rawValue, "outStart": $0.outStart, "afterCut": $0.afterCut, "beforeCut": $0.beforeCut, "clip": $0.clip, "run": $0.run, "speed": $0.speed, "mute": $0.mute] as [String: Any] },
                 "tokens": p.tokens().map { ["start": $0.start, "end": $0.end, "text": $0.text, "cut": $0.cut, "word": $0.word < 0 ? NSNull() : $0.word as Any, "clip": $0.clip] as [String: Any] },
                 "layers": plain(p.spokenLayers)]
     case "compareEdit":
@@ -263,13 +263,13 @@ private func sound(_ p: Project, rate: Double) async throws -> (Double, Double) 
 
 /// 타임라인 시간과 결과 영상 시간을 바꾼다. 인트로가 붙은 만큼도 들어 있는, 실제로 놓인 자리(Built.segments)를 쓴다.
 private func output(_ segs: [Segment], _ t: Double) -> Double {
-    if let s = segs.first(where: { t >= $0.start && t < $0.end }) { return s.outStart + (t - s.start) }
+    if let s = segs.first(where: { t >= $0.start && t < $0.end }) { return s.outStart + (t - s.start) / s.speed }
     if let next = segs.first(where: { $0.start >= t }) { return next.outStart }
-    return segs.last.map { $0.outStart + $0.length } ?? 0
+    return segs.last.map { $0.outStart + $0.outLength } ?? 0
 }
 private func source(_ segs: [Segment], _ o: Double) -> Double {
     guard let s = segs.last(where: { $0.outStart <= o + 0.0001 }) else { return segs.first?.start ?? 0 }
-    return min(s.end, s.start + (o - s.outStart))
+    return min(s.end, s.start + (o - s.outStart) * s.speed)
 }
 
 // MARK: 미리보기. 전부 main에서만 부른다.
@@ -324,16 +324,32 @@ private final class MarkView: NSView {
     func seek(_ t: Double, out: Bool = false) { wanted = (t, out); player.seek(to: place, toleranceBefore: .zero, toleranceAfter: .zero) }
     var time: Double { let o = player.currentTime().seconds; return o.isFinite ? source(segments, o) : 0 }
 
+    /// 빠르기를 바꾼 소리를 뒤에서 만들고, 그 사이에 편집이 바뀌지 않았으면 갈아 끼운다. 막대를 끄는 동안에는 시작하지 않는다.
+    private func finish(_ list: [Pace], _ json: Data, _ g: Int) {
+        let live = Live(); live.set(true); making?.set(false); making = live
+        Task.detached {
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            var some = false
+            for p in list where live.on { some = (try? await p.make { live.on }) != nil || some }
+            guard some, live.on else { return }
+            await MainActor.run { if g == self.generation { self.load(json, at: self.time) } }
+        }
+    }
+    private final class Live: @unchecked Sendable { private let lock = NSLock(); private var v = false; var on: Bool { lock.withLock { v } }; func set(_ x: Bool) { lock.withLock { v = x } } }
+    private var making: Live?
+
     func load(_ json: Data, at time: Double) {
         generation += 1
+        making?.set(false)
         let g = generation
         wanted = (time, false)
         guard let p = Project.load(json), !p.track.isEmpty else { player.replaceCurrentItem(with: nil); shown = nil; segments = []; error = ""; return }
         Task {
             do {
-                let b = try await Builder.build(p, maxHeight: 1080, highQuality: false)
+                let b = try await Builder.build(p, maxHeight: 1080, highQuality: false, quick: true)
                 guard g == generation else { return }
                 error = ""
+                defer { if !b.waiting.isEmpty { finish(b.waiting, json, g) } }
                 // 자르는 곳과 소리가 그대로면 영상을 갈아 끼우지 않는다(깜박임 방지).
                 if let old = shown, let cur = player.currentItem, cur.asset === old.composition, old.composition.tracks.map(\.trackID) == b.composition.tracks.map(\.trackID),
                    old.composition.duration == b.composition.duration, old.video.renderSize == b.video.renderSize, old.key == b.key,

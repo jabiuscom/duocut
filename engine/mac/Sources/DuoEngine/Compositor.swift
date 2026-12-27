@@ -162,7 +162,7 @@ final class DuoCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         let frame = CGRect(x: 0, y: 0, width: W, height: H)
         let st = ins.settings
         let local = (r.compositionTime - ins.timeRange.start).seconds   // 이 조각 안에서 흐른 시간
-        let t = ins.seg.start + local                                    // 원본 기준 시간
+        let t = ins.seg.start + local * ins.seg.speed                           // 원본 기준 시간
         let live = ins.layers.filter { t >= $0.start && t < $0.end }
         var boxes: [(String, String, CGRect)] = []
         func mark(_ id: String, _ kind: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) {
@@ -305,7 +305,7 @@ final class DuoCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         if st.cutStyle == "fade" {
             var a: CGFloat = 1
             if ins.seg.afterCut { a = min(a, ease(local / 0.15)) }
-            if ins.seg.beforeCut { a = min(a, ease((ins.seg.length - local) / 0.15)) }
+            if ins.seg.beforeCut { a = min(a, ease((ins.seg.outLength - local) / 0.15)) }
             if a < 0.999 { result = faded(result.cropped(to: frame), a).composited(over: CIImage(color: .black).cropped(to: frame)) }
         }
 
@@ -517,12 +517,14 @@ struct Built {
     let audioMix: AVMutableAudioMix
     let segments: [Segment]
     let key: String            // 어떤 파일의 어디를 어디에 놓았는지. 같으면 영상을 갈아 끼울 필요가 없다
+    let waiting: [Pace]        // 아직 만들지 않은 빠르기 바꾼 소리. 그동안은 높낮이까지 바뀐 소리가 난다
     let sources: [AVURLAsset]  // 트랙은 원본 파일을 붙잡지 않으므로 여기서 살려 둔다
 }
 
 enum Builder {
     /// 프로젝트의 편집 내용을 재생/내보내기용 합성으로 만든다.
-    static func build(_ p: Project, maxHeight: CGFloat?, highQuality: Bool) async throws -> Built {
+    /// quick이면 빠르기를 바꾼 소리를 만드느라 기다리지 않는다(waiting에 적어 준다).
+    static func build(_ p: Project, maxHeight: CGFloat?, highQuality: Bool, quick: Bool = false) async throws -> Built {
         let track = p.track, starts = p.clipStarts
         guard !track.isEmpty else { throw DuoError("아직 넣은 것이 없습니다") }
         var sources: [AVURLAsset] = []
@@ -574,13 +576,17 @@ enum Builder {
 
         func time(_ s: Double) -> CMTime { moment(s) }
         /// 원본의 range를 at에 놓았을 때 그 구간과, 장면이 꼭 있어야 하는 구간. 소리보다 영상이 짧은 파일이 있어 실제로 장면이 든 곳만 치고, 양 끝은 조금 뺀다.
-        func sure(_ range: CMTimeRange, _ cover: CMTimeRange, at: CMTime) -> (laid: CMTimeRange, sure: CMTimeRange) {
-            let have = range.intersection(cover), edge = time(0.1), laid = CMTimeRange(start: at, duration: range.duration)
-            guard have.duration > edge + edge else { return (laid, .zero) }
-            return (laid, CMTimeRange(start: at + (have.start - range.start) + edge, duration: have.duration - edge - edge))
+        /// fit은 결과에서의 길이다. 빠르기를 바꾼 조각은 range와 길이가 다르다.
+        func sure(_ range: CMTimeRange, _ cover: CMTimeRange, at: CMTime, fit: CMTime) -> (laid: CMTimeRange, sure: CMTimeRange) {
+            let have = range.intersection(cover), edge = time(0.1), laid = CMTimeRange(start: at, duration: fit)
+            guard have.duration > .zero, range.duration > .zero else { return (laid, .zero) }
+            let k = fit == range.duration ? 1 : fit.seconds / range.duration.seconds
+            let from = k == 1 ? have.start - range.start : time((have.start - range.start).seconds * k), length = k == 1 ? have.duration : time(have.duration.seconds * k)
+            guard length > edge + edge else { return (laid, .zero) }
+            return (laid, CMTimeRange(start: at + from + edge, duration: length - edge - edge))
         }
-        /// 장면을 range만큼 놓는다. 장면이 없는 곳(소리보다 먼저 끝나거나 늦게 시작하는 영상, 끊긴 파일)은 가장 가까운 장면을 늘려 채운다. 비워 두면 이어 붙인 자리마다 검게 번쩍인다.
-        func lay(_ range: CMTimeRange, _ m: Media, on t: AVMutableCompositionTrack, at: CMTime) throws {
+        /// 장면을 range만큼 놓는다. 빠르기를 바꾼 조각이면 fit만큼으로 줄이거나 늘린다. 장면이 없는 곳(소리보다 먼저 끝나거나 늦게 시작하는 영상, 끊긴 파일)은 가장 가까운 장면을 늘려 채운다. 비워 두면 이어 붙인 자리마다 검게 번쩍인다.
+        func lay(_ range: CMTimeRange, _ m: Media, on t: AVMutableCompositionTrack, at: CMTime, fit: CMTime? = nil) throws {
             let one = CMTime(value: 1, timescale: 600)
             var have = range.intersection(m.cover)
             if have.duration < one { have = CMTimeRange(start: CMTimeMinimum(CMTimeMaximum(range.start, m.cover.start), m.cover.end - one), duration: one) }
@@ -588,6 +594,7 @@ enum Builder {
             let late = CMTimeMinimum(CMTimeMaximum(.zero, have.start - range.start), range.duration - one), early = range.duration - have.duration - late
             if early > .zero { t.scaleTimeRange(CMTimeRange(start: at + have.duration - one, duration: one), toDuration: one + early) }
             if late > .zero { t.scaleTimeRange(CMTimeRange(start: at, duration: one), toDuration: one + late) }
+            if let fit, fit != range.duration { t.scaleTimeRange(CMTimeRange(start: at, duration: range.duration), toDuration: fit) }
         }
         /// 이 구간 내내 같은 크기로 낸다. 시작할 때의 크기만 적으면(setVolume) 맥은 다음에 적은 곳까지 서서히 바꿔 가서, 이웃한 영상의 크기까지 달라진다.
         func level(_ q: AVMutableAudioMixInputParameters, _ v: Double, _ range: CMTimeRange) { q.setVolumeRamp(fromStartVolume: Float(v), toEndVolume: Float(v), timeRange: range) }
@@ -636,26 +643,37 @@ enum Builder {
             cursor = cursor + range.duration
         }
         await attach(p.settings.introPath)
-        var placed: [Segment] = []
+        var placed: [Segment] = [], waiting: [Pace] = []
         var volumes: [(range: CMTimeRange, volume: Double, tracks: Int)] = []
         for (i, s) in segs.enumerated() {
             // 타임라인 시간을 그 영상 파일 안의 시간으로 바꾼다.
             let c = track[s.clip], m = media[c.path]!, shift = c.start - starts[s.clip], off = p.faceOffset(c)
-            let range = CMTimeRange(start: time(s.start + shift), end: time(s.end + shift))
+            let range = CMTimeRange(start: time(s.start + shift), end: time(s.end + shift)), fit = s.speed == 1 ? range.duration : CMTimeMaximum(CMTime(value: 1, timescale: 600), time(s.outLength))   // fit: 결과에서의 길이
             // 앞에 인트로가 있으면 그만큼 비워 두고 넣는다.
             if cS.timeRange.end < cursor { cS.insertEmptyTimeRange(CMTimeRange(start: cS.timeRange.end, end: cursor)) }
-            try lay(range, m, on: cS, at: cursor)
-            key += "\(c.path)|\(range.start.value)|\(range.duration.value)|\(cursor.seconds)|\(c.face ?? "")|\(off)\n"
+            try lay(range, m, on: cS, at: cursor, fit: fit)
+            key += "\(c.path)|\(range.start.value)|\(range.duration.value)|\(cursor.seconds)|\(c.face ?? "")|\(off)|\(s.speed)\n"
             // 다듬은 목소리가 있으면 말소리 트랙 자리에 그것을 놓는다. 읽지 못하면 원래 소리를 낸다.
-            var sounds = m.audio
-            if let v = c.voice, v.track == p.settings.voiceTrack(sounds.count), v.track < sounds.count, v.there, let x = try? await load(v.path), let a = x.audio.first { sounds[v.track] = a; key += "voice \(v.path)\n" }
+            var sounds = m.audio, spoken: Int?
+            if let v = c.voice, v.track == p.settings.voiceTrack(sounds.count), v.track < sounds.count, v.there, let x = try? await load(v.path), let a = x.audio.first { sounds[v.track] = a; spoken = v.track; key += "voice \(v.path)\n" }
             for (i, t) in cA.enumerated() where i < sounds.count && sounds[i].end > range.start {
                 if t.timeRange.end < cursor { t.insertEmptyTimeRange(CMTimeRange(start: t.timeRange.end, end: cursor)) }
-                try? t.insertTimeRange(CMTimeRange(start: range.start, end: CMTimeMinimum(range.end, sounds[i].end)), of: sounds[i].track, at: cursor)
+                let part = CMTimeRange(start: range.start, end: CMTimeMinimum(range.end, sounds[i].end))
+                if s.speed == 1 { try? t.insertTimeRange(part, of: sounds[i].track, at: cursor); continue }
+                if s.mute || part.duration <= .zero { continue }
+                let long = part.end == range.end ? fit : CMTimeMinimum(fit, time(part.duration.seconds / s.speed))
+                let pace = Pace(track: sounds[i].track, path: i == spoken ? c.voice!.path : c.path, index: i == spoken ? 0 : i, part: part, fit: long, speed: s.speed)
+                var made = pace.ready
+                if made == nil { if quick { waiting.append(pace) } else { made = try? await pace.make() } }
+                if let made, let x = try? await load(made), let a = x.audio.first {
+                    try? t.insertTimeRange(CMTimeRange(start: .zero, duration: CMTimeMinimum(long, a.end)), of: a.track, at: cursor)
+                } else if (try? t.insertTimeRange(part, of: sounds[i].track, at: cursor)) != nil {
+                    t.scaleTimeRange(CMTimeRange(start: cursor, duration: part.duration), toDuration: long)
+                }
             }
             // 크기가 바뀌는 데 0.02초쯤 걸린다. 첫 영상의 크기는 맨 앞에서부터 정해 두어, 인트로 바로 뒤에서 꺼 둔 소리가 새지 않게 한다.
-            volumes.append((CMTimeRange(start: i == 0 ? .zero : cursor, end: cursor + range.duration), c.volume ?? 1, m.audio.count))
-            var expect = [cS.trackID: [sure(range, m.cover, at: cursor)]]
+            volumes.append((CMTimeRange(start: i == 0 ? .zero : cursor, end: cursor + fit), s.mute ? 0 : c.volume ?? 1, m.audio.count))
+            var expect = [cS.trackID: [sure(range, m.cover, at: cursor, fit: fit)]]
             var seg = s
             seg.outStart = cursor.seconds
             var faceID: CMPersistentTrackID?
@@ -671,9 +689,11 @@ enum Builder {
                 let length = s1 + off <= faceDuration + 0.5 ? range.duration - lead : CMTimeMinimum(range.duration - lead, time(fb - fa))
                 if cF.timeRange.end < cursor { cF.insertEmptyTimeRange(CMTimeRange(start: cF.timeRange.end, end: cursor)) }
                 let part = CMTimeRange(start: time(fa), duration: length)
-                try lay(part, face, on: cF, at: cursor + lead)
+                // 빠르기를 바꾼 조각에서 화면 조각과 같은 데서 끝나면 결과에서도 똑같은 데서 끝낸다.
+                let from = s.speed == 1 ? lead : time(lead.seconds / s.speed), long = s.speed == 1 ? length : lead + length == range.duration ? fit - from : CMTimeMinimum(fit - from, time(length.seconds / s.speed))
+                try lay(part, face, on: cF, at: cursor + from, fit: long)
                 faceID = cF.trackID
-                expect[cF.trackID] = [sure(part, face.cover, at: cursor + lead)]
+                expect[cF.trackID] = [sure(part, face.cover, at: cursor + from, fit: long)]
             } else {
                 seg.layout = .screenOnly
             }
@@ -683,23 +703,24 @@ enum Builder {
                 let a = max(s.start, c.layer.start), b = min(s.end, c.layer.end, c.layer.start + c.media.duration - (c.layer.trim ?? 0))
                 guard b - a > 0.05 else { continue }
                 // 조각 끝까지 이어지는 레이어는 조각과 똑같은 곳에서 끝낸다. 길이를 따로 반올림하면 이음매 앞에 1/600초가 비고, 하필 그 순간인 장면에서 레이어가 한 장 깜빡 사라진다.
-                let from = time(a - s.start), to = b < s.end ? time(b - s.start) : range.duration
-                var at = cursor + from, part = CMTimeRange(start: time(a - c.layer.start + (c.layer.trim ?? 0)), duration: to - from)
+                let from = time((a - s.start) / s.speed), to = b < s.end ? time((b - s.start) / s.speed) : fit
+                func whole(_ t: CMTime) -> CMTime { s.speed == 1 ? t : time(t.seconds * s.speed) }   // 결과에서의 길이 → 파일에서의 길이
+                var at = cursor + from, part = CMTimeRange(start: time(a - c.layer.start + (c.layer.trim ?? 0)), duration: whole(to - from)), long = to - from
                 let free = c.comp.timeRange.end.isNumeric ? c.comp.timeRange.end : .zero
                 if free < at { c.comp.insertEmptyTimeRange(CMTimeRange(start: free, end: at)) }
-                if free > at { (at, part) = (free, CMTimeRange(start: part.start + (free - at), duration: part.duration - (free - at))) }   // 앞 레이어와 반올림만큼 겹쳤다
-                guard (try? lay(part, c.media, on: c.comp, at: at)) != nil else { continue }
+                if free > at { (at, part, long) = (free, CMTimeRange(start: part.start + whole(free - at), duration: whole(long - (free - at))), long - (free - at)) }   // 앞 레이어와 반올림만큼 겹쳤다
+                guard (try? lay(part, c.media, on: c.comp, at: at, fit: long)) != nil else { continue }
                 overlays[c.layer.id] = (c.comp.trackID, c.media.turn)
-                expect[c.comp.trackID, default: []].append(sure(part, c.media.cover, at: at))
+                expect[c.comp.trackID, default: []].append(sure(part, c.media.cover, at: at, fit: long))
                 key += "\(c.layer.path ?? "")|\(c.comp.trackID)|\(a - c.layer.start + (c.layer.trim ?? 0))|\(b - a)|\(at.seconds)\n"
             }
             let previous = i > 0 && !s.afterCut ? placed[i - 1].layout : nil
-            instructions.append(DuoInstruction(range: CMTimeRange(start: cursor, duration: range.duration), seg: seg,
+            instructions.append(DuoInstruction(range: CMTimeRange(start: cursor, duration: fit), seg: seg,
                                                previous: previous == seg.layout ? nil : previous, screenID: cS.trackID, faceID: faceID,
                                                settings: p.settings, layers: layers.filter { $0.end > s.start && $0.start < s.end },
                                                highQuality: highQuality, overlays: overlays, turn: m.turn, faceTurn: face?.turn ?? .up, blank: Blank.hex(track[seg.clip].path), sure: expect))
             placed.append(seg)
-            cursor = cursor + range.duration
+            cursor = cursor + fit
         }
 
         await attach(p.settings.outroPath)
@@ -710,6 +731,7 @@ enum Builder {
         bare.forEach(comp.removeTrack)
         var params = cA.enumerated().filter { !bare.contains($1) }.map { i, t in
             let q = AVMutableAudioMixInputParameters(track: t)
+            q.audioTimePitchAlgorithm = .varispeed   // 소리를 아직 만들지 않은 곳에만 걸린다. 다른 것은 시간이 밀린다(Pace.swift)
             // 말소리 트랙과 나머지(컴퓨터 소리)는 크기를 따로 정한다. 거기에 영상마다 정한 크기를 곱한다.
             for v in volumes { level(q, (i == p.settings.voiceTrack(v.tracks) ? p.settings.micVolume : p.settings.systemVolume) * v.volume, v.range) }
             return q
@@ -719,7 +741,7 @@ enum Builder {
         for q in layers.filter({ $0.kind == .sound }).sorted(by: { $0.start < $1.start }) {
             guard let path = q.voice.flatMap({ $0.there ? $0.path : nil }) ?? q.path, let seg = placed.first(where: { $0.end > q.start && $0.start < q.end }),
                   let m = try? await load(path), let a = m.audio.first else { continue }
-            let at = time(seg.outStart + max(0, q.start - seg.start))
+            let at = time(seg.outStart + max(0, q.start - seg.start) / seg.speed)
             let len = CMTimeMinimum(CMTimeMinimum(time(min(m.duration, q.end - q.start)), a.end), cursor - at)
             guard len.seconds > 0.02 else { continue }
             var i = lanes.firstIndex { $0.track.timeRange.end <= at }
@@ -778,6 +800,6 @@ enum Builder {
         video.frameDuration = CMTime(value: 1, timescale: 30)
         video.renderSize = CGSize(width: (natural.width * k / 2).rounded() * 2, height: (natural.height * k / 2).rounded() * 2)
         video.instructions = instructions
-        return Built(composition: comp, video: video, audioMix: mix, segments: placed, key: key, sources: sources)
+        return Built(composition: comp, video: video, audioMix: mix, segments: placed, key: key, waiting: waiting, sources: sources)
     }
 }

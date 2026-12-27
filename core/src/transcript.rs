@@ -168,7 +168,7 @@ impl Project {
     pub fn spoken_layers(&self) -> Vec<Proposal> {
         let ts: Vec<Token> = self.tokens().into_iter().filter(|t| !t.is_pause()).collect();
         let any = ts.iter().any(|t| t.cut);
-        self.proposals.iter().filter(|p| !p.kind.reviewable() && p.active() && p.end > p.start).filter_map(|q| {
+        self.proposals.iter().filter(|p| !p.kind.reviewable() && p.kind != Kind::Speed && p.active() && p.end > p.start).filter_map(|q| {
             if !any || q.kind != Kind::Caption || q.origin != "auto" { return Some(q.clone()); }
             let mut parts = parse(q.text.as_deref()?);
             let (drop, n) = (unsaid(&ts, q, &parts), parts.len());

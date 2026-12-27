@@ -1968,5 +1968,16 @@ window.PACK = {
 "화면 비율": "Tỷ lệ",
 "해상도": "Độ phân giải",
 "4K로 내보내면 글자는 또렷해지지만, 작게 찍은 영상이 더 선명해지지는 않습니다. 내보내는 시간도 길어집니다.": "Ở 4K chữ sắc nét hơn, nhưng video quay ở kích thước nhỏ hơn không rõ chi tiết hơn. Xuất cũng lâu hơn.",
-"해상도는 original, 1080p, 4k 중 하나입니다": "Độ phân giải phải là original, 1080p hoặc 4k"
+"해상도는 original, 1080p, 4k 중 하나입니다": "Độ phân giải phải là original, 1080p hoặc 4k",
+"속도": "Tốc độ",
+"소리 끔": "tắt tiếng",
+"빠르게·느리게": "Tăng hoặc giảm tốc độ",
+"이 구간의 소리 끄기": "Tắt tiếng đoạn này",
+"먼저 구간을 표시하거나 타임라인의 영상을 고르세요.": "Trước tiên hãy đánh dấu một đoạn hoặc chọn một clip trên dòng thời gian.",
+"눈금자를 끌어 구간을 표시하거나 타임라인의 영상을 고른 뒤 누르세요.": "Kéo trên thước để đánh dấu một đoạn, hoặc chọn một clip trên dòng thời gian, rồi chọn tốc độ.",
+"목소리의 높낮이는 그대로 두고 빠르기만 바꿉니다. 자막과 얼굴도 함께 따라가고, 따로 넣은 소리와 음악은 원래 빠르기로 나옵니다.": "Thay đổi tốc độ và giữ nguyên cao độ giọng nói. Phụ đề và khuôn mặt đi theo; âm thanh và nhạc bạn thêm vẫn phát ở tốc độ bình thường.",
+"빠르기는 0.25에서 8 사이여야 합니다": "Tốc độ phải từ 0.25 đến 8",
+"빠르기를 바꿨습니다 (id {0})": "Đã đổi tốc độ (id {0})",
+"원래 빠르기로 되돌렸습니다": "Đã trở về tốc độ bình thường",
+"속도에는 쓸 수 없는 값입니다": "Giá trị đó không dùng được cho tốc độ"
 };

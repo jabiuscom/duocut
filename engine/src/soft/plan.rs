@@ -9,6 +9,7 @@ use std::{collections::HashMap, path::Path};
 #[derive(Clone, Debug)]
 pub struct Shot {
     pub out: f64,
+    /// 결과에서의 길이. 파일에서는 seg.speed를 곱한 만큼 지나간다
     pub len: f64,
     /// 화면 파일과, 조각이 시작할 때 그 파일 안의 시간
     pub path: String,
@@ -35,6 +36,8 @@ pub struct Tone {
     pub len: f64,
     /// 시작할 때 파일 안의 시간
     pub at: f64,
+    /// 빠르기. 1이 아니면 높낮이는 두고 빠르기만 바꾼다
+    pub speed: f64,
     pub volume: f64,
     /// 파일이 끝나면 처음부터 되풀이한다(배경 음악). 값은 파일 길이
     pub repeat: Option<f64>,
@@ -131,9 +134,9 @@ impl Plan {
             if !is_video(path) || !exists(path) { return; }
             let Ok(i) = info(path) else { return };
             if i.width < 1.0 || i.duration <= 0.1 { return; }
-            let seg = Segment { start: -100_000.0, end: -100_000.0 + i.duration, layout: Layout::ScreenOnly, out_start: *cursor, after_cut: false, before_cut: false, clip: 0, run: 0 };
+            let seg = Segment { start: -100_000.0, end: -100_000.0 + i.duration, layout: Layout::ScreenOnly, out_start: *cursor, after_cut: false, before_cut: false, clip: 0, run: 0, speed: 1.0, mute: false };
             shots.push(Shot { out: *cursor, len: i.duration, path: path.clone(), at: 0.0, seg, previous: None, face: None, blank: None, plain: true });
-            if i.audio > 0 { tones.push(Tone { path: path.clone(), track: 0, out: *cursor, len: i.duration, at: 0.0, volume: 1.0, repeat: None, fade: 0.0, duck: vec![] }); }
+            if i.audio > 0 { tones.push(Tone { path: path.clone(), track: 0, out: *cursor, len: i.duration, at: 0.0, speed: 1.0, volume: 1.0, repeat: None, fade: 0.0, duck: vec![] }); }
             *key += &format!("{path}|{cursor}\n");
             *cursor += i.duration;
         };
@@ -141,17 +144,17 @@ impl Plan {
         for (i, s) in segs.iter().enumerate() {
             // 타임라인 시간을 그 영상 파일 안의 시간으로 바꾼다.
             let c = &track[s.clip];
-            let (m, shift, off, len) = (info(&c.path)?, c.start - starts[s.clip], p.face_offset(c), s.end - s.start);
+            let (m, shift, off, len) = (info(&c.path)?, c.start - starts[s.clip], p.face_offset(c), s.out_len());
             let (s0, s1) = (s.start + shift, s.end + shift);
-            key += &format!("{}|{s0}|{len}|{cursor}|{}|{off}\n", c.path, c.face.as_deref().unwrap_or(""));
+            key += &format!("{}|{s0}|{len}|{cursor}|{}|{off}|{}|{}\n", c.path, c.face.as_deref().unwrap_or(""), s.speed, s.mute);
             // 다듬은 목소리가 있으면 말소리 트랙 대신 그것을 낸다. 읽지 못하면 원래 소리를 낸다.
             let spoken = c.voice.as_ref().filter(|v| v.track == p.settings.voice_track(m.audio) && exists(&v.path)).filter(|v| info(&v.path).is_ok_and(|i| i.audio > 0));
             if let Some(v) = spoken { key += &format!("voice {}\n", v.path); }
-            for t in 0..m.audio {
+            for t in 0..if s.mute { 0 } else { m.audio } {
                 // 말소리 트랙과 나머지(컴퓨터 소리)는 크기를 따로 정한다.
                 let base = if t == p.settings.voice_track(m.audio) { p.settings.mic_volume } else { p.settings.system_volume };
                 let (path, track) = match spoken { Some(v) if v.track == t => (v.path.clone(), 0), _ => (c.path.clone(), t) };
-                tones.push(Tone { path, track, out: cursor, len, at: s0, volume: base * c.volume.unwrap_or(1.0), repeat: None, fade: 0.0, duck: vec![] });
+                tones.push(Tone { path, track, out: cursor, len, at: s0, speed: s.speed, volume: base * c.volume.unwrap_or(1.0), repeat: None, fade: 0.0, duck: vec![] });
             }
             let mut seg = s.clone();
             seg.out_start = cursor;
@@ -176,10 +179,10 @@ impl Plan {
             let (Some(path), Some(seg)) = (q.sound(), placed.iter().find(|s| s.end > q.start && s.start < q.end)) else { continue };
             let Ok(m) = info(path) else { continue };
             if m.audio == 0 { continue; }
-            let at = seg.out_start + (q.start - seg.start).max(0.0);
+            let at = seg.out_start + (q.start - seg.start).max(0.0) / seg.speed;
             let len = m.duration.min(q.end - q.start).min(cursor - at);
             if len <= 0.02 { continue; }
-            tones.push(Tone { path: path.clone(), track: 0, out: at, len, at: 0.0, volume: q.volume.unwrap_or(1.0), repeat: None, fade: 0.0, duck: vec![] });
+            tones.push(Tone { path: path.clone(), track: 0, out: at, len, at: 0.0, speed: 1.0, volume: q.volume.unwrap_or(1.0), repeat: None, fade: 0.0, duck: vec![] });
             key += &format!("{path}|{at}|{len}\n");
         }
         // 배경 음악: 작게 깔고, 영상보다 짧으면 되풀이하고, 끝 2초에서 줄인다.
@@ -188,7 +191,7 @@ impl Plan {
                 if m.audio > 0 && m.duration > 0.5 {
                     let from = placed.first().map_or(0.0, |s| s.out_start);
                     let duck = p.duck_curve().into_iter().map(|(t, k)| (t + from, k)).collect();
-                    tones.push(Tone { path: mp.clone(), track: 0, out: 0.0, len: cursor, at: 0.0, volume: p.settings.music_volume, repeat: Some(m.duration), fade: cursor.min(2.0), duck });
+                    tones.push(Tone { path: mp.clone(), track: 0, out: 0.0, len: cursor, at: 0.0, speed: 1.0, volume: p.settings.music_volume, repeat: Some(m.duration), fade: cursor.min(2.0), duck });
                     key += &format!("music {mp}\n");
                 }
             }
@@ -196,7 +199,7 @@ impl Plan {
         Ok(Plan { shots, tones, size: frame_size(sharp(natural, p.quality), max_height), length: cursor, settings: p.settings.clone(), layers, moving, segments: placed, key })
     }
 
-    /// 결과 시간에 보이는 조각과, 그 안에서 흐른 시간.
+    /// 결과 시간에 보이는 조각과, 그 안에서 흐른 결과 시간.
     pub fn shot(&self, out: f64) -> Option<(&Shot, f64)> {
         let i = self.shots.iter().rposition(|s| s.out <= out + 1e-9).unwrap_or(0);
         let s = self.shots.get(i)?;
@@ -206,13 +209,13 @@ impl Plan {
     pub fn output(&self, t: f64) -> f64 {
         for s in &self.segments {
             if t < s.start { return s.out_start; }
-            if t < s.end { return s.out_start + t - s.start; }
+            if t < s.end { return s.out_start + (t - s.start) / s.speed; }
         }
-        self.segments.last().map_or(0.0, |s| s.out_start + s.end - s.start)
+        self.segments.last().map_or(0.0, Segment::out_end)
     }
     /// 결과 시간 → 타임라인 시간.
     pub fn source(&self, out: f64) -> f64 {
-        for s in &self.segments { if out < s.out_start + s.end - s.start { return s.start + (out - s.out_start).max(0.0); } }
+        for s in &self.segments { if out < s.out_end() { return s.start + (out - s.out_start).max(0.0) * s.speed; } }
         self.segments.last().map_or(0.0, |s| s.end)
     }
 }
@@ -247,7 +250,7 @@ mod tests {
         assert!(b.previous.is_none() && b.seg.after_cut && a.seg.before_cut);
         // 소리: 조각마다 마이크와 컴퓨터 소리.
         assert_eq!(plan.tones.len(), 4);
-        assert_eq!(plan.tones[1], Tone { path: fake.path("s.mp4"), track: 1, out: 0.0, len: 7.0, at: 3.0, volume: 1.0, repeat: None, fade: 0.0, duck: vec![] });
+        assert_eq!(plan.tones[1], Tone { path: fake.path("s.mp4"), track: 1, out: 0.0, len: 7.0, at: 3.0, speed: 1.0, volume: 1.0, repeat: None, fade: 0.0, duck: vec![] });
         // 시간 바꾸기.
         assert_eq!(plan.output(5.0), 2.0);
         assert_eq!(plan.output(11.0), 7.0);

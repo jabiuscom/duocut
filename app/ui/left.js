@@ -65,7 +65,8 @@ const PANELS = {
   text() {
     const t = (name, text, o) => el('button', { className: 'preset ' + (o.cls || ''), onclick: async () => after(idOf(await run('add_text', { kind: 'title', text, ...span(), ...o.a }, true))) }, name);
     return [section(tx('제목'), t(tx('큰 제목'), tx('제목'), { cls: 'big', a: { place: 'center', scale: 1.3 } }), t(tx('위쪽 제목'), tx('제목'), { a: { place: 'top' } }), t(tx('강조한 제목'), tx('이것이 *핵심*입니다'), { a: { place: 'center' } }), t(tx('왼쪽 아래 이름표'), tx('이름'), { cls: 'small', a: { place: 'bottomLeft', scale: .7 } })),
-      section(tx('움직이는 글자'), btn(tx('모션 그래픽 만들기'), () => { made.kind = 'motion'; go('make'); }, 'wide')), hint(tx('표시한 구간이 있으면 그 구간에, 없으면 재생 위치부터 3초 동안 놓입니다. 미리보기에서 끌어 옮기고 모서리로 크기를 바꿉니다. *별표*로 감싸면 강조 색이 됩니다.'))];
+      section(tx('움직이는 글자'), btn(tx('모션 그래픽 만들기'), () => { made.kind = 'motion'; go('make'); }, 'wide')), hint(tx('표시한 구간이 있으면 그 구간에, 없으면 재생 위치부터 3초 동안 놓입니다. 미리보기에서 끌어 옮기고 모서리로 크기를 바꿉니다. *별표*로 감싸면 강조 색이 됩니다.')),
+      section(tx('속도'), paceChips(null), hint(tx('눈금자를 끌어 구간을 표시하거나 타임라인의 영상을 고른 뒤 누르세요.')))];
   },
   script() {
     if (!st.hasWords) return [section(tx('대본으로 편집하기'), hint(tx('말한 내용을 글로 바꿔 보여 줍니다. 글을 지우면 그 말이 나오는 영상도 함께 잘립니다.')), spoken(), ...hearing(tx('대본 만들기'), 'make_transcript'))];

@@ -28,7 +28,8 @@ impl Room {
 impl Drop for Room {
     fn drop(&mut self) {
         for f in self.made.lock().unwrap_or_else(|e| e.into_inner()).iter() { let _ = std::fs::remove_file(f); }
-        for d in ["/blank", ""] { let _ = std::fs::remove_dir(format!("{}{d}", self.dir)); }   // 비어 있을 때만 지워진다
+        for f in std::fs::read_dir(format!("{}/pace", self.dir)).into_iter().flatten().flatten().filter(|f| f.path().extension().is_some_and(|e| e == "caf")) { let _ = std::fs::remove_file(f.path()); }
+        for d in ["/blank", "/pace", ""] { let _ = std::fs::remove_dir(format!("{}{d}", self.dir)); }   // 비어 있을 때만 지워진다
     }
 }
 
@@ -572,4 +573,49 @@ fn 목소리와_음악_줄이기가_두_엔진에서_같다() {
     for x in [&a, &b] { assert!((x.len() as f64 / 48000.0 - 8.0).abs() < 0.1 && (has(x, 440.0, 4.0) - 0.2).abs() < 0.02, "{} {}", x.len(), has(x, 440.0, 4.0)); }
     assert_eq!(e.recording(), None);
     assert!(e.record_stop().is_err());
+}
+
+/// 속도를 바꾼 구간에서도 장면과 소리가 함께 가고, 목소리의 높낮이는 그대로이고, 그 뒤가 밀리지 않는다. 두 엔진이 같다.
+#[test]
+fn 빠르기를_바꿔도_소리와_장면이_함께_간다() {
+    let Some(room) = Room::new("속도") else { return };
+    let (src, face, out) = (room.path("번쩍.mp4"), room.path("얼굴.mp4"), room.path("결과.mp4"));
+    // 2초마다 0.5초씩 하얗게 번쩍이면서 삐 소리가 난다. 얼굴 쪽은 같은 때에 빨갛다.
+    film(&["-f", "lavfi", "-i", "color=black:s=640x360:r=30:d=16,drawbox=c=white:t=fill:enable='lt(mod(t,2),0.5)'", "-f", "lavfi", "-i", "aevalsrc='0.5*sin(2*PI*1000*t)*lt(mod(t,2),0.5)':s=48000:d=16"], "", &["-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "192k"], &src);
+    film(&["-f", "lavfi", "-i", "color=blue:s=640x360:r=30:d=16,drawbox=c=red:t=fill:enable='lt(mod(t,2),0.5)'"], "", &[], &face);
+    let mut p = Project::new(&src, Some(&face), 16.0, 16.0);
+    p.set_layout(12.0, 16.0, Layout::ScreenOnly);
+    p.settings.remove_background = false;
+    p.proposals.push(Proposal::manual(Kind::Cut, 0.0, 1.0));
+    p.set_speed(3.0, 11.0, 2.0, false);
+    p.set_speed(11.0, 13.0, 0.5, false);
+    export("속도", &p, &out);
+    let segs = p.segments();
+    let want: Vec<f64> = [2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0].iter().map(|t| Project::out_time(&segs, *t)).collect();
+    assert_eq!(want, [1.0, 2.5, 3.5, 4.5, 5.5, 8.0, 11.0]);
+    let starts = |on: Vec<bool>, step: f64| -> Vec<f64> { (1..on.len()).filter(|&i| on[i] && !on[i - 1]).map(|i| i as f64 * step).collect() };
+    let same = |what: &str, got: Vec<f64>, slack: f64| { assert_eq!(got.len(), want.len(), "{what}: {got:?}"); for (a, b) in got.iter().zip(&want) { assert!((a - b).abs() < slack, "{what}: {b}초 대신 {a:.3}초"); } };
+    let shots = frames(&out, 32, 18);
+    assert!((shots.len() as f64 / 30.0 - 13.0).abs() < 0.07, "{}장", shots.len());
+    same("장면", starts(shots.iter().map(|f| f[0] > 128).collect(), 1.0 / 30.0), 0.04);
+    // 얼굴은 오른쪽 아래에 있다. 화면이 하얄 때 얼굴은 빨갛다(초록이 없다).
+    for (i, f) in shots.iter().enumerate().filter(|(i, _)| (*i as f64) < 7.0 * 30.0) { let c = &f[(15 * 32 + 27) * 3..][..3]; assert!(if f[0] > 128 { c[0] > 150 && c[2] < 100 } else { c[2] > 150 && c[0] < 100 } , "{i}번째 장면: {c:?}, 화면 {}", f[0]); }
+    let o = Command::new("ffmpeg").args(["-v", "error", "-i", &out, "-ac", "1", "-ar", "48000", "-f", "f32le", "-"]).output().unwrap().stdout;
+    let mac: Vec<f32> = o.chunks_exact(4).map(|x| f32::from_le_bytes(x.try_into().unwrap())).collect();
+    let media: std::sync::Arc<dyn duocut_engine::soft::media::Media> = std::sync::Arc::new(Ff::find().unwrap());
+    let plan = duocut_engine::soft::plan::Plan::new(&p, &*media, None).unwrap();
+    assert!((plan.length - 13.0).abs() < 1e-6);
+    let soft: Vec<f32> = duocut_engine::soft::mix::Mixer::new(media, &plan).read(0, 48000 * 13).chunks_exact(2).map(|f| f[0]).collect();
+    for (name, x) in [("맥", &mac), ("공통", &soft)] {
+        let loud: Vec<bool> = x.chunks(480).map(|c| (c.iter().map(|v| v * v).sum::<f32>() / c.len() as f32).sqrt() > 0.12).collect();
+        same(name, starts(loud, 0.01), 0.05);
+        for t in [1.1, 2.55, 4.55, 8.2, 11.1] { let c = &x[(t * 48000.0) as usize..][..7200]; let n = c.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count(); assert!((147..=153).contains(&n), "{name} {t}초: 높낮이가 바뀌었다 {n}"); }
+    }
+    // 소리를 끈 구간은 조용하고, 그 뒤의 소리는 그대로다.
+    p.set_speed(3.0, 11.0, 4.0, true);
+    export("소리 끔", &p, &out);
+    let o = Command::new("ffmpeg").args(["-v", "error", "-i", &out, "-ac", "1", "-ar", "48000", "-f", "f32le", "-"]).output().unwrap().stdout;
+    let x: Vec<f32> = o.chunks_exact(4).map(|x| f32::from_le_bytes(x.try_into().unwrap())).collect();
+    let top = |a: f64, b: f64| x[(a * 48000.0) as usize..(b * 48000.0) as usize].iter().fold(0f32, |m, v| m.max(v.abs()));
+    assert!((x.len() as f64 / 48000.0 - 11.0).abs() < 0.07 && top(2.05, 3.95) < 0.01 && top(1.1, 1.4) > 0.4 && top(6.1, 6.8) > 0.4, "{} {} {} {}", x.len(), top(2.05, 3.95), top(1.1, 1.4), top(6.1, 6.8));
 }

@@ -1970,5 +1970,16 @@ window.EN = {
 "화면 비율": "Shape",
 "해상도": "Resolution",
 "4K로 내보내면 글자는 또렷해지지만, 작게 찍은 영상이 더 선명해지지는 않습니다. 내보내는 시간도 길어집니다.": "4K makes text sharper, but footage recorded smaller does not gain detail. Exporting also takes longer.",
-"해상도는 original, 1080p, 4k 중 하나입니다": "Resolution must be original, 1080p or 4k"
+"해상도는 original, 1080p, 4k 중 하나입니다": "Resolution must be original, 1080p or 4k",
+"속도": "Speed",
+"소리 끔": "muted",
+"빠르게·느리게": "Speed up or slow down",
+"이 구간의 소리 끄기": "Mute this range",
+"먼저 구간을 표시하거나 타임라인의 영상을 고르세요.": "Mark a range or select a clip on the timeline first.",
+"눈금자를 끌어 구간을 표시하거나 타임라인의 영상을 고른 뒤 누르세요.": "Drag on the ruler to mark a range, or select a clip on the timeline, then choose a speed.",
+"목소리의 높낮이는 그대로 두고 빠르기만 바꿉니다. 자막과 얼굴도 함께 따라가고, 따로 넣은 소리와 음악은 원래 빠르기로 나옵니다.": "Changes the speed and keeps the pitch of voices. Captions and your face follow along; sounds and music you added play at their normal speed.",
+"빠르기는 0.25에서 8 사이여야 합니다": "Speed must be between 0.25 and 8",
+"빠르기를 바꿨습니다 (id {0})": "Speed changed (id {0})",
+"원래 빠르기로 되돌렸습니다": "Back to normal speed",
+"속도에는 쓸 수 없는 값입니다": "That value does not apply to speed"
 };

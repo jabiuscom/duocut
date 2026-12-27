@@ -17,7 +17,8 @@ impl Layout {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum Kind { Sync, Cut, Layout, Caption, Text, Effect, Image, Sound }
+/// Speed는 그 구간을 빠르게(또는 느리게) 돌린다. 빠르기는 scale이고, volume이 0이면 그동안 영상의 소리를 끈다.
+pub enum Kind { Sync, Cut, Layout, Caption, Text, Effect, Image, Sound, Speed }
 impl Kind {
     /// 검토 목록에 나오는 종류. 나머지는 타임라인 레이어다.
     pub fn reviewable(self) -> bool { matches!(self, Kind::Sync | Kind::Cut | Kind::Layout) }
@@ -175,7 +176,16 @@ impl Spoken { pub fn mid(&self) -> f64 { (self.s + self.e) / 2.0 } }
 pub struct Segment {
     pub start: f64, pub end: f64, pub layout: Layout, pub out_start: f64,
     pub after_cut: bool, pub before_cut: bool, pub clip: usize, pub run: usize,
+    /// 이 조각을 돌리는 빠르기(1이 원래대로)와, 그동안 영상의 소리를 끄는지
+    pub speed: f64, pub mute: bool,
 }
+impl Segment {
+    /// 결과 영상에서의 길이와 끝나는 자리
+    pub fn out_len(&self) -> f64 { (self.end - self.start) / self.speed }
+    pub fn out_end(&self) -> f64 { self.out_start + self.out_len() }
+}
+/// 구간을 돌릴 수 있는 빠르기. 맥 엔진(Model.swift)과 같다.
+pub const SPEED: (f64, f64) = (0.25, 8.0);
 
 /// 영상을 옮기고 나눌 때 쓰는 조각.
 #[derive(Clone, Debug)]
@@ -297,11 +307,11 @@ impl Project {
 
     /// 타임라인 시간이 결과 영상(인트로는 빼고)에서 몇 초인지. 잘린 곳이면 그 뒤에 이어지는 자리다.
     pub fn out_time(segs: &[Segment], t: f64) -> f64 {
-        segs.iter().find(|s| t < s.end).or(segs.last()).map_or(0.0, |s| s.out_start + (t - s.start).clamp(0.0, s.end - s.start))
+        segs.iter().find(|s| t < s.end).or(segs.last()).map_or(0.0, |s| s.out_start + (t - s.start).clamp(0.0, s.end - s.start) / s.speed)
     }
     /// 결과 영상의 t초가 타임라인에서 몇 초인지. 끝을 넘으면 넘은 만큼 더한다.
     pub fn edit_time(segs: &[Segment], t: f64) -> f64 {
-        segs.iter().find(|s| t < s.out_start + s.end - s.start).or(segs.last()).map_or(t, |s| s.start + (t - s.out_start).max(0.0))
+        segs.iter().find(|s| t < s.out_end()).or(segs.last()).map_or(t, |s| if t < s.out_end() { s.start + (t - s.out_start).max(0.0) * s.speed } else { s.end + t - s.out_end() })
     }
     /// 말하는 동안 음악을 줄이는 곡선: (결과 시간, 배율)의 꺾이는 점들. 점과 점 사이는 곧게 잇는다. 줄이지 않으면 비어 있다.
     /// 두 엔진이 이것을 그대로 쓴다. 맥 엔진에는 편집과 함께 넘겨준다(engine/src/mac.rs).
@@ -313,14 +323,14 @@ impl Project {
         let mut v: Vec<(f64, f64)> = vec![];
         for g in &segs {
             let c = &track[g.clip];
-            if s.mic_volume * c.volume.unwrap_or(1.0) <= 0.01 { continue; }   // 꺼 둔 말에는 줄이지 않는다
+            if g.mute || s.mic_volume * c.volume.unwrap_or(1.0) <= 0.01 { continue; }   // 꺼 둔 말에는 줄이지 않는다
             let shift = c.start - starts[g.clip];
             for r in self.speech.iter().filter_map(|m| m.get(&c.path)).flatten() {
                 let (a, b) = (r.0.max(g.start + shift), r.1.min(g.end + shift));
-                if b - a > 0.05 { v.push((g.out_start + a - g.start - shift, g.out_start + b - g.start - shift)); }
+                if b - a > 0.05 { v.push((g.out_start + (a - g.start - shift) / g.speed, g.out_start + (b - g.start - shift) / g.speed)); }
             }
         }
-        let end = segs.last().map_or(0.0, |g| g.out_start + g.end - g.start);
+        let end = segs.last().map_or(0.0, Segment::out_end);
         for q in self.proposals.iter().filter(|q| q.active() && q.speaks() && q.volume.unwrap_or(1.0) > 0.01) {
             let a = Self::out_time(&segs, q.start);
             if a < end { v.push((a, end.min(a + q.end - q.start))); }
@@ -378,7 +388,10 @@ impl Project {
         }
         if cursor < self.duration { keeps.push((cursor, self.duration)); }
         let layouts: Vec<&Proposal> = self.proposals.iter().filter(|p| p.kind == Kind::Layout && p.active()).collect();
-        let marks: Vec<f64> = layouts.iter().flat_map(|p| [p.start, p.end]).chain(starts.iter().copied()).collect();
+        let paces: Vec<&Proposal> = self.proposals.iter().filter(|p| p.kind == Kind::Speed && p.active()).collect();
+        // 겹치면 나중에 넣은 것을 따른다.
+        let pace_at = |t: f64| paces.iter().rev().find(|p| t >= p.start && t < p.end).map_or((1.0, false), |p| (p.scale.unwrap_or(1.0).clamp(SPEED.0, SPEED.1), p.volume.is_some_and(|v| v <= 0.0)));
+        let marks: Vec<f64> = layouts.iter().chain(&paces).flat_map(|p| [p.start, p.end]).chain(starts.iter().copied()).collect();
         let clip_at = |t: f64| starts.iter().rposition(|&a| a <= t + 0.0005).unwrap_or(0);
         let layout_at = |t: f64| {
             if track.get(clip_at(t)).map_or(true, |c| c.face.is_none()) { return Layout::ScreenOnly; }
@@ -396,11 +409,11 @@ impl Project {
             for w in pts.windows(2) {
                 let (a, b) = (w[0], w[1]);
                 if b - a < 0.05 { continue; }
-                let (l, c) = (layout_at((a + b) / 2.0), clip_at((a + b) / 2.0));
+                let (l, c, (speed, mute)) = (layout_at((a + b) / 2.0), clip_at((a + b) / 2.0), pace_at((a + b) / 2.0));
                 match out.last_mut() {
-                    Some(last) if last.layout == l && last.clip == c && (last.end - a).abs() < 0.0005 => last.end = b,
+                    Some(last) if last.layout == l && last.clip == c && last.speed == speed && last.mute == mute && (last.end - a).abs() < 0.0005 => last.end = b,
                     _ => {
-                        let mut seg = Segment { start: a, end: b, layout: l, out_start: out_cursor, after_cut: false, before_cut: false, clip: c, run };
+                        let mut seg = Segment { start: a, end: b, layout: l, out_start: out_cursor, after_cut: false, before_cut: false, clip: c, run, speed, mute };
                         if out.len() > first {
                             let last = out.last_mut().unwrap();
                             if last.clip != c {
@@ -414,7 +427,7 @@ impl Project {
                         out.push(seg);
                     }
                 }
-                out_cursor += b - a;
+                out_cursor += (b - a) / speed;
             }
             if out.len() > first {
                 if n > 0 { out[first].after_cut = true; }
@@ -515,6 +528,22 @@ impl Project {
         self.proposals = out;
     }
 
+    /// 구간의 빠르기를 정한다. 겹치는 부분에서는 새 것이 이기고, 1이면 원래대로 돌린다. 넣은 것의 id를 준다.
+    pub fn set_speed(&mut self, a: f64, b: f64, speed: f64, mute: bool) -> Option<String> {
+        let mut out = vec![];
+        for q in self.proposals.drain(..) {
+            if q.kind != Kind::Speed || q.end <= a || q.start >= b { out.push(q); continue; }
+            if a - q.start >= 0.05 { let mut x = q.clone(); x.end = a; out.push(x); }
+            if q.end - b >= 0.05 { let mut x = q.clone(); if a - q.start >= 0.05 { x.id = new_id(); } x.start = b; out.push(x); }
+        }
+        let speed = speed.clamp(SPEED.0, SPEED.1);
+        let new = (speed != 1.0 || mute).then(|| Proposal { scale: Some(speed), volume: mute.then_some(0.0), ..Proposal::manual(Kind::Speed, a, b) });
+        let id = new.as_ref().map(|q| q.id.clone());
+        out.extend(new);
+        self.proposals = out;
+        id
+    }
+
     /// 구간의 영상과 그 위의 항목을 그대로 담는다.
     pub fn copy_range(&self, a: f64, b: f64) -> Clipboard {
         let mut c = self.clone();
@@ -606,6 +635,31 @@ impl Shape {
 mod tests {
     use super::*;
     #[test]
+    fn 빠르게_돌린_구간은_결과에서_짧아진다() {
+        let mut p = Project::new("/a/s.mp4", None, 20.0, 0.0);
+        p.proposals.push(Proposal::manual(Kind::Cut, 0.0, 2.0));
+        let id = p.set_speed(4.0, 12.0, 4.0, true).unwrap();
+        let segs = p.segments();
+        assert_eq!(segs.iter().map(|s| (s.start, s.end, s.out_start, s.speed, s.mute)).collect::<Vec<_>>(), [(2.0, 4.0, 0.0, 1.0, false), (4.0, 12.0, 2.0, 4.0, true), (12.0, 20.0, 4.0, 1.0, false)]);
+        assert!(segs.iter().skip(1).all(|s| !s.after_cut && s.run == segs[0].run), "빠르기가 바뀌는 곳은 자른 곳이 아니다");
+        for (t, o) in [(3.0, 1.0), (4.0, 2.0), (8.0, 3.0), (12.0, 4.0), (20.0, 12.0)] { assert_eq!(Project::out_time(&segs, t), o); assert_eq!(Project::edit_time(&segs, o), t); }
+        assert_eq!(Project::edit_time(&segs, 13.0), 21.0);
+        // 겹쳐 정하면 새 것이 이기고, 1배로 정하면 그 부분만 원래대로 돌아온다.
+        p.set_speed(6.0, 8.0, 0.5, false);
+        assert_eq!(p.segments().iter().map(|s| s.speed).collect::<Vec<_>>(), [1.0, 4.0, 0.5, 4.0, 1.0]);
+        assert!(p.proposals.iter().any(|q| q.id == id && q.end == 6.0));
+        assert!(p.set_speed(0.0, 20.0, 1.0, false).is_none());
+        assert!(p.proposals.iter().all(|q| q.kind != Kind::Speed) && p.segments().len() == 1);
+        // 너무 큰 값은 쓸 수 있는 데까지만 쓰고, 영상을 옮기면 함께 따라간다.
+        p.set_speed(4.0, 6.0, 99.0, false);
+        assert_eq!(p.segments()[1].speed, 8.0);
+        p.move_range(4.0, 6.0, 20.0);
+        let s = p.segments(); let l = s.last().unwrap();
+        assert_eq!((l.start, l.end, l.speed), (18.0, 20.0, 8.0));
+        assert!(p.spoken_layers().is_empty(), "그리는 레이어가 아니다");
+    }
+
+    #[test]
     fn 빈_프로젝트는_놓는_만큼_늘어난다() {
         let mut p = Project::new("project-a", None, 0.0, 0.0);
         p.clips = Some(vec![]);
@@ -633,7 +687,7 @@ mod tests {
             Clip { id: "a".into(), path: "/a/화면.mov".into(), face: Some("/a/얼굴.mov".into()), start: 0.0, end: 1800.25, offset: None, volume: None, voice: None },
             Clip { id: "b".into(), path: "/a/둘.mp4".into(), face: None, start: 12.5, end: 12.7, offset: Some(v(-10.0, 10.0)), volume: Some(v(0.0, 2.0)), voice: None }]);
         p.duration = p.track().iter().map(Clip::length).sum();
-        for (i, k) in [Kind::Cut, Kind::Layout, Kind::Caption, Kind::Text, Kind::Effect, Kind::Image, Kind::Sound].into_iter().enumerate() {
+        for (i, k) in [Kind::Cut, Kind::Layout, Kind::Caption, Kind::Text, Kind::Effect, Kind::Image, Kind::Sound, Kind::Speed].into_iter().enumerate() {
             let mut q = Proposal::manual(k, i as f64, i as f64 + 0.05).note("메모");
             (q.scale, q.x, q.y, q.volume, q.trim, q.fade, q.text, q.path) = (Some(v(0.05, 5.0)), Some(v(0.02, 0.98)), Some(v(0.02, 0.98)), Some(v(0.0, 2.0)), Some(v(0.0, 7200.0)), Some(v(0.0, 3.0)), Some("글".into()), Some("/a/b.png".into()));
             p.proposals.push(q);

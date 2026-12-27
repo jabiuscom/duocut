@@ -3,7 +3,7 @@
 let rightKey = '';
 function drawRight() {
   if (!st.open) return;
-  const box = $('right'), who = JSON.stringify(sel), key = JSON.stringify([sel, item(), clip(), conf(), st.canvas, st.background, st.name, st.syncOffset, st.clips?.length, st.outputDuration, sel.lane && proj().proposals.length]);
+  const box = $('right'), who = JSON.stringify(sel), key = JSON.stringify([sel, item(), clip(), conf(), st.canvas, st.background, st.name, st.syncOffset, st.clips?.length, st.outputDuration, sel.lane && proj().proposals.length, clip() && proj().proposals.filter(q => q.kind === 'speed')]);
   if (key === rightKey) return;
   // 글을 쓰거나 막대를 끄는 동안에는 다시 그리지 않는다. 다른 것을 골랐으면 그린다.
   if (who === box.dataset.who && box.contains(document.activeElement) && document.activeElement.matches('textarea,input:not([type=checkbox])')) return;
@@ -19,15 +19,17 @@ $('right').addEventListener('focusout', e => { if (e.target.matches('textarea,in
 
 /** here: 재생 위치를 그 값의 시간으로 (영상이 쓰는 구간은 파일 안의 시간이다) */
 const nudge = (label, t, f, here = () => now, step = .1) => line(label, el('span', { className: 'num', textContent: mmss(t) }), tool('minus', step + tx('초 앞으로'), () => f(t - step), { size: 12 }), tool('plus', step + tx('초 뒤로'), () => f(t + step), { size: 12 }), tool('here', tx('재생 위치로 맞춤'), () => f(here()), { size: 12 }));
+const PACE_HINT = '목소리의 높낮이는 그대로 두고 빠르기만 바꿉니다. 자막과 얼굴도 함께 따라가고, 따로 넣은 소리와 음악은 원래 빠르기로 나옵니다.';
 function itemProps(q) {
   const up = a => run('update_layer', { id: q.id, ...a }, true), rev = ['sync', 'cut', 'layout'].includes(q.kind), out = [];
   if (rev) out.push(section(tx('제안'), hint(told(q.note) || tx('직접 넣은 것입니다.')), chips({ accepted: tx('승인'), pending: tx('대기'), rejected: tx('거절') }, q.status, v => run('review_proposals', { action: { accepted: 'accept', pending: 'pending', rejected: 'reject' }[v], ids: [q.id] }, true))));
   if (q.kind === 'sync') out.push(syncProps());
   else out.push(section(tx('시간'), nudge(tx('시작'), q.start, v => up({ start: v })), nudge(tx('끝'), q.end, v => up({ end: v })), line(tx('길이'), el('span', { className: 'num', textContent: (q.end - q.start).toFixed(1) + tx('초') })),
-    rev || q.kind === 'sound' ? null : slider(tx('나타남·사라짐'), q.fade ?? (q.kind === 'image' ? .2 : q.effect === 'zoom' ? .4 : .25), 0, 2, .05, v => up({ fade: v }), v => v ? v.toFixed(2) + tx('초') : tx('바로'))));
+    rev || q.kind === 'sound' || q.kind === 'speed' ? null : slider(tx('나타남·사라짐'), q.fade ?? (q.kind === 'image' ? .2 : q.effect === 'zoom' ? .4 : .25), 0, 2, .05, v => up({ fade: v }), v => v ? v.toFixed(2) + tx('초') : tx('바로'))));
   if (q.text != null) out.push(section(tx('글자'), el('textarea', { rows: 3, value: q.text, maxLength: 300, oninput: (send => e => { if (e.target.value.trim()) send({ text: e.target.value }); })(pump(a => invoke('tool', { name: 'update_layer', args: { id: q.id, ...a } }))) }), hint(tx('강조할 말은 *별표*로 감싸세요. 예: 오늘은 *무료*입니다'))));
   if (q.kind === 'caption' || q.kind === 'text') out.push(section(tx('모양'), styleSwatches(q.style, conf().captionAccent, v => up({ style: v }), tx('전체 설정')), slider(tx('크기'), q.scale ?? 1, .3, 3, .05, v => up({ scale: v }))));
   if (q.kind === 'effect') out.push(section(tx('효과'), chips(EFFECT, q.effect, v => up({ effect: v })), q.effect === 'zoom' ? slider(tx('배율'), q.scale ?? 1.3, 1.05, 3, .05, v => up({ scale: v }), v => v.toFixed(2) + tx('배')) : null));
+  if (q.kind === 'speed') out.push(section(tx('속도'), paceChips(q.scale ?? 1), slider(tx('배율'), q.scale ?? 1, .25, 8, .05, v => up({ scale: v }), times), toggleBox(tx('이 구간의 소리 끄기'), q.volume === 0, v => up({ volume: v ? 0 : 1 })), hint(tx(PACE_HINT))));
   if (q.kind === 'image') out.push(section(tx('그림'), el('div', { className: 'file' }, thumb(q.path), el('div', { title: base(q.path) }, called(q.path))), slider(tx('크기'), q.scale ?? .15, .05, 1, .01, v => up({ scale: v })), btn(tx('다른 파일로 바꾸기…'), async () => { const f = await pickFiles(tx('바꿀 파일을 고르세요'), ['image', 'video']); if (f[0]) up({ path: f[0] }); })));
   if (q.kind === 'sound') out.push(section(tx('소리'), el('div', { className: 'file' }, icon('sound', 18), el('div', { title: base(q.path) }, called(q.path))), slider(tx('소리 크기'), q.volume ?? 1, 0, 2, .05, v => up({ volume: v })), hint(tx('시작한 자리부터 끊기지 않고 나옵니다. 뒤에 잘린 구간이 있어도 소리는 이어집니다.'))), voiceMore());
   if (['caption', 'text', 'image'].includes(q.kind)) {
@@ -41,6 +43,7 @@ function clipProps(c) {
   const up = a => run('edit_clip', { id: c.id, ...a }, true), n = st.clips.length, inFile = () => c.fileStart + now - c.start;
   return [section(tx('영상'), el('div', { className: 'file' }, c.blank ? null : thumb(c.path), el('div', {}, c.name, el('small', { textContent: tx`${c.index + 1}번째 · ${(c.end - c.start).toFixed(1)}초` }))), el('div', { className: 'two' }, btn(tx('◀ 앞으로'), () => run('move_clip', { id: c.id, index: c.index - 1 }, true), '', !c.index), btn(tx('뒤로 ▶'), () => run('move_clip', { id: c.id, index: c.index + 1 }, true), '', c.index === n - 1))),
     section(tx('파일에서 쓰는 구간'), nudge(tx('시작'), c.fileStart, v => up({ fileStart: clamp(v, 0, c.fileEnd - .1) }), inFile), nudge(tx('끝'), c.fileEnd, v => up({ fileEnd: v }), inFile), hint(tx('타임라인의 영상 막대 양 끝을 끌어도 됩니다. 막대 가운데를 끌면 순서가 바뀝니다.'))),
+    c.blank ? null : section(tx('속도'), paceChips(paceAt((c.start + c.end) / 2)?.scale ?? 1), hint(tx(PACE_HINT))),
     c.blank ? null : section(tx('소리'), slider(tx('소리 크기'), c.volume, 0, 2, .05, v => up({ volume: v })), voiceMore()),
     c.face ? section(tx('얼굴 영상'), el('div', { className: 'file' }, thumb(c.face), el('div', {}, base(c.face))), offset(tx('싱크'), c.faceOffset, v => up({ faceOffset: v })), btn(tx('얼굴 빼기'), () => run('drop_face', { path: c.face }))) : null,
     section(null, el('div', { className: 'two' }, btn(tx('다른 파일로 바꾸기…'), async () => { const f = await pickFiles(tx('바꿀 영상을 고르세요'), ['video']); if (f[0]) run('replace_clip', { id: c.id, path: f[0] }, true); }), btn(tx('복제'), dupSel), btn(tx('지우기'), removeSel, 'bad')))];

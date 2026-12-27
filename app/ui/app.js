@@ -14,7 +14,7 @@ const MADE = { Motion: '모션 그래픽', Image: '이미지', Video: '영상', 
 const called = p => { const m = /^(모션 그래픽|이미지|영상|음성|효과음|배경 음악|Motion|Image|Video|Voice|SFX|Music)_(.*)_[0-9a-f]{8}\.\w+$/.exec(base(p)); return m ? [told(MADE[m[1]] || m[1]), m[2].replace(/-/g, ' ')].filter(Boolean).join(' · ') : base(p); };
 const MAC = navigator.platform.startsWith('Mac'), CMD = MAC ? '⌘' : 'Ctrl+', SHIFT = MAC ? '⇧' : 'Shift+', VAULT = MAC ? tx('이 맥의 키체인') : tx('이 컴퓨터의 자격 증명 관리자');
 
-const KIND = { sync: tx('싱크'), cut: tx('자르기'), layout: tx('화면 구성'), caption: tx('자막'), text: tx('제목'), effect: tx('효과'), image: tx('이미지'), sound: tx('소리') };
+const KIND = { sync: tx('싱크'), cut: tx('자르기'), layout: tx('화면 구성'), caption: tx('자막'), text: tx('제목'), effect: tx('효과'), image: tx('이미지'), sound: tx('소리'), speed: tx('속도') };
 const LAYOUT = { pip: tx('화면+얼굴'), screenOnly: tx('화면만'), faceFull: tx('얼굴 크게') };
 const EFFECT = { zoom: tx('확대'), mono: tx('흑백'), vivid: tx('선명하게'), warm: tx('따뜻하게'), blur: tx('흐리게') };
 const STYLES = { box: tx('상자'), plain: tx('그림자'), outline: tx('외곽선'), color: tx('색 글자'), bar: tx('밝은 상자'), neon: tx('네온'), karaoke: tx('따라 칠하기'), word: tx('말하는 단어'), pop: tx('한 단어씩') };
@@ -24,7 +24,7 @@ const BLANKS = { '#101014': tx('검정'), '#FFFFFF': tx('흰색'), '#14213D': tx
 const SHAPES = { wide: tx('가로'), square: tx('정사각'), tall: tx('세로') };
 
 const ICONS = {
-  rank: 'M3 21V12h6v9M9 21V5h6v16M15 21v-6h6v6M2 21h20', grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01', mute: 'M4 9v6h4l5 4V5L8 9zM17 9l5 6M22 9l-5 6',
+  speed: 'M4 18a9 9 0 1116 0M12 15l4-6M12 15h.01M4 18h2M18 18h2', rank: 'M3 21V12h6v9M9 21V5h6v16M15 21v-6h6v6M2 21h20', grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01', mute: 'M4 9v6h4l5 4V5L8 9zM17 9l5 6M22 9l-5 6',
   undo: 'M4 9h10a6 6 0 010 12H8M4 9l5-5M4 9l5 5', redo: 'M20 9H10a6 6 0 000 12h6M20 9l-5-5M20 9l-5 5', play: 'M8.5 5.5v13L19 12z', pause: 'M7 4v16M17 4v16', back: 'M12 6l-6 6 6 6M19 6l-6 6 6 6', fwd: 'M12 6l6 6-6 6M5 6l6 6-6 6',
   media: 'M4 5h16v14H4zM4 9h16M4 15h16M9 5v4M15 5v4M9 15v4M15 15v4', asset: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5', text: 'M5 6V4h14v2M12 4v16M9 20h6', caption: 'M3 5h18v14H3zM7 14h5M15 14h2M7 10h3', effect: 'M12 3l2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4z', trans: 'M3 6l8 6-8 6zM21 6l-8 6 8 6z',
   audio: 'M9 18V6l11-2v12M9 18a3 3 0 11-6 0 3 3 0 016 0zM20 16a3 3 0 11-6 0 3 3 0 016 0z', script: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h4', make: 'M4 20L15 9M13 4l1 3 3 1-3 1-1 3-1-3-3-1 3-1zM19 12l.7 1.8 1.8.7-1.8.7L19 17l-.7-1.8-1.8-.7 1.8-.7z', fix: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4', ai: 'M4 5h16v11H11l-5 4v-4H4zM9 10h.01M12 10h.01M15 10h.01',

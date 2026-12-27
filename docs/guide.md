@@ -26,6 +26,8 @@ You only need to know four places in the editor. The tools are at the top left, 
 
 ![1 is Clean up in one go, 2 is a darkened cut in the timeline, 3 is the button that brings it back](images/guide-auto.jpg)
 
+To hurry through a dull part instead of cutting it, drag on the ruler to mark it, press `Speed` above the timeline and pick from 0.5× to 8×. For a whole clip, select the clip first. Voices keep their pitch, and captions and your face follow along. Select the bar on the speed row to fine-tune it (0.25× to 8×), mute that part, drag its ends or delete it. Sounds and music you added play at their normal speed.
+
 Pressed the wrong thing? `⌘Z`. You can undo up to 100 steps, and the original recordings are never changed. Saving is automatic.
 
 ## 3. Cut by text

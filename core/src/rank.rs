@@ -95,7 +95,7 @@ impl Project {
         self.clips = Some(order.iter().map(|&i| Clip { id: new_id(), path: r.items[i].path.clone(), face: None, start: parts[i].start, end: parts[i].end, offset: None, volume: Some(if r.items[i].mute { 0.0 } else { parts[i].volume }), voice: None }).collect());
         self.duration = self.track().iter().map(Clip::length).sum();
         let all = self.duration;
-        self.proposals.retain_mut(|q| { q.end = q.end.min(all); q.note != NOTE && q.kind != Kind::Cut && q.kind != Kind::Layout && q.start < q.end - 0.05 });
+        self.proposals.retain_mut(|q| { q.end = q.end.min(all); q.note != NOTE && !matches!(q.kind, Kind::Cut | Kind::Layout | Kind::Speed) && q.start < q.end - 0.05 });
         let starts = self.clip_starts();
         let mut text = |a: f64, b: f64, t: String, scale: f64, y: f64, place: Place, fade: f64| {
             let mut q = Proposal::manual(Kind::Text, a, b).note(NOTE);

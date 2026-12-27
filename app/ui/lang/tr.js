@@ -1968,5 +1968,16 @@ window.PACK = {
 "화면 비율": "Oran",
 "해상도": "Çözünürlük",
 "4K로 내보내면 글자는 또렷해지지만, 작게 찍은 영상이 더 선명해지지는 않습니다. 내보내는 시간도 길어집니다.": "4K’da yazılar daha net olur, ancak daha küçük kaydedilmiş görüntüler ayrıntı kazanmaz. Dışa aktarma da daha uzun sürer.",
-"해상도는 original, 1080p, 4k 중 하나입니다": "Çözünürlük original, 1080p veya 4k olmalıdır"
+"해상도는 original, 1080p, 4k 중 하나입니다": "Çözünürlük original, 1080p veya 4k olmalıdır",
+"속도": "Hız",
+"소리 끔": "sessiz",
+"빠르게·느리게": "Hızlandır veya yavaşlat",
+"이 구간의 소리 끄기": "Bu aralığın sesini kapat",
+"먼저 구간을 표시하거나 타임라인의 영상을 고르세요.": "Önce bir aralık işaretleyin veya zaman çizelgesinde bir klip seçin.",
+"눈금자를 끌어 구간을 표시하거나 타임라인의 영상을 고른 뒤 누르세요.": "Aralık işaretlemek için cetvelde sürükleyin ya da zaman çizelgesinde bir klip seçin, sonra hızı seçin.",
+"목소리의 높낮이는 그대로 두고 빠르기만 바꿉니다. 자막과 얼굴도 함께 따라가고, 따로 넣은 소리와 음악은 원래 빠르기로 나옵니다.": "Hızı değiştirir, seslerin perdesini korur. Altyazılar ve yüzünüz birlikte ilerler; eklediğiniz sesler ve müzik normal hızda çalar.",
+"빠르기는 0.25에서 8 사이여야 합니다": "Hız 0.25 ile 8 arasında olmalıdır",
+"빠르기를 바꿨습니다 (id {0})": "Hız değiştirildi (id {0})",
+"원래 빠르기로 되돌렸습니다": "Normal hıza dönüldü",
+"속도에는 쓸 수 없는 값입니다": "Bu değer hız için kullanılamaz"
 };

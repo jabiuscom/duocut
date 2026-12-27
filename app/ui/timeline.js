@@ -1,7 +1,7 @@
 'use strict';
 // 타임라인. 보이는 만큼만 그려서 길게 늘여도 느려지지 않는다.
 const LANES = {
-  text: { name: tx('제목'), icon: 'text', h: 24, kind: 'text', color: '#db664d' }, caption: { name: tx('자막'), icon: 'caption', h: 24, kind: 'caption', color: '#cc8038' }, effect: { name: tx('효과'), icon: 'effect', h: 24, kind: 'effect', color: '#8f6be6' },
+  text: { name: tx('제목'), icon: 'text', h: 24, kind: 'text', color: '#db664d' }, caption: { name: tx('자막'), icon: 'caption', h: 24, kind: 'caption', color: '#cc8038' }, effect: { name: tx('효과'), icon: 'effect', h: 24, kind: 'effect', color: '#8f6be6' }, speed: { name: tx('속도'), icon: 'speed', h: 24, kind: 'speed', color: '#a8508f' },
   image: { name: tx('이미지'), icon: 'image', h: 24, kind: 'image', color: '#3da87a' }, face: { name: tx('얼굴'), icon: 'face', h: 24 }, clip: { name: tx('영상'), icon: 'clip', h: 24, color: '#3a6ea8' }, video: { name: tx('화면'), icon: 'media', h: 52 },
   mic: { name: tx('마이크'), icon: 'mic', h: 30 }, system: { name: tx('컴퓨터'), icon: 'pc', h: 30 }, sound: { name: tx('소리'), icon: 'sound', h: 24, kind: 'sound', color: '#408cdb' }, music: { name: tx('음악'), icon: 'music', h: 24 },
 };
@@ -16,7 +16,7 @@ function loadMedia() {
   if (!st.clips.length) { media = null; return tl(); }
   invoke('media').then(m => { if (mediaKey === key) { media = m; tl(); if (tab === 'audio') calm(drawLeft); } }).catch(() => {});
 }
-const lanes = () => Object.keys(LANES).filter(k => ({ face: st.clips?.some(c => c.face), sound: proj()?.proposals.some(p => p.kind === 'sound'), music: !!conf().musicPath, system: !!media?.wave2?.length })[k] ?? true);
+const lanes = () => Object.keys(LANES).filter(k => ({ face: st.clips?.some(c => c.face), sound: proj()?.proposals.some(p => p.kind === 'sound'), speed: proj()?.proposals.some(p => p.kind === 'speed'), music: !!conf().musicPath, system: !!media?.wave2?.length })[k] ?? true);
 /** 직접 만드는 프로젝트는 끝 뒤에도 놓을 수 있게 빈 자리를 둔다 */
 const viewLen = () => { const d = proj()?.duration || 0; return st.standalone ? Math.max(10, d * 1.15) : Math.max(d, 0.1); };
 /** 가장 크게 늘이면 20초쯤이 화면에 가득 찬다(짧은 영상은 12배) */
@@ -52,7 +52,7 @@ function paintTl() {
   for (const r of rs) {
     const L = LANES[r.k], y = r.y - top; if (y > h || y + r.h < RULER) continue;
     g.fillStyle = sel.lane === r.k ? 'rgba(33,204,214,.10)' : 'rgba(255,255,255,.025)'; g.fillRect(GUT, y, w, r.h);
-    if (L.kind) { const row = proj().proposals.filter(q => q.kind === L.kind).map(q => [q, live(q)]), at = row.map(o => o[1].start).sort((a, b) => a - b); for (const [q, e] of row) if (see(e.start, e.end)) bar(e.start, e.end, y, r.h, L.color, { on: q.id === sel.item, until: at.find(s => s > e.start + .01) /* 겹친 막대에 가려 글자가 토막 나지 않게 다음 막대 앞까지만 쓴다 */, text: q.kind === 'effect' ? EFFECT[q.effect] : q.text?.replace(/\*([^*]+)\*/g, '$1') ?? called(q.path), dim: q.status === 'rejected' || q.gone }); }
+    if (L.kind) { const row = proj().proposals.filter(q => q.kind === L.kind).map(q => [q, live(q)]), at = row.map(o => o[1].start).sort((a, b) => a - b); for (const [q, e] of row) if (see(e.start, e.end)) bar(e.start, e.end, y, r.h, L.color, { on: q.id === sel.item, until: at.find(s => s > e.start + .01) /* 겹친 막대에 가려 글자가 토막 나지 않게 다음 막대 앞까지만 쓴다 */, text: q.kind === 'effect' ? EFFECT[q.effect] : q.kind === 'speed' ? paceName(q) : q.text?.replace(/\*([^*]+)\*/g, '$1') ?? called(q.path), dim: q.status === 'rejected' || q.gone }); }
     if (r.k === 'face') for (const s of st.segments) if (see(s.start, s.end)) bar(s.start, s.end, y, r.h, { pip: '#2f6a6e', screenOnly: '#3c3c42', faceFull: '#6a4c8c' }[s.layout], { text: (s.end - s.start) * k > 50 ? LAYOUT[s.layout] : '' });
     if (r.k === 'clip') st.clips.forEach(c => { const e = live(c); if (see(e.start, e.end)) bar(e.start, e.end, y, r.h, c.blank ? '#55555c' : L.color, { on: c.id === sel.clip, text: c.name }); });
     if (r.k === 'video') for (const c of st.clips) {
@@ -185,6 +185,17 @@ async function removeSel() {
   if (marked()) return cutMarked();
 }
 const cutMarked = async () => { const m = marked(); if (!m) return toast(tx('먼저 구간을 정하세요. 눈금자를 끌거나 타임라인 위의 단추를 누르세요.')); if (await run('add_cut', { start: m[0], end: m[1] })) setMark(null, null); };
+// 속도: 표시한 구간, 고른 영상, 고른 속도 막대의 차례로 본다
+const PACES = [.5, .75, 1, 1.25, 1.5, 2, 4, 8], times = v => +(+v).toFixed(2) + '×', paceName = q => times(q.scale ?? 1) + (q.volume === 0 ? ' · ' + tx('소리 끔') : '');
+const paceSpan = () => { const m = marked(), q = item(), c = clip(); return m ? { start: m[0], end: m[1] } : c ? { start: c.start, end: c.end } : q?.kind === 'speed' ? { start: q.start, end: q.end } : null; };
+const paceAt = t => proj().proposals.findLast(q => q.kind === 'speed' && q.status !== 'rejected' && t >= q.start && t < q.end);
+async function setPace(v) {
+  const s = paceSpan(); if (!s) return toast(tx('먼저 구간을 표시하거나 타임라인의 영상을 고르세요.'));
+  const id = idOf(await run('set_speed', { ...s, speed: v, mute: paceAt((s.start + s.end) / 2)?.volume === 0 && v !== 1 }, true));
+  await refresh(); if (id && !sel.clip) select({ item: id });
+}
+const paceMenu = e => { const r = e.currentTarget.getBoundingClientRect(); if (!paceSpan()) return setPace(1); menu(r.left, r.bottom + 4, PACES.map(v => [times(v), () => setPace(v)])); };
+const paceChips = now => { const o = Object.fromEntries(PACES.map(v => ['x' + v, times(v)])); return chips(o, 'x' + now, k => setPace(+k.slice(1))); };
 const selectAll = () => { const m = marked(), d = proj().duration; if (m && m[0] < .05 && m[1] > d - .05) setMark(null, null); else setMark(0, d); };
 const addText = async kind => { const id = idOf(await run('add_text', { kind, text: kind === 'title' ? tx('제목') : tx('자막'), ...span() }, true)); if (id) { await refresh(); select({ item: id }); setTimeout(() => $('right').querySelector('textarea')?.select(), 30); } };
 const splitNow = () => run('split_clip', { at: now }, true);
@@ -195,7 +206,7 @@ function drawTools() {
   swap($('tools'),
     tool('all', withKey(tx('전체 구간'), 'all'), selectAll, { off: !proj().duration }), tool('markin', withKey(tx('여기부터'), 'markin'), () => setMark(now, mark[1]), { cls: mark[0] != null ? 'on' : '' }), tool('markout', withKey(tx('여기까지'), 'markout'), () => setMark(mark[0], now), { cls: mark[1] != null ? 'on' : '' }),
     ...(m ? [el('span', { className: 'range', textContent: `${mmss(m[0])} ~ ${mmss(m[1])}` }), tool('cut', withKey(tx('구간 자르기'), 'cut'), cutMarked, { label: tx('구간 자르기') }), tool('close', tx('구간 표시 지우기 (Esc)'), () => setMark(null, null))] : mark.some(x => x != null) ? [el('span', { className: 'range', textContent: mark[0] != null ? `${mmss(mark[0])} ~` : `~ ${mmss(mark[1])}` })] : []), sep(),
-    tool('split', withKey(tx('재생 위치에서 나누기'), 'split'), splitNow, { off: !st.clips.length }), tool('copy', withKey(tx('복사'), 'copy'), copySel, { off: !some }), tool('paste', withKey(tx('붙여넣기'), 'paste'), pasteNow, { off: !canPaste() }), tool('dup', withKey(tx('복제'), 'dup'), dupSel, { off: !some }), tool('trash', withKey(tx('지우기'), 'trash'), removeSel, { off: !some && !pick }), sep(),
+    tool('split', withKey(tx('재생 위치에서 나누기'), 'split'), splitNow, { off: !st.clips.length }), tool('copy', withKey(tx('복사'), 'copy'), copySel, { off: !some }), tool('paste', withKey(tx('붙여넣기'), 'paste'), pasteNow, { off: !canPaste() }), tool('dup', withKey(tx('복제'), 'dup'), dupSel, { off: !some }), tool('trash', withKey(tx('지우기'), 'trash'), removeSel, { off: !some && !pick }), tool('speed', tx('빠르게·느리게'), paceMenu, { label: tx('속도'), off: !st.clips.length }), sep(),
     tool('caption', withKey(tx('자막 넣기'), 'caption'), () => addText('caption'), { label: tx('자막') }), tool('text', withKey(tx('제목 넣기'), 'title'), () => addText('title'), { label: tx('제목') }), el('span', { className: 'gap' }),
     tool('minus', withKey(tx('줄이기'), 'smaller'), () => setZoom(zoom / 1.4)), z, tool('plus', withKey(tx('늘이기'), 'bigger'), () => setZoom(zoom * 1.4)));
 }

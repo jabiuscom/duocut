@@ -517,7 +517,7 @@ impl Core {
     pub fn seek(&self, t: f64) { lock(&self.at).0 = t; (self.emit)("seek", json!(t)); }
 }
 
-pub fn out_len(s: &[Segment]) -> f64 { s.last().map_or(0.0, |s| s.out_start + s.end - s.start) }
+pub fn out_len(s: &[Segment]) -> f64 { s.last().map_or(0.0, Segment::out_end) }
 /// 빈 화면 파일이면 그 색(#RRGGBB)
 pub fn blank_color(path: &str) -> Option<String> { duocut_engine::blank_hex(path) }
 /// 이 프로젝트의 배경색.

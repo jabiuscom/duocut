@@ -83,6 +83,17 @@ fn 빈_프로젝트에서_끝까지() {
     let a = ok(&c, "add_effect", json!({ "start": 1, "end": 3, "effect": "zoom" }));
     let b = ok(&c, "add_effect", json!({ "start": 1, "end": 3, "effect": "mono" }));
     assert_eq!(a, b, "같은 구간의 효과는 바뀌기만 한다");
+    // 속도: 구간의 길이가 결과에서만 바뀌고, 겹쳐 정하면 새 것을 따르고, 1이면 되돌아온다
+    let long = || c.view()["outputDuration"].as_f64().unwrap();
+    let was = long();
+    let v = ok(&c, "set_speed", json!({ "start": 0, "end": 2, "speed": 4, "mute": true }));
+    let v = v.rsplit("id ").next().unwrap().trim_end_matches(')').to_string();
+    assert!((was - long() - 1.5).abs() < 1e-6 && c.view()["segments"][0]["mute"] == true && c.view()["layers"].as_array().unwrap().iter().all(|l| l["kind"] != "speed"));
+    ok(&c, "update_layer", json!({ "id": v, "scale": 2, "volume": 1 }));
+    assert!((was - long() - 1.0).abs() < 1e-6 && c.view()["segments"][0]["mute"] == false);
+    assert!(run(&c, Who::User, "update_layer", &json!({ "id": v, "fade": 1 })).is_err() && run(&c, Who::User, "set_speed", &json!({ "start": 0, "end": 2, "speed": 0 })).is_err());
+    ok(&c, "set_speed", json!({ "start": 0, "end": 2, "speed": 1 }));
+    assert!((was - long()).abs() < 1e-6);
     ok(&c, "add_blank", json!({ "seconds": 4, "color": "#14213D" }));
     let shot = ok(&c, "snapshot", json!({ "time": 2 }));
     let x = c.probe(&shot).unwrap();

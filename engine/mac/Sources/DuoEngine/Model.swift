@@ -8,6 +8,7 @@ enum Layout: String, Codable {
 enum Kind: String, Codable {
     case sync, cut, layout
     case caption, text, effect, image, sound   // 타임라인에 올리는 레이어
+    case speed   // 그 구간을 빠르게(느리게) 돌린다. 빠르기는 scale이고, volume이 0이면 그동안 영상의 소리를 끈다
     /// 검토 목록에 나오는 종류. 레이어는 타임라인에서 바로 다룬다.
     var reviewable: Bool { self == .sync || self == .cut || self == .layout }
 }
@@ -162,7 +163,10 @@ struct Segment: Equatable {
     var beforeCut = false    // 이 조각 뒤에서 잘렸다
     var clip = 0             // track의 몇 번째 영상에서 왔는지
     var run = 0              // 몇 번째 이어진 덩어리인지 (컷 확대에 쓴다)
-    var length: Double { end - start }
+    var speed = 1.0          // 돌리는 빠르기
+    var mute = false         // 그동안 영상의 소리를 끈다
+    /// 결과 영상에서의 길이
+    var outLength: Double { (end - start) / speed }
 }
 
 /// 타임라인에 이어 붙인 영상 하나. start~end는 그 파일 안에서 쓰는 구간(초).
@@ -372,7 +376,7 @@ struct Project: Codable, Equatable {
     }
 
     /// 타임라인 레이어(자막·제목·효과·이미지) 가운데 쓰이는 것.
-    var layers: [Proposal] { proposals.filter { !$0.kind.reviewable && $0.active && $0.end > $0.start } }
+    var layers: [Proposal] { proposals.filter { !$0.kind.reviewable && $0.kind != .speed && $0.active && $0.end > $0.start } }
 
     var syncOffset: Double {
         proposals.last { $0.kind == .sync && $0.active }?.offset ?? 0
@@ -412,7 +416,13 @@ struct Project: Codable, Equatable {
         if cursor < duration { keeps.append((cursor, duration)) }
 
         let track = track, starts = clipStarts
-        let marks = proposals.filter { $0.kind == .layout && $0.active }.flatMap { [$0.start, $0.end] } + starts
+        let paces = proposals.filter { $0.kind == .speed && $0.active }
+        /// 그 시간의 빠르기. 겹치면 나중에 넣은 것을 따른다.
+        func pace(_ t: Double) -> (speed: Double, mute: Bool) {
+            guard let p = paces.last(where: { t >= $0.start && t < $0.end }) else { return (1, false) }
+            return (min(8, max(0.25, p.scale ?? 1)), (p.volume ?? 1) <= 0)
+        }
+        let marks = proposals.filter { ($0.kind == .layout || $0.kind == .speed) && $0.active }.flatMap { [$0.start, $0.end] } + starts
         var out: [Segment] = []
         var outCursor = 0.0
         var run = 0
@@ -423,11 +433,11 @@ struct Project: Codable, Equatable {
             for i in 0..<(pts.count - 1) {
                 let a = pts[i], b = pts[i + 1]
                 guard b - a >= 0.05 else { continue }
-                let l = layout(at: (a + b) / 2), c = clipIndex(at: (a + b) / 2)
-                if let last = out.last, last.layout == l, last.clip == c, abs(last.end - a) < 0.0005 {
+                let l = layout(at: (a + b) / 2), c = clipIndex(at: (a + b) / 2), v = pace((a + b) / 2)
+                if let last = out.last, last.layout == l, last.clip == c, last.speed == v.speed, last.mute == v.mute, abs(last.end - a) < 0.0005 {
                     out[out.count - 1].end = b
                 } else {
-                    var seg = Segment(start: a, end: b, layout: l, outStart: outCursor, clip: c, run: run)
+                    var seg = Segment(start: a, end: b, layout: l, outStart: outCursor, clip: c, run: run, speed: v.speed, mute: v.mute)
                     if out.count > first, let last = out.last, last.clip != c {
                         // 다른 영상으로 넘어가는 곳은 컷이다. 같은 파일을 나누기만 한 곳은 이어진 것으로 본다.
                         let x = track[last.clip], y = track[c]
@@ -439,7 +449,7 @@ struct Project: Codable, Equatable {
                     }
                     out.append(seg)
                 }
-                outCursor += b - a
+                outCursor += (b - a) / v.speed
             }
             if out.count > first {
                 if n > 0 { out[first].afterCut = true }

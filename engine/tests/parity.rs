@@ -29,6 +29,7 @@ fn random(r: &mut Rng) -> Project {
     if r.f() < 0.5 { let (a, b) = (r.f() * d, r.f() * d); p.pieces(&[a, b]).pipe(|mut x| { let k = r.n(x.len()); x.rotate_left(k); p.arrange(&x) }); }
     for _ in 0..r.n(6) { let a = r.f() * d; let mut q = Proposal::new(Kind::Cut, a, a + r.f() * 5.0); if r.f() < 0.3 { q.status = Status::Rejected } if r.f() < 0.5 { q.origin = "manual".into() } p.proposals.push(q); }
     for _ in 0..r.n(4) { let a = r.f() * d; let mut q = Proposal::new(Kind::Layout, a, a + r.f() * 8.0); q.layout = Some([Layout::Pip, Layout::ScreenOnly, Layout::FaceFull][r.n(3)]); if r.f() < 0.5 { q.origin = "manual".into() } p.proposals.push(q); }
+    for _ in 0..r.n(4) { let a = r.f() * d; let mut q = Proposal::manual(Kind::Speed, a, a + r.f() * 9.0); q.scale = Some([0.1, 0.5, 1.0, 1.5, 2.0, 4.0, 20.0][r.n(7)]); if r.f() < 0.3 { q.volume = Some(0.0) } if r.f() < 0.2 { q.status = Status::Rejected } p.proposals.push(q); }
     for c in w.chunks(5) { let mut q = Proposal::new(Kind::Caption, c[0].s, c.last().unwrap().e + 0.05); q.text = Some(c.iter().skip(r.n(2)).map(|x| x.t.as_str()).collect::<Vec<_>>().join(" ")); if q.end < d { p.proposals.push(q) } }
     p
 }

@@ -51,7 +51,7 @@ fn parts(c: &Core) -> Parts {
     let mut items = take(v.get_mut("project"), "proposals");
     for x in items.iter_mut().filter_map(Value::as_object_mut) { x.retain(|k, x| !(k == "status" && x == "accepted" || k == "origin" && x == "manual" || k == "note" && x == "")); }
     items.sort_by(|a, b| a["start"].as_f64().unwrap_or(0.0).total_cmp(&b["start"].as_f64().unwrap_or(0.0)));
-    let segments = take(Some(&mut v), "segments").iter().map(|s| json!([s["start"], s["end"], s["outStart"]])).collect();
+    let segments = take(Some(&mut v), "segments").iter().map(|s| if s["speed"] == 1.0 { json!([s["start"], s["end"], s["outStart"]]) } else { json!([s["start"], s["end"], s["outStart"], s["speed"]]) }).collect();
     Parts { head: v, clips, items, segments }
 }
 impl Parts {

@@ -126,7 +126,8 @@ impl Painter {
         if shot.plain { st.cut_style = "none".into(); }
         // 배경을 지울 수 없는 컴퓨터에서는 얼굴을 네모 그대로 놓는다.
         st.remove_background &= self.media.can_matte();
-        let t = shot.seg.start + local;   // 타임라인 시간
+        let gone = local * shot.seg.speed;   // 파일에서 지나간 시간
+        let t = shot.seg.start + gone;   // 타임라인 시간
         let live: Vec<Proposal> = if shot.plain { vec![] } else { plan.layers.iter().filter(|l| t >= l.start && t < l.end).cloned().collect() };
         let mut boxes: Vec<Mark> = vec![];
         let mut mark = |id: &str, kind: &str, x: f64, y: f64, mw: f64, mh: f64| {
@@ -140,15 +141,15 @@ impl Painter {
         // 1. 화면 (확대 효과는 화면에만 건다)
         let mut result = match shot.blank.as_deref().and_then(image::hex) {
             Some(c) => Img::solid(w, h, c),
-            None => frame_in(&*self.grab("s", &shot.path, shot.at + local, (w, h))?, w, h, st.fill),
+            None => frame_in(&*self.grab("s", &shot.path, shot.at + gone, (w, h))?, w, h, st.fill),
         };
         for l in live.iter().filter(|l| l.kind == Kind::Effect && l.effect == Some(Effect::Zoom)) {
             result = result.zoomed(1.0 + (l.scale.unwrap_or(1.3) - 1.0) * ramp(l, 0.4));
         }
 
         // 2. 얼굴
-        if let Some(f) = shot.face.as_ref().filter(|f| { let ft = f.at + local; ft >= f.lo && ft < f.hi }) {
-            if let Ok(raw) = self.grab("f", &f.path, f.at + local, (w, h)) {
+        if let Some(f) = shot.face.as_ref().filter(|f| { let ft = f.at + gone; ft >= f.lo && ft < f.hi }) {
+            if let Ok(raw) = self.grab("f", &f.path, f.at + gone, (w, h)) {
                 let aspect = raw.w as f64 / raw.h.max(1) as f64;
                 let state = |l: Layout| -> FaceState {
                     let b = pip_box(&st, aspect, bw / bh);

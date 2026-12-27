@@ -48,6 +48,7 @@ I take code, too: a one-letter typo fix is fine, and English is welcome. See [CO
 - **Automatic clean-up.** Finds silences and cuts them. You reject the cuts you do not like.
 - **Edit by text.** Makes a transcript. Delete words and the video is cut to match; bring them back and the video returns.
 - **Captions** made from the transcript, in nine styles.
+- **Speed up or slow down** any part from 0.25× to 8×. Voices keep their pitch, and captions follow along.
 - **Join and layer.** Joins, splits and reorders clips, and adds titles, pictures, video, sounds, effects, music, an intro and an outro.
 
 **Let AI do it**

@@ -2,7 +2,7 @@
 use crate::{asks::{self, Keep, Who}, clips, connect, make, projects, social, state::*, talk, tell, voices};
 use base64::Engine as _;
 use duocut_ai::{ToolDef, ToolOut, Tools};
-use duocut_core::{analysis, voice, model::{ACCENTS, CUTS, LOOKS}, captions::Heard, transcript::Picked, Effect, Kind, Layout, Place, Project, Proposal, Settings, Shape, Status};
+use duocut_core::{analysis, voice, model::{ACCENTS, CUTS, LOOKS, SPEED}, captions::Heard, transcript::Picked, Effect, Kind, Layout, Place, Project, Proposal, Settings, Shape, Status};
 use duocut_engine::Engine;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Map, Value};
@@ -28,8 +28,8 @@ pub fn list() -> Vec<ToolDef> {
     let site = json!({ "type": "string", "enum": social::PLACES.iter().map(|p| p.id).collect::<Vec<_>>() });
     let ranges = json!({ "type": "array", "description": "[[first number, last number], …] The last number is included. For one word, [5,5]", "items": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 } });
     vec![
-        t("get_state", "Shows the state of the edit that is open now (length, settings, videos, proposals and layers, playback position, export progress). project.proposals is in time order; one without status is applied, and one without origin was put in by hand. segments are the parts that stay in the result: [start, end, start in the finished video]. For a long edit only the first part comes out, and more says how many are left. Give start, end (seconds) to see only what is between them, and kind to see only that kind.",
-            json!({ "start": num, "end": num, "kind": { "type": "string", "enum": ["sync", "cut", "layout", "caption", "text", "effect", "image", "sound"] } }), &[]),
+        t("get_state", "Shows the state of the edit that is open now (length, settings, videos, proposals and layers, playback position, export progress). project.proposals is in time order; one without status is applied, and one without origin was put in by hand. segments are the parts that stay in the result: [start, end, start in the finished video], with the speed added as a fourth value where it is not 1. For a long edit only the first part comes out, and more says how many are left. Give start, end (seconds) to see only what is between them, and kind to see only that kind.",
+            json!({ "start": num, "end": num, "kind": { "type": "string", "enum": ["sync", "cut", "layout", "caption", "text", "effect", "image", "sound", "speed"] } }), &[]),
         t("list_recordings", "Lists the screen and face video pairs in the recordings folder, newest first. With find, only those whose name contains that text.", json!({ "find": s }), &[]),
         t("open_recording", "Opens a recording. The edit that was open is already saved. If there is an earlier edit of this recording, it is opened to continue. face is the face video shot together with it (if omitted, its pair is looked for in the recordings folder; if an empty string, none is newly attached; giving a different face to an earlier edit replaces the attached one).", json!({ "screen": s, "face": s }), &["screen"]),
         t("auto_improve", "Polishes automatically: sync=sync the two videos, silence=cut the places without speech, layout=propose screen layouts. If omitted, all of them.", json!({ "features": { "type": "array", "items": { "type": "string", "enum": ["sync", "silence", "layout"] } } }), &[]),
@@ -44,6 +44,7 @@ pub fn list() -> Vec<ToolDef> {
         t("add_text", "Adds text. caption=caption at the bottom, title=large title. Words wrapped in *asterisks* get the accent color. A title without style is white text with only a shadow, so it is hard to read on a bright screen.", json!({ "kind": { "type": "string", "enum": ["caption", "title"] }, "text": s, "start": num, "end": num, "place": place, "scale": num, "style": style }), &["text", "start", "end"]),
         t("update_layer", "Changes one layer, such as a caption or title. Only the values given change. x,y are screen ratios 0~1. fade is the seconds it takes to appear and disappear (0~3; 0 means it appears at once).", json!({ "id": s, "text": s, "start": num, "end": num, "place": place, "x": num, "y": num, "scale": num, "style": style, "volume": num, "fade": num, "effect": effect, "resetPosition": bool }), &["id"]),
         t("remove_proposal", "Deletes one proposal or layer.", json!({ "id": s }), &["id"]),
+        t("set_speed", "Plays a range faster or slower (0.25~8). 1 puts it back to normal. Voices keep their pitch, and captions, face video and layers follow along; added sounds and music keep their own speed. mute=true turns off the sound of the video in the range, which suits 4 and above. All times in every tool stay the times before speeding up.", json!({ "start": num, "end": num, "speed": num, "mute": { "type": "boolean" } }), &["start", "end", "speed"]),
         t("review_proposals", "Accepts or rejects proposals, or puts them back to pending. If ids is omitted, all pending proposals.", json!({ "action": { "type": "string", "enum": ["accept", "reject", "pending"] }, "kind": { "type": "string", "enum": ["sync", "cut", "layout"] }, "ids": { "type": "array", "items": s } }), &["action"]),
         t("update_settings", "Changes settings. Use the names in project.settings of get_state exactly as they are. After changing the silence values (silenceMin, silencePad), auto_improve must be run again for them to take effect.",
             json!({ "removeBackground": { "type": "boolean" }, "defaultLayout": layout, "fill": { "type": "number", "description": "How much a video whose shape differs from the screen is enlarged. 0=all of it visible, 1=fills the screen (what overflows is cut off)" }, "pipScale": num, "pipX": num, "pipY": num, "faceFlip": { "type": "boolean" }, "silenceMin": num, "silencePad": num, "keepActiveSilence": { "type": "boolean" },
@@ -415,6 +416,14 @@ fn act(c: &Arc<Core>, who: Who, name: &str, a: &Value) -> Res<String> {
             "고쳤습니다".into()
         }
         "add_cut" => { let (s, e) = span(a, &c.need()?)?; c.edit(|p| p.proposals.push(Proposal::manual(Kind::Cut, s, e).note("직접 자름")))?; "잘랐습니다".into() }
+        "set_speed" => {
+            let (s, e) = span(a, &c.need()?)?;
+            let (speed, mute) = (get::<f64>(a, "speed")?, opt::<bool>(a, "mute")?.unwrap_or(false));
+            if !(SPEED.0..=SPEED.1).contains(&speed) { return Err("빠르기는 0.25에서 8 사이여야 합니다".into()); }
+            let mut id = None;
+            c.edit(|p| id = p.set_speed(s, e, speed, mute))?;
+            match id { Some(id) => format!("빠르기를 바꿨습니다 (id {id})"), None => "원래 빠르기로 되돌렸습니다".into() }
+        }
         "set_layout" => { let (s, e) = span(a, &c.need()?)?; let l: Layout = get(a, "layout")?; c.edit(|p| p.set_layout(s, e, l))?; "화면 구성을 바꿨습니다".into() }
         "add_text" => {
             c.need()?;
@@ -433,19 +442,20 @@ fn act(c: &Arc<Core>, who: Who, name: &str, a: &Value) -> Res<String> {
             let mut q = p.proposals.iter().find(|q| q.id == id).cloned().ok_or("그런 레이어가 없습니다")?;
             if let Some(t) = opt::<String>(a, "text")? { q.text = Some(p.rewrite(&q, &t)); }
             if q.kind.reviewable() && ["text", "place", "x", "y", "scale", "style", "fade"].iter().any(|k| !a[*k].is_null()) { return Err("글자나 그림에만 쓸 수 있는 값입니다".into()); }
+            if q.kind == Kind::Speed && ["text", "place", "x", "y", "style", "fade", "effect", "path"].iter().any(|k| !a[*k].is_null()) { return Err("속도에는 쓸 수 없는 값입니다".into()); }
             if q.kind == Kind::Sound && !a["fade"].is_null() { return Err("소리에는 쓸 수 없는 값입니다: fade".into()); }
             let (s0, e0) = (opt::<f64>(a, "start")?, opt::<f64>(a, "end")?);
             if s0.is_some() || e0.is_some() {
                 q.start = s0.unwrap_or(q.start).max(0.0);
                 q.end = e0.unwrap_or(q.end).max(q.start + 0.1);
-                if !p.standalone() { q.end = q.end.min(p.duration); q.start = q.start.min((q.end - 0.1).max(0.0)); }
+                if !p.standalone() || q.kind == Kind::Speed { q.end = q.end.min(p.duration); q.start = q.start.min((q.end - 0.1).max(0.0)); }
             }
             if let Some(x) = opt::<Effect>(a, "effect")? { q.effect = Some(x); if x != Effect::Zoom { q.scale = None; } else if q.scale.is_none() { q.scale = Some(1.3); } }
             if opt::<bool>(a, "resetPosition")? == Some(true) { q.x = None; q.y = None; }
             if let Some(x) = opt::<String>(a, "path")? { if !(is_image(&x) || is_video(&x) || is_sound(&x)) { return Err("쓸 수 없는 파일입니다".into()); } q.path = Some(x); }
             if let Some(x) = opt::<Place>(a, "place")? { q.place = Some(x); q.x = None; q.y = None; }
             if let Some(x) = look(a)? { q.style = Some(x).filter(|x| !x.is_empty()); }
-            put_num(&mut q.x, a, "x", 0.0, 1.0)?; put_num(&mut q.y, a, "y", 0.0, 1.0)?; put_num(&mut q.scale, a, "scale", 0.05, 5.0)?; put_num(&mut q.volume, a, "volume", 0.0, 2.0)?; put_num(&mut q.fade, a, "fade", 0.0, 3.0)?;
+            put_num(&mut q.x, a, "x", 0.0, 1.0)?; put_num(&mut q.y, a, "y", 0.0, 1.0)?; { let (lo, hi) = if q.kind == Kind::Speed { SPEED } else { (0.05, 5.0) }; put_num(&mut q.scale, a, "scale", lo, hi)? } put_num(&mut q.volume, a, "volume", 0.0, 2.0)?; put_num(&mut q.fade, a, "fade", 0.0, 3.0)?;
             c.edit_grow(q.end, |p| if let Some(old) = p.proposals.iter_mut().find(|x| x.id == id) { *old = q })?;
             "고쳤습니다".into()
         }

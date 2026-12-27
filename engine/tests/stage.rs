@@ -3,7 +3,7 @@
 #![cfg_attr(target_os = "macos", no_main)]
 #![cfg(target_os = "macos")]
 use duocut_core::{Clip, Project};
-use duocut_engine::{soft::ff::Ff, NativeStage, Stage};
+use duocut_engine::{soft::ff::Ff, Engine, Native, NativeStage, Stage};
 use std::{ffi::c_void, process::Command, time::{Duration, Instant}};
 
 #[link(name = "CoreFoundation", kind = "framework")]
@@ -50,10 +50,36 @@ fn 빈_편집에는_앞_편집의_오류가_없다(files: &[String; 2]) {
     }
 }
 
+/// 빠르기를 바꾸면 바로 보여 주고, 높낮이를 지킨 소리는 뒤에서 만들어 갈아 끼운다. 그 사이에도 보던 자리에 그대로 있다.
+fn 빠르기를_바꾼_소리는_뒤에서_만든다(files: &[String; 2]) {
+    let dir = std::path::Path::new(&files[0]).parent().unwrap();
+    let (src, home) = (dir.join("소리.mp4"), dir.join("자료"));
+    std::fs::create_dir_all(&home).unwrap();
+    Native.home(&home.to_string_lossy());
+    assert!(Command::new("ffmpeg").args(["-v", "error", "-y", "-i", &files[0], "-f", "lavfi", "-i", "sine=440:d=20", "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac"]).arg(&src).status().unwrap().success());
+    let mut p = Project::new(&src.to_string_lossy(), None, 20.0, 0.0);
+    p.set_speed(4.0, 12.0, 4.0, false);
+    let made = || std::fs::read_dir(home.join("pace")).into_iter().flatten().flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|e| e == "caf")).collect::<Vec<_>>();
+    NativeStage.load(Some(&p), 8.0);
+    until(|| (NativeStage.state().length - 14.0).abs() < 0.1);
+    let s = NativeStage.state();
+    assert!((s.length - 14.0).abs() < 0.1 && made().is_empty(), "소리를 만드는 동안 기다리지 않는다: {}", s.length);
+    pump(0.2);
+    NativeStage.seek(10.0);
+    until(|| made().len() == 1);
+    pump(0.5);
+    let s = NativeStage.state();
+    assert!(made().len() == 1 && s.error.is_empty() && (s.length - 14.0).abs() < 0.1, "{} {}", made().len(), s.error);
+    assert!((s.time - 10.0).abs() < 0.15 && (s.out - 5.5).abs() < 0.05, "{} {}", s.time, s.out);
+    NativeStage.load(None, 0.0);
+    for f in made().iter().chain([&src]) { let _ = std::fs::remove_file(f); }
+    for d in [home.join("pace"), home] { let _ = std::fs::remove_dir(d); }
+}
+
 /// 시험 틀이 하는 만큼만 한다: 이름 고르기, 목록, 결과 알리기.
 #[no_mangle]
 pub extern "C" fn main() -> i32 {
-    let all: [(&str, fn(&[String; 2])); 2] = [("새로_만드는_동안_옮긴_자리로_간다", 새로_만드는_동안_옮긴_자리로_간다), ("빈_편집에는_앞_편집의_오류가_없다", 빈_편집에는_앞_편집의_오류가_없다)];
+    let all: [(&str, fn(&[String; 2])); 3] = [("새로_만드는_동안_옮긴_자리로_간다", 새로_만드는_동안_옮긴_자리로_간다), ("빈_편집에는_앞_편집의_오류가_없다", 빈_편집에는_앞_편집의_오류가_없다), ("빠르기를_바꾼_소리는_뒤에서_만든다", 빠르기를_바꾼_소리는_뒤에서_만든다)];
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--list") { for (n, _) in all { println!("{n}: test"); } return 0; }
     let names: Vec<&String> = args.iter().filter(|a| !a.starts_with('-')).collect();
