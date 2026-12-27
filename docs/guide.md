@@ -104,6 +104,8 @@ Everything you can do with a voice is in `Voice` at the top left. If you select 
 
 To make a vertical video such as a Short, select nothing, choose `Tall` as the `Shape` under `Project` on the right, and export. To turn just one part of a long video into a Short, mark the range and press `Post > Make a tall copy`.
 
+To export in 4K, choose `4K` as the `Resolution` in the same place. Text gets sharper, but footage recorded smaller does not gain detail, and exporting takes longer. Motion graphics are still drawn at 1080p and enlarged. For a smaller file, choose `1080p`.
+
 ### Ranking shorts
 
 These are vertical videos that rank several clips, like "TOP 5 fastest animals". Make one with `Ranking Short` on the start screen, or `New ranking…` in the `Media` tab.

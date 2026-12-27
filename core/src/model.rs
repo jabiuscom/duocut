@@ -194,6 +194,8 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub clips: Option<Vec<Clip>>,
     #[serde(default, skip_serializing_if = "Option::is_none")] pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")] pub canvas: Option<Vec<i64>>,
+    /// 고른 해상도(짧은 쪽): 1080이나 2160. 없으면 정해 둔 모양이나 원본의 크기 그대로다.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub quality: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")] pub background: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")] pub words: Option<BTreeMap<String, Vec<Spoken>>>,
     /// 처음 연 녹화 파일의 길이. 영상을 잘라 낸 뒤에는 편집만 보고 알 수 없어서, 이름이 같은 다른 녹화와 가리려고 적어 둔다.
@@ -208,6 +210,8 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub rank: Option<crate::rank::Rank>,
 }
 
+/// 고를 수 있는 해상도(짧은 쪽)
+pub const QUALITY: [i64; 2] = [1080, 2160];
 const STANDALONE: &str = "project-";
 /// 다룰 수 있는 가장 긴 시간(초). 하루보다 긴 영상은 없다고 본다.
 pub const DAY: f64 = 86400.0;
@@ -215,7 +219,7 @@ pub const DAY: f64 = 86400.0;
 impl Project {
     pub fn new(screen: &str, face: Option<&str>, duration: f64, face_duration: f64) -> Self {
         Project { screen_path: screen.into(), face_path: face.map(Into::into), duration, face_duration, settings: Settings::default(), proposals: vec![],
-            clips: None, title: None, canvas: None, background: None, words: None, screen_duration: None, speech: None, script: None, post: None, rank: None }
+            clips: None, title: None, canvas: None, quality: None, background: None, words: None, screen_duration: None, speech: None, script: None, post: None, rank: None }
     }
 
     /// 하나가 깨졌다고 편집 전체를 버리지 않게, 항목마다 따로 읽는다.
@@ -237,7 +241,7 @@ impl Project {
         let mut p = Project {
             screen_path: s("screenPath")?, face_path: s("facePath"), duration: duration.unwrap_or(0.0),
             face_duration: o.get("faceDuration").and_then(Value::as_f64).unwrap_or(0.0),
-            settings, proposals, clips: Some(clips), title: s("title"), canvas, background: s("background"), words,
+            settings, proposals, clips: Some(clips), title: s("title"), canvas, quality: o.get("quality").and_then(Value::as_i64).filter(|q| QUALITY.contains(q)), background: s("background"), words,
             screen_duration: o.get("screenDuration").and_then(Value::as_f64).map(|x| x.clamp(0.0, DAY)),
             speech: o.get("speech").and_then(|x| serde_json::from_value(x.clone()).ok()), script: o.get("script").and_then(|x| x.as_str()).map(String::from), post: o.get("post").and_then(|x| serde_json::from_value(x.clone()).ok()),
             rank: o.get("rank").and_then(|x| serde_json::from_value(x.clone()).ok()),
@@ -644,7 +648,7 @@ mod tests {
         (p.clips.as_mut().unwrap()[0].voice, p.proposals[6].voice, p.settings.music_duck) = (Some(voice.clone()), Some(voice), lo);
         p.speech = Some([("/a/화면.mov".to_string(), vec![(0.0, 1.5), (2.0, 3600.0)])].into());
         p.post = Some([("shorts".to_string(), Post { title: "제목".into(), text: "글".into(), tags: "#가 #나".into() })].into());
-        p.canvas = Some(vec![1080, 1920]);
+        (p.canvas, p.quality) = (Some(vec![1080, 1920]), Some(if lo { 1080 } else { 2160 }));
         p.settings.fill = v(0.0, 1.0);
         p.rank = Some(crate::rank::Rank { title: "제목".into(), items: vec![crate::rank::Ranked { path: "/a/둘.mp4".into(), name: "둘".into(), start: Some(1.5), ..Default::default() }], ..Default::default() });
         p.screen_duration = Some(3600.25);

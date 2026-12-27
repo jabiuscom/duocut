@@ -18,7 +18,7 @@ pub use crate::windows::WinEngine as Native;
 /// 빈 화면 파일이면 그 색(#RRGGBB). 파일이 없어도 이름만 보고 안다.
 pub use soft::media::blank_hex;
 /// 내보내는 영상의 크기(4K까지, 짝수)
-pub use soft::plan::frame_size;
+pub use soft::plan::{frame_size, sharp};
 
 /// 모양을 정하지 않은 편집에서 결과 영상의 크기를 정하는 영상: 처음 연 녹화가 타임라인에 있으면 그것, 없으면 빈 화면이 아닌 첫 영상.
 /// 빈 화면뿐이면 None이고, 그때는 1920x1080으로 한다(빈 화면 파일은 본디 64x64짜리다).

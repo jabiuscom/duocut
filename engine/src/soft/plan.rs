@@ -65,6 +65,8 @@ pub struct Plan {
 }
 
 fn exists(path: &str) -> bool { Path::new(path).is_file() }
+/// 고른 해상도(짧은 쪽의 길이)로 바꾼 크기. 비율은 그대로고, 작은 것은 키운다. 맥 엔진(Compositor.swift)과 같은 식이다.
+pub fn sharp((w, h): (f64, f64), quality: Option<i64>) -> (f64, f64) { let k = quality.map_or(1.0, |q| q as f64 / w.min(h).max(1.0)); (w * k, h * k) }
 /// 결과 영상의 크기. natural은 정해 둔 모양이나 따르는 영상의 크기고, max_height는 미리보기에서 정하는 짧은 쪽의 한도다.
 /// 한도가 없으면(내보내기) 4K까지만 낸다. 더 크면 맥의 압축기는 말없이 줄이거나 초당 장수를 반으로 낮추고, 윈도우의 압축기는 대개 받지 않는다.
 pub fn frame_size((w, h): (f64, f64), max_height: Option<f64>) -> (usize, usize) {
@@ -191,7 +193,7 @@ impl Plan {
                 }
             }
         }
-        Ok(Plan { shots, tones, size: frame_size(natural, max_height), length: cursor, settings: p.settings.clone(), layers, moving, segments: placed, key })
+        Ok(Plan { shots, tones, size: frame_size(sharp(natural, p.quality), max_height), length: cursor, settings: p.settings.clone(), layers, moving, segments: placed, key })
     }
 
     /// 결과 시간에 보이는 조각과, 그 안에서 흐른 시간.
@@ -390,6 +392,16 @@ mod tests {
             ((3840, 2400), (3642, 2276)), ((3840, 2560), (3528, 2352)), ((4096, 4096), (2880, 2880))] { assert_eq!(size(was.0, was.1, None), want, "{was:?}"); }
         // 4K 안이면 그대로다.
         for s in [(3840, 2160), (2160, 3840), (3456, 2234), (3024, 1964), (3440, 1440), (1920, 1080), (2880, 2880)] { assert_eq!(size(s.0, s.1, None), s); }
+        // 해상도를 고르면 비율은 그대로 두고 짧은 쪽을 맞춘다. 4K까지인 것은 같고, 미리보기는 커지지 않는다.
+        let pick = |w: usize, h: usize, q: i64, max: Option<f64>| {
+            let fake = Fake::new().file("s.mp4", 2.0, (w, h), 0);
+            let mut p = Project::new(&fake.path("s.mp4"), None, 2.0, 0.0); p.quality = Some(q);
+            Plan::new(&p, &fake, max).unwrap().size
+        };
+        for (was, q, want) in [((1920, 1080), 2160, (3840, 2160)), ((3840, 2160), 1080, (1920, 1080)), ((1080, 1920), 2160, (2160, 3840)), ((1080, 1080), 2160, (2160, 2160)), ((3440, 1440), 2160, (3840, 1608)), ((3456, 2234), 1080, (1670, 1080)), ((1920, 1080), 1080, (1920, 1080))] {
+            assert_eq!(pick(was.0, was.1, q, None), want, "{was:?} {q}");
+            assert_eq!(pick(was.0, was.1, q, Some(720.0)).0.min(pick(was.0, was.1, q, Some(720.0)).1), 720, "{was:?} {q}");
+        }
         // 미리보기는 정해 준 크기를 따른다.
         assert_eq!((size(5120, 2880, Some(720.0)), size(640, 360, Some(720.0))), ((1280, 720), (640, 360)));
     }

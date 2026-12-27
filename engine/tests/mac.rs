@@ -396,6 +396,15 @@ fn 큰_화면도_비율대로_줄이고_초당_30장으로_낸다() {
         let i = Native.probe(&out).unwrap();
         assert_eq!((i.width as i32, i.height as i32, frames(&out, 16, 9).len()), (to.0, to.1, 30), "{w}×{h}");
     }
+    // 고른 해상도로 키우고 줄인다.
+    for (w, h, q, to) in [(1280, 720, 2160, (3840, 2160)), (720, 1280, 2160, (2160, 3840)), (3840, 2160, 1080, (1920, 1080))] {
+        let (f, out) = (room.path("고른 화면.mov"), room.path("고른 결과.mp4"));
+        make(&["-f", "lavfi", "-i", &format!("testsrc2=s={w}x{h}:r=30:d=1"), "-pix_fmt", "yuvj420p", "-c:v", "mjpeg", "-q:v", "5", &f]);
+        let mut p = Project::new(&f, None, 1.0, 0.0); p.quality = Some(q);
+        export(&format!("{w}x{h} {q}"), &p, &out);
+        let i = Native.probe(&out).unwrap();
+        assert_eq!((i.width as i32, i.height as i32, frames(&out, 16, 9).len()), (to.0, to.1, 30), "{w}×{h} {q}");
+    }
 }
 
 /// 녹화는 소리가 장면보다 조금 긴 것이 보통이고, 장면이 늦게 시작하는 것도 있다. 그 자리는 가장 가까운 장면으로 채운다(비워 두면 이어 붙인 곳마다 검게 번쩍인다).

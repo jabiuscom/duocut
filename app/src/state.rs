@@ -507,11 +507,11 @@ impl Core {
         o
     }
 
-    /// 결과 영상의 크기. 엔진이 내보낼 때와 같은 식으로 구한다: 정해 둔 모양이 없으면 따르는 영상(leading)의 크기고, 4K보다 크면 줄인다.
+    /// 결과 영상의 크기. 엔진이 내보낼 때와 같은 식으로 구한다: 정해 둔 모양이 없으면 따르는 영상(leading)의 크기고, 해상도를 골랐으면 짧은 쪽을 거기에 맞추고, 4K보다 크면 줄인다.
     pub fn canvas(&self, p: &Project) -> (i64, i64) {
         let own = p.canvas.as_ref().filter(|c| c.len() == 2).map(|c| (c[0] as f64, c[1] as f64));
         let film = || duocut_engine::leading(p).and_then(|f| self.known(&f).ok()).filter(|x| x.width > 1.0).map(|x| (x.width, x.height));
-        let (w, h) = duocut_engine::frame_size(own.or_else(film).unwrap_or((1920.0, 1080.0)), None);
+        let (w, h) = duocut_engine::frame_size(duocut_engine::sharp(own.or_else(film).unwrap_or((1920.0, 1080.0)), p.quality), None);
         (w as i64, h as i64)
     }
     pub fn seek(&self, t: f64) { lock(&self.at).0 = t; (self.emit)("seek", json!(t)); }

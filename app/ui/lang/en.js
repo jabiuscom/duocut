@@ -1967,5 +1967,8 @@ window.EN = {
 "말소리를 글자로 옮겨 대본과 자막을 만듭니다.": "Turns speech into text to make transcripts and captions.",
 "목소리 탭에서 녹음을 누르면 내 목소리를 녹음해 영상에 넣습니다.": "Records your voice for the video when you press Record in the Voice tab.",
 "집이나 회사 안의 다른 컴퓨터에서 도는 AI 모델에 연결할 때 씁니다.": "Connects to an AI model running on another computer at home or at work.",
-"화면 비율": "Shape"
+"화면 비율": "Shape",
+"해상도": "Resolution",
+"4K로 내보내면 글자는 또렷해지지만, 작게 찍은 영상이 더 선명해지지는 않습니다. 내보내는 시간도 길어집니다.": "4K makes text sharper, but footage recorded smaller does not gain detail. Exporting also takes longer.",
+"해상도는 original, 1080p, 4k 중 하나입니다": "Resolution must be original, 1080p or 4k"
 };

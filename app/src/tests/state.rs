@@ -682,6 +682,13 @@ fn 앞에_무엇을_끼워도_녹화의_크기를_따른다() {
     // 4K보다 크면 내보내는 크기를 보여 준다.
     c.edit(|p| p.canvas = Some(vec![5120, 2880])).unwrap();
     assert_eq!(size(&c), json!([3840, 2160]));
+    // 해상도를 고르면 모양은 두고 짧은 쪽을 맞춘다. 모양을 바꿔도 고른 해상도는 남는다.
+    for (a, want) in [(json!({ "quality": "1080p" }), json!([1920, 1080])), (json!({ "shape": "tall", "quality": "4K" }), json!([2160, 3840])), (json!({ "shape": "square" }), json!([2160, 2160])), (json!({ "quality": "original" }), json!([1080, 1080])), (json!({ "shape": "original", "quality": "4k" }), json!([3840, 2160]))] { ok(&c, "set_project", a.clone()); assert_eq!(size(&c), want, "{a}"); }
+    assert!(run(&c, Who::User, "set_project", &json!({ "quality": "8k" })).is_err());
+    // 사본은 원본의 크기와 고른 해상도를 따로 간직한다.
+    let copy = projects::duplicate(&c, &c.need().unwrap().screen_path).unwrap();
+    let p = projects::load(&c, &copy).unwrap().0;
+    assert_eq!((p.canvas, p.quality), (Some(vec![128, 72]), Some(2160)));
 }
 
 /// 끝까지 읽지 못한 소리로 다듬으면, 못 읽은 데서 한 말을 조용한 곳으로 알고 자르거나 대본에서 빠뜨린다.

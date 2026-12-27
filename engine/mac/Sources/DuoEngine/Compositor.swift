@@ -562,7 +562,9 @@ enum Builder {
         }
         // 화면 크기는 처음 연 녹화를 따른다. 그것이 타임라인에 없으면 빈 화면이 아닌 첫 영상을 따른다. 빈 화면 파일의 크기(64×64)를 따르면 안 된다.
         let shown = track.filter { Blank.hex($0.path) == nil }, lead = shown.first { $0.path == p.screenPath } ?? shown.first
-        let natural = p.canvas.map { CGSize(width: $0[0], height: $0[1]) } ?? lead.map { media[$0.path]!.size } ?? CGSize(width: 1920, height: 1080)
+        let own = p.canvas.map { CGSize(width: $0[0], height: $0[1]) } ?? lead.map { media[$0.path]!.size } ?? CGSize(width: 1920, height: 1080)
+        // 해상도를 골랐으면 비율은 그대로 두고 짧은 쪽을 맞춘다. 윈도우 엔진(soft/plan.rs의 sharp)과 같은 식이다.
+        let fine = p.quality.map { CGFloat($0) / max(1, min(own.width, own.height)) } ?? 1, natural = CGSize(width: own.width * fine, height: own.height * fine)
         let audioCount = track.map { media[$0.path]!.audio.count }.max() ?? 0
 
         let comp = AVMutableComposition()

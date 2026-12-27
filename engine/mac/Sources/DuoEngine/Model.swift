@@ -339,6 +339,7 @@ struct Project: Codable, Equatable {
     var clips: [Clip]?           // 여러 영상을 이어 붙였을 때만 있다
     var title: String?           // 직접 붙인 이름
     var canvas: [Int]?           // 화면 크기 [가로, 세로]. 없으면 처음 연 영상을 따른다
+    var quality: Int?            // 고른 해상도(짧은 쪽): 1080이나 2160. 없으면 위의 크기 그대로
     var background: String?      // 빈 화면의 색
     var words: [String: [Spoken]]?   // 대본: 파일마다 알아들은 낱말
     var duck: [[Double]]?        // 음악을 줄이는 곡선 [[결과 시간, 배율]]. 저장하지 않고 Rust가 그때그때 셈해서 준다
@@ -362,11 +363,11 @@ struct Project: Codable, Equatable {
             return try? JSONDecoder().decode([Spoken].self, from: d)
         }
         o["proposals"] = nil; o["clips"] = nil; o["words"] = nil
-        struct Shell: Codable { var screenPath: String; var facePath: String?; var duration: Double; var faceDuration: Double; var title: String?; var canvas: [Int]?; var background: String? }
+        struct Shell: Codable { var screenPath: String; var facePath: String?; var duration: Double; var faceDuration: Double; var title: String?; var canvas: [Int]?; var quality: Int?; var background: String? }
         guard let d = try? JSONSerialization.data(withJSONObject: o), let sh = try? JSONDecoder().decode(Shell.self, from: d) else { return nil }
         return Project(screenPath: sh.screenPath, facePath: sh.facePath, duration: clips.isEmpty ? sh.duration : clips.reduce(0) { $0 + $1.length },
                        faceDuration: sh.faceDuration, settings: settings, proposals: items, clips: clips.isEmpty ? nil : clips, title: sh.title,
-                       canvas: sh.canvas.flatMap { $0.count == 2 && $0.allSatisfy { (64...8192).contains($0) } ? $0 : nil }, background: sh.background, words: words,
+                       canvas: sh.canvas.flatMap { $0.count == 2 && $0.allSatisfy { (64...8192).contains($0) } ? $0 : nil }, quality: sh.quality.flatMap { [1080, 2160].contains($0) ? $0 : nil }, background: sh.background, words: words,
                        duck: (o["duck"] as? [[Double]])?.filter { $0.count == 2 })
     }
 

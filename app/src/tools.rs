@@ -52,7 +52,7 @@ pub fn list() -> Vec<ToolDef> {
         t("list_projects", "Lists the saved projects, newest first. With find, only those whose name contains that text.", json!({ "find": s }), &[]),
         t("open_project", "Opens a saved project. Use the id from list_projects.", json!({ "id": s }), &["id"]),
         t("new_project", "Makes an empty project and opens it. Used to make something from scratch without a recording. Its length grows by itself as things are placed.", json!({ "name": s, "shape": shape, "background": color }), &[]),
-        t("set_project", "Changes the name, shape or background color of the open project. original in shape is the recording's own size (up to 4K).", json!({ "name": s, "shape": { "type": "string", "enum": ["wide", "square", "tall", "original"] }, "background": color }), &[]),
+        t("set_project", "Changes the name, shape, resolution or background color of the open project. original in shape is the recording's own size (up to 4K). quality sets the resolution of the exported video and keeps the shape: 1080p, 4k, or original (the size that comes with the shape: 1080p for wide, square and tall). 4k makes text and graphics sharper but adds no detail to smaller footage, and exporting takes longer.", json!({ "name": s, "shape": { "type": "string", "enum": ["wide", "square", "tall", "original"] }, "quality": { "type": "string", "enum": ["original", "1080p", "4k"] }, "background": color }), &[]),
         t("add_blank", "Inserts a blank screen of a single color. If at is omitted, at the very end.", json!({ "seconds": num, "color": color, "at": num }), &["seconds"]),
         t("add_clip", "Joins a video file on at the end, or inserts it at the position given in at. face is the face video shot together with it (if omitted, its pair is looked for in the recordings folder).", json!({ "path": s, "at": num, "face": s }), &["path"]),
         t("split_clip", "Splits the video at that time.", json!({ "at": num }), &["at"]),
@@ -200,7 +200,7 @@ fn act(c: &Arc<Core>, who: Who, name: &str, a: &Value) -> Res<String> {
             projects::create(c, &opt::<String>(a, "name")?.unwrap_or_default(), k.size(), &opt::<String>(a, "background")?.unwrap_or("#101014".into()))?;
             "새 프로젝트를 만들었습니다".into()
         }
-        "set_project" => { projects::set(c, opt(a, "name")?, opt(a, "shape")?, opt(a, "background")?)?; "프로젝트를 바꿨습니다".into() }
+        "set_project" => { projects::set(c, opt(a, "name")?, opt(a, "shape")?, opt(a, "quality")?, opt(a, "background")?)?; "프로젝트를 바꿨습니다".into() }
         "add_blank" => format!("빈 화면을 넣었습니다 (id {})", clips::add_blank(c, get(a, "seconds")?, opt::<String>(a, "color")?.as_deref(), opt(a, "at")?)?),
         "add_clip" => { let _b = c.busy("영상 넣는 중…")?; format!("영상을 넣었습니다 (id {})", clips::add(c, &[get(a, "path")?], opt(a, "at")?, opt::<String>(a, "face")?.as_deref())?[0]) }
         "split_clip" => { clips::split(c, get(a, "at")?)?; "나눴습니다".into() }

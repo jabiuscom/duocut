@@ -65,7 +65,7 @@ The original recordings are never changed.
 | Speech to text | The one in macOS (free) or ElevenLabs (paid) | ElevenLabs (paid key; the speech is sent to them) |
 | Motion graphics you can see through | Yes | Not yet. They can only be placed as their own clip |
 | Opens | mov, mp4, m4v | mov, mp4, m4v, mkv, webm |
-| Exports | mp4 (H.264, 30 frames per second) at the original size, 1920×1080, 1080×1080 or 1080×1920 | Same |
+| Exports | mp4 (H.264, 30 frames per second) at the original size (up to 4K), wide, square or tall. Pick 1080p or 4K for any of them | Same, but choosing 1080p or 4K is not in the 0.8.0 file yet |
 
 Step by step, with pictures: [How to use DuoCut](docs/guide.md).
 

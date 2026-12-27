@@ -175,7 +175,7 @@ pub fn duplicate(c: &Core, id: &str) -> Res<String> {
     let clips: Vec<Clip> = p.track().into_iter().map(|k| Clip { offset: k.face.is_some().then(|| p.face_offset(&k)), ..k }).collect();
     p.title = title(&format!("{} 사본", name(&p)));
     // 녹화가 있는 디스크가 빠져 있으면 크기를 알 수 없다. 짐작한 크기를 적으면 세로 녹화가 가로로 굳는다. 비워 두면 넣은 영상을 따른다.
-    if p.canvas.is_none() && duocut_engine::leading(&p).is_some_and(|f| c.probe(&f).is_ok_and(|x| x.width > 1.0)) { let s = c.canvas(&p); p.canvas = Some(vec![s.0, s.1]); }
+    if p.canvas.is_none() && duocut_engine::leading(&p).is_some_and(|f| c.probe(&f).is_ok_and(|x| x.width > 1.0)) { let s = c.canvas(&Project { quality: None, ..p.clone() }); p.canvas = Some(vec![s.0, s.1]); }
     p.clips = Some(clips);
     p.proposals.retain(|q| q.kind != duocut_core::Kind::Sync);
     p.screen_path = format!("project-{}", duocut_core::new_id() + &duocut_core::new_id());
@@ -205,20 +205,22 @@ pub fn trash(c: &Core, id: &str) -> Res<String> {
     Ok(if old { "목록에서 지웠습니다. 예전 DuoCut의 편집 파일은 그대로 있습니다" } else { "프로젝트를 휴지통으로 보냈습니다. 영상 파일은 그대로입니다" }.into())
 }
 
-/// shape: wide/square/tall, original이면 따르는 영상(duocut_engine::leading)의 크기
-pub fn set(c: &Core, name: Option<String>, shape: Option<String>, background: Option<String>) -> Res<()> {
+/// shape: wide/square/tall, original이면 따르는 영상(duocut_engine::leading)의 크기. quality: 1080p/4k, original이면 정해 둔 크기 그대로
+pub fn set(c: &Core, name: Option<String>, shape: Option<String>, quality: Option<String>, background: Option<String>) -> Res<()> {
     let p = c.need()?;
     let canvas = match shape.as_deref() {
         None => None,
         Some("original") => Some(None),
         Some(s) => { let k = Shape::parse(s).ok_or("모양은 wide, square, tall, original 중 하나입니다")?.size(); Some(Some(vec![k.0, k.1])) }
     };
+    let fine = match quality.as_deref().map(str::to_ascii_lowercase).as_deref() { None => None, Some("original") => Some(None), Some("1080p") => Some(Some(1080)), Some("4k") => Some(Some(2160)), _ => return Err("해상도는 original, 1080p, 4k 중 하나입니다".into()) };
     let color = background.map(|b| check_color(&b)).transpose()?;
     let blank = match &color { Some(h) if *h != crate::state::color(&p) || p.background.is_none() => Some(c.engine.blank(h)?), _ => None };
     let was = crate::state::color(&p);   // 따로 색을 고른 빈 화면은 그대로 둔다
     c.edit(|p| {
         if let Some(n) = name { p.title = title(&n); }
         if let Some(k) = canvas { p.canvas = k; }
+        if let Some(q) = fine { p.quality = q; }
         if let Some(h) = color { p.background = Some(h); }
         if let (Some(b), Some(cs)) = (blank, p.clips.as_mut()) { for k in cs { if blank_color(&k.path).is_some_and(|h| h.eq_ignore_ascii_case(&was)) { k.path = b.clone(); } } }
     })?;
