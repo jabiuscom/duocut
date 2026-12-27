@@ -94,6 +94,8 @@ The original recordings are never changed.
 
 Step by step, with pictures: [How to use DuoCut](docs/guide.md).
 
+What each version added: [CHANGELOG](CHANGELOG.md).
+
 ## Opening it the first time
 
 The app has no paid developer signature yet, so macOS and Windows stop it once. Please download it only from [this repository](https://github.com/jabiuscom/duocut/releases).
