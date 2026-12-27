@@ -38,7 +38,7 @@ I take code, too: a one-letter typo fix is fine, and English is welcome. See [CO
 | | Now |
 |---|---|
 | macOS | Works. Needs an Apple silicon Mac. Built and used on macOS 27.3; on macOS 15 it is started and tested automatically. It is set to open on macOS 13 and later, but 13 and 14 have not been tried yet |
-| Windows | A trial version. The 0.9.0 file was built without errors, but **it has not been started on any Windows computer yet**. If it does not work, [0.2.0](https://github.com/jabiuscom/duocut/releases/tag/v0.2.0) (in Korean only) was started, used to edit and used to export on GitHub's Windows machines. Reports are very welcome |
+| Windows | A trial version. The 0.10.0 file was built without errors, but **it has not been started on any Windows computer yet**. If it does not work, [0.2.0](https://github.com/jabiuscom/duocut/releases/tag/v0.2.0) (in Korean only) was started, used to edit and used to export on GitHub's Windows machines. Reports are very welcome |
 
 ## What it does
 
