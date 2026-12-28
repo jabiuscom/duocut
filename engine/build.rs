@@ -15,5 +15,5 @@ fn main() {
     println!("cargo:rustc-link-search=native={}/usr/lib/swift", get(&["--show-sdk-path"]));
     println!("cargo:rustc-link-search=native={}/lib/swift/macosx", swiftc.trim_end_matches("/bin/swiftc"));
     println!("cargo:rustc-link-lib=static=DuoEngine");
-    for f in ["AppKit", "AVFoundation", "AVKit", "Speech", "Vision", "CoreImage"] { println!("cargo:rustc-link-lib=framework={f}"); }
+    for f in ["AppKit", "AVFoundation", "AVKit", "Speech", "Vision", "CoreImage", "ScreenCaptureKit", "CoreMedia", "CoreVideo", "CoreText"] { println!("cargo:rustc-link-lib=framework={f}"); }
 }

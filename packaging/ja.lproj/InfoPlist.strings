@@ -1,3 +1,4 @@
 "NSSpeechRecognitionUsageDescription" = "音声を文字にして、文字起こしと字幕を作成します。";
-"NSMicrophoneUsageDescription" = "音声タブで録音を押すと、あなたの声を録音して動画に入れます。";
+"NSMicrophoneUsageDescription" = "音声タブで録音するときや撮影するときに、あなたの声を録音して動画に入れます。";
+"NSCameraUsageDescription" = "撮影画面でカメラの映像を録画して動画に入れます。";
 "NSLocalNetworkUsageDescription" = "自宅や職場の別のコンピュータで動くAIモデルに接続します。";

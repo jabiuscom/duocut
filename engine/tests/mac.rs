@@ -1,7 +1,7 @@
 //! 맥 엔진이 까다로운 파일을 제대로 다루는지 본다: 끊긴 녹화, 돌려 찍은 영상, 소리보다 짧은 영상, 4K보다 큰 화면, 읽지 못하는 소리.
 //! 영상은 ffmpeg로 그때그때 만든다(ffmpeg가 없으면 그 시험은 건너뛴다). 미리보기는 stage.rs에서 본다.
 #![cfg(target_os = "macos")]
-use duocut_core::{Clip, Kind, Layout, Place, Project, Proposal};
+use duocut_core::{Cam, Clip, Kind, Layout, Place, Project, Proposal};
 use duocut_engine::{call, soft::{ff::Ff, image::Img}, Engine, Native, Res};
 use serde_json::json;
 use std::{path::Path, process::Command, sync::{mpsc, Mutex, MutexGuard}, time::Duration};
@@ -61,7 +61,7 @@ fn red(path: &str) -> (usize, usize) {
     assert_eq!(r.len(), b - a + 1, "{path}: 사이에 빠진 장면이 있다");
     (a, b)
 }
-fn clip(path: &str, start: f64, end: f64) -> Clip { Clip { id: format!("{start}-{end}"), path: path.into(), face: None, start, end, offset: None, volume: None, voice: None } }
+fn clip(path: &str, start: f64, end: f64) -> Clip { Clip { id: format!("{start}-{end}"), path: path.into(), face: None, start, end, offset: None, volume: None, voice: None, cams: vec![] } }
 fn joined(clips: Vec<Clip>) -> Project { let mut p = Project::new(&clips[0].path, None, clips.iter().map(|c| c.end - c.start).sum(), 0.0); p.clips = Some(clips); p }
 fn over(path: &str, start: f64, end: f64) -> Proposal { Proposal { path: Some(path.into()), place: Some(Place::Center), scale: Some(0.8), ..Proposal::manual(Kind::Image, start, end) } }
 
@@ -540,13 +540,13 @@ fn 목소리와_음악_줄이기가_두_엔진에서_같다() {
     // 440Hz가 말소리로 든 영상
     let mut p = Project::new("project-a", None, 8.0, 0.0);
     p.canvas = Some(vec![128, 72]);
-    p.clips = Some(vec![Clip { id: "a".into(), path: room.blank("#336699"), face: None, start: 0.0, end: 8.0, offset: None, volume: None, voice: None }]);
+    p.clips = Some(vec![Clip { id: "a".into(), path: room.blank("#336699"), face: None, start: 0.0, end: 8.0, offset: None, volume: None, voice: None, cams: vec![] }]);
     let mut q = Proposal::manual(Kind::Sound, 0.0, 8.0); q.path = Some(at("mic.wav")); p.proposals.push(q);
     e.export(&p, &at("film.mp4"), &|_| {}).unwrap();
     // 그 영상의 목소리를 880Hz로 바꾸고, 2~4초에 말한 것으로 하고, 200Hz 음악을 깐다. 앞 1초는 잘라 낸다.
     let mut p = Project::new("project-b", None, 8.0, 0.0);
     p.canvas = Some(vec![128, 72]);
-    p.clips = Some(vec![Clip { id: "a".into(), path: at("film.mp4"), face: None, start: 0.0, end: 8.0, offset: None, volume: None, voice: Some(Voiced { path: at("new.wav"), even: true, ..Default::default() }) }]);
+    p.clips = Some(vec![Clip { id: "a".into(), path: at("film.mp4"), face: None, start: 0.0, end: 8.0, offset: None, volume: None, voice: Some(Voiced { path: at("new.wav"), even: true, ..Default::default() }), cams: vec![] }]);
     p.proposals = vec![Proposal::manual(Kind::Cut, 0.0, 1.0)];
     p.speech = Some([(at("film.mp4"), vec![(3.0, 4.0)])].into());
     (p.settings.music_path, p.settings.music_volume, p.settings.music_duck) = (Some(at("music.wav")), 0.5, true);
@@ -575,6 +575,42 @@ fn 목소리와_음악_줄이기가_두_엔진에서_같다() {
     assert!(e.record_stop().is_err());
 }
 
+/// 카메라 여러 대로 찍은 녹화: 구간마다 고른 카메라가 얼굴 자리에 나온다. 그 시간을 덮지 못하는 카메라면 화면만 나온다. 두 엔진이 같다.
+#[test]
+fn 구간마다_고른_카메라가_나온다() {
+    let Some(room) = Room::new("카메라") else { return };
+    let (back, face, two, three, out) = (room.path("화면.mp4"), room.path("얼굴.mp4"), room.path("카메라2.mp4"), room.path("카메라3.mp4"), room.path("결과.mp4"));
+    // 화면은 어둡고, 얼굴은 빨강, 2번 카메라는 초록, 3번 카메라는 파랑(3초에서 끝난다).
+    for (color, len, to) in [("0x202020", 8.0, &back), ("red", 8.0, &face), ("0x00FF00", 8.0, &two), ("blue", 3.0, &three)] { plain(color, "640x360", len, to); }
+    let mut p = Project::new(&back, Some(&face), 8.0, 8.0);
+    p.clips = Some(vec![Clip { face: Some(face.clone()), cams: vec![Cam { path: two.clone(), offset: 0.0, name: None }, Cam { path: three.clone(), offset: 0.0, name: Some("옆".into()) }], ..clip(&back, 0.0, 8.0) }]);
+    (p.settings.remove_background, p.settings.layout_transition) = (false, 0.0);
+    p.set_layout(1.0, 2.0, Layout::Pip, Some(2));
+    p.set_layout(2.0, 4.0, Layout::Pip, Some(1));
+    p.set_layout(4.0, 6.0, Layout::FaceFull, Some(1));
+    p.set_layout(6.0, 8.0, Layout::Pip, Some(2));
+    export("카메라", &p, &out);
+    // (작은 얼굴 자리, 왼쪽 위)에 보일 것: r 빨강, g 초록, b 파랑, k 화면
+    let want = |t: f64| if t < 1.0 { "rk" } else if t < 2.0 { "bk" } else if t < 4.0 { "gk" } else if t < 6.0 { "gg" } else { "kk" };
+    let name = |c: &[u8]| match (c[0] > 150, c[1] > 150, c[2] > 150) { (true, false, false) => 'r', (false, true, false) => 'g', (false, false, true) => 'b', _ if c.iter().all(|x| *x < 90) => 'k', _ => '?' };
+    let shots = frames(&out, 32, 18);
+    assert!((shots.len() as f64 / 30.0 - 8.0).abs() < 0.07, "{}장", shots.len());
+    for (i, f) in shots.iter().enumerate() {
+        let t = (i as f64 + 0.5) / 30.0;
+        if [1.0, 2.0, 4.0, 6.0, 8.0].iter().any(|b: &f64| (b - t).abs() < 0.07) { continue; }   // 바뀌는 곳의 한두 장은 압축 때문에 색이 섞인다
+        let got: String = [(15 * 32 + 27) * 3, (2 * 32 + 2) * 3].iter().map(|&at| name(&f[at..at + 3])).collect();
+        assert_eq!(got, want(t), "맥 {i}번째 장면({t:.2}초): {:?} {:?}", &f[(15 * 32 + 27) * 3..][..3], &f[(2 * 32 + 2) * 3..][..3]);
+    }
+    let media: std::sync::Arc<dyn duocut_engine::soft::media::Media> = std::sync::Arc::new(Ff::find().unwrap());
+    let plan = duocut_engine::soft::plan::Plan::new(&p, &*media, None).unwrap();
+    let mut painter = duocut_engine::soft::paint::Painter::new(media);
+    for t in [0.5, 1.5, 2.5, 3.5, 5.0, 6.5, 7.5] {
+        let img = painter.frame(&plan, t).unwrap().0;
+        let got: String = [(540, 300), (40, 40)].iter().map(|&(x, y)| name(&img.at(x, y)[..3])).collect();
+        assert_eq!(got, want(t), "공통 {t}초");
+    }
+}
+
 /// 속도를 바꾼 구간에서도 장면과 소리가 함께 가고, 목소리의 높낮이는 그대로이고, 그 뒤가 밀리지 않는다. 두 엔진이 같다.
 #[test]
 fn 빠르기를_바꿔도_소리와_장면이_함께_간다() {
@@ -584,7 +620,7 @@ fn 빠르기를_바꿔도_소리와_장면이_함께_간다() {
     film(&["-f", "lavfi", "-i", "color=black:s=640x360:r=30:d=16,drawbox=c=white:t=fill:enable='lt(mod(t,2),0.5)'", "-f", "lavfi", "-i", "aevalsrc='0.5*sin(2*PI*1000*t)*lt(mod(t,2),0.5)':s=48000:d=16"], "", &["-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "192k"], &src);
     film(&["-f", "lavfi", "-i", "color=blue:s=640x360:r=30:d=16,drawbox=c=red:t=fill:enable='lt(mod(t,2),0.5)'"], "", &[], &face);
     let mut p = Project::new(&src, Some(&face), 16.0, 16.0);
-    p.set_layout(12.0, 16.0, Layout::ScreenOnly);
+    p.set_layout(12.0, 16.0, Layout::ScreenOnly, None);
     p.settings.remove_background = false;
     p.proposals.push(Proposal::manual(Kind::Cut, 0.0, 1.0));
     p.set_speed(3.0, 11.0, 2.0, false);

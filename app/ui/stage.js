@@ -5,7 +5,7 @@ const aspect = () => st.canvas ? st.canvas[0] / st.canvas[1] : 16 / 9;
 function place() {
   const box = $('stagebox').getBoundingClientRect(), W = box.width - 20, H = box.height - 20, w = Math.max(0, Math.min(W, H * aspect())), h = w / aspect();
   Object.assign($('stage').style, { left: (box.width - w) / 2 + 'px', top: (box.height - h) / 2 + 'px', width: w + 'px', height: h + 'px' });
-  const show = st.open && !stageErr && !$('modals').childElementCount && st.outputDuration > 0, r = $('stage').getBoundingClientRect();
+  const show = st.open && !cap && !stageErr && !$('modals').childElementCount && st.outputDuration > 0, r = $('stage').getBoundingClientRect();
   $('stagemsg').textContent = !st.open ? '' : stageErr || (st.outputDuration ? '' : tx('왼쪽에서 영상·그림·글자를 넣거나 파일을 끌어다 놓으세요'));
   const to = show ? { x: r.x, y: r.y, width: r.width, height: r.height } : { x: 0, y: 0, width: 0, height: 0 };
   if (JSON.stringify(to) !== placed) { placed = JSON.stringify(to); invoke('place', to); }
@@ -21,10 +21,12 @@ function drawTransport() {
 /** 화면 구성 바꾸기. 구간을 표시했으면 그 구간, 아니면 여기부터 끝까지 */
 function drawLayouts() {
   if (!$('layouts') || !st.open) return;
-  const p = proj(), face = st.clips?.some(c => c.face);
+  const p = proj(), face = st.clips?.some(c => c.cameras.length);
   if (!face) return $('layouts').replaceChildren();
   const m = marked(), all = m && m[0] < 0.05 && m[1] > p.duration - 0.05, seg = st.segments.find(s => now >= s.start && now < s.end);
-  swap($('layouts'), el('small', { className: 'dim', textContent: all ? tx('전체에') : m ? tx('구간에') : tx('여기부터') }), chips(LAYOUT, seg?.layout, l => run('set_layout', { start: m ? m[0] : now, end: m ? m[1] : p.duration, layout: l }, true)));
+  // 카메라가 여럿인 영상이면 어느 카메라를 보여 줄지도 여기서 고른다.
+  const cams = st.clips.find(c => now >= c.start && now < c.end)?.cameras || [], set = (l, cam) => run('set_layout', { start: m ? m[0] : now, end: m ? m[1] : p.duration, layout: l, cam }, true);
+  swap($('layouts'), el('small', { className: 'dim', textContent: all ? tx('전체에') : m ? tx('구간에') : tx('여기부터') }), chips(LAYOUT, seg?.layout, l => set(l, seg?.cam)), cams.length > 1 && seg && seg.layout !== 'screenOnly' ? camChips(cams, seg.cam, n => set(seg.layout, n)) : null);
 }
 const toggle = () => { if (st.open && st.outputDuration) { if (soft) softSound(); invoke('play', { on: !playing }); } };
 

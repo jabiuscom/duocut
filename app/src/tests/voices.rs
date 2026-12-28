@@ -11,7 +11,7 @@ fn talking(c: &Arc<Core>, dir: &Path, sec: usize) -> String {
     w.done().unwrap();
     let mut p = duocut_core::Project::new("project-x", None, sec as f64, 0.0);
     p.canvas = Some(vec![320, 180]);
-    p.clips = Some(vec![duocut_core::Clip { id: "a".into(), path: c.engine.blank("#336699").unwrap(), face: None, start: 0.0, end: sec as f64, offset: None, volume: None, voice: None }]);
+    p.clips = Some(vec![duocut_core::Clip { id: "a".into(), path: c.engine.blank("#336699").unwrap(), face: None, start: 0.0, end: sec as f64, offset: None, volume: None, voice: None, cams: vec![] }]);
     let mut q = duocut_core::Proposal::manual(Kind::Sound, 0.0, sec as f64); q.path = Some(wav.to_string_lossy().into()); p.proposals.push(q);
     let to = dir.join("recordings/말하는 영상.mp4").to_string_lossy().to_string();
     c.engine.export(&p, &to, &|_| {}).unwrap();

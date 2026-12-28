@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod asks;
 mod awake;
+mod capture;
 mod clips;
 mod connect;
 mod engines;
@@ -87,6 +88,34 @@ async fn voice_options(c: S<'_>) -> Res<Value> { let c = c.inner().clone(); work
 /// 녹음한 시간과 소리 크기. 녹음하고 있지 않으면 null.
 #[tauri::command]
 async fn recording(c: S<'_>) -> Res<Option<(f64, f64)>> { Ok(c.engine.recording()) }
+// 촬영. 사람만 쓴다(도구 목록에는 없다).
+#[tauri::command]
+async fn capture_sources(c: S<'_>) -> Res<Value> { let c = c.inner().clone(); work(move || capture::sources(&c)).await }
+/// 구성대로 장치를 열어 미리보기를 시작한다. 처음 쓰는 장치는 여기서 운영체제가 허락을 묻는다.
+#[tauri::command]
+async fn capture_open(c: S<'_>, setup: duocut_engine::Setup) -> Res<Value> { let c = c.inner().clone(); work(move || capture::open(&c, setup)).await }
+#[tauri::command]
+async fn capture_close(c: S<'_>) -> Res<()> { let c = c.inner().clone(); work(move || { capture::close(&c); Ok(()) }).await }
+/// 장치 하나의 새 미리보기 장면. stage_frame과 같은 꼴이다: 앞 8바이트는 장면 번호(f64), 그 뒤는 JPEG. 새 장면이 없으면 빈 답.
+#[tauri::command]
+async fn capture_frame(c: S<'_>, id: String, after: u64) -> Result<tauri::ipc::Response, String> {
+    let mut b = Vec::new();
+    if let Some((n, jpeg)) = c.engine.capture_frame(&id, after) { b.reserve(8 + jpeg.len()); b.extend_from_slice(&(n as f64).to_le_bytes()); b.extend_from_slice(&jpeg); }
+    Ok(tauri::ipc::Response::new(b))
+}
+#[tauri::command]
+async fn capture_start(c: S<'_>) -> Res<Vec<String>> { let c = c.inner().clone(); work(move || capture::start(&c)).await }
+#[tauri::command]
+async fn capture_state(c: S<'_>) -> Res<Value> { Ok(capture::state(&c)) }
+/// 찍기를 마치고 그 녹화를 편집으로 연다.
+#[tauri::command]
+async fn capture_stop(c: S<'_>) -> Res<Value> { let c = c.inner().clone(); work(move || capture::stop(&c)).await }
+#[tauri::command]
+async fn capture_setups(c: S<'_>) -> Res<Value> { let p = lock(&c.prefs).clone(); Ok(json!({ "setups": p.setups, "last": p.setup })) }
+#[tauri::command]
+async fn capture_save_setup(c: S<'_>, name: String, setup: duocut_engine::Setup) -> Res<Vec<capture::Saved>> { capture::save(&c, &name, setup) }
+#[tauri::command]
+async fn capture_delete_setup(c: S<'_>, name: String) -> Res<Vec<capture::Saved>> { capture::delete(&c, &name) }
 /// 화면(웹)에서 난 오류나 알림(미리보기 방식 등)을 기록에 남긴다.
 #[tauri::command]
 fn note(text: String) { log::add(&format!("화면: {text}")); }
@@ -131,7 +160,7 @@ async fn visit(c: S<'_>, what: String) -> Res<()> {
         "ollama" => "https://ollama.com/download".into(), "lmstudio" => "https://lmstudio.ai/download".into(), "node" => "https://nodejs.org/en/download".into(), "youtubeUpload" => "https://www.youtube.com/upload".into(), "googleProject" => "https://console.cloud.google.com/projectcreate".into(), "googleApi" => "https://console.cloud.google.com/apis/library/youtube.googleapis.com".into(), "googleAuth" => "https://console.cloud.google.com/auth/overview".into(), "googleClients" => "https://console.cloud.google.com/auth/clients".into(),
         "googleApps" => "https://myaccount.google.com/connections".into(), "youtubeTerms" => "https://www.youtube.com/t/terms".into(), "googlePrivacy" => "https://policies.google.com/privacy".into(), "youtubeStudio" => "https://studio.youtube.com/".into(), "privacy" => format!("{}/blob/main/docs/{}privacy.md", env!("CARGO_PKG_REPOSITORY"), if lang::foreign() { "" } else { "ko/" }),
         "metaApps" => "https://developers.facebook.com/apps/".into(), "metaExplorer" => "https://developers.facebook.com/tools/explorer/".into(), "metaPrivacy" => "https://www.facebook.com/privacy/policy/".into(), "instaTerms" => "https://help.instagram.com/581066165581870".into(), "instaGuide" => concat!(env!("CARGO_PKG_REPOSITORY"), "/blob/main/docs/connect.md#인스타그램-계정").into(),
-        "instagram" => "https://www.instagram.com/".into(), "tiktokUpload" => "https://www.tiktok.com/upload".into(), "mic" if cfg!(target_os = "macos") => "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone".into(), "connectors" => "https://claude.ai/customize/connectors".into(), _ => return Err("모르는 주소입니다".into()) };
+        "instagram" => "https://www.instagram.com/".into(), "tiktokUpload" => "https://www.tiktok.com/upload".into(), "mic" if cfg!(target_os = "macos") => "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone".into(), "camera" if cfg!(target_os = "macos") => "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera".into(), "screen" if cfg!(target_os = "macos") => "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture".into(), "connectors" => "https://claude.ai/customize/connectors".into(), _ => return Err("모르는 주소입니다".into()) };
     browse(&url)
 }
 fn browse(url: &str) -> Res<()> {
@@ -456,7 +485,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![look, tool, view, media, pick, pick_folder, home, recordings, assets, thumb, picture, make_options, make_cost, paid_voices, insta_view, insta_cover, insta_connect, insta_disconnect, insta_upload, insta_do, youtube_view, youtube_client, youtube_file, youtube_connect, youtube_disconnect, youtube_upload, youtube_do, voice_options, read_text, voice_sample, recording, note, answer, reveal, visit, general, set_folder, set_language, set_outside, habits, set_pref, set_start, start_here, newest,
+        .invoke_handler(tauri::generate_handler![look, tool, view, media, pick, pick_folder, home, recordings, assets, thumb, picture, make_options, make_cost, paid_voices, insta_view, insta_cover, insta_connect, insta_disconnect, insta_upload, insta_do, youtube_view, youtube_client, youtube_file, youtube_connect, youtube_disconnect, youtube_upload, youtube_do, voice_options, read_text, voice_sample, recording, capture_sources, capture_open, capture_close, capture_frame, capture_start, capture_state, capture_stop, capture_setups, capture_save_setup, capture_delete_setup, note, answer, reveal, visit, general, set_folder, set_language, set_outside, habits, set_pref, set_start, start_here, newest,
             remote_view, remote_connect, remote_disconnect, remote_code, remote_set, remote_test, makers, makers_save, maker_ping, read_flow, links, links_save, link_key, find_links,
             place, play, play_out, mark, seek, now, stage_frame, stage_audio, picked, ai_view, ai_choose, ai_edit, ai_key, ai_models, ai_check, ai_signed, ai_send, ai_stop, ai_new])
         .build(tauri::generate_context!())
@@ -465,6 +494,7 @@ fn main() {
             let _ = c.flush();   // Dock의 종료와 로그아웃까지, 끝나는 길은 모두 여기를 지난다
             talk::quit(&c);
             if lock(&c.taking).is_some() { let _ = voices::stop(&c, None, true); }   // 녹음하다 끄면 여기까지를 보관함에 남긴다
+            capture::quit(&c);   // 촬영하다 끄면 파일을 마무리한 뒤에 끈다
             if let Some(f) = lock(&c.export).part.take() { let _ = std::fs::remove_file(f); }
         } });
 }

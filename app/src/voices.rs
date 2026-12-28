@@ -253,6 +253,7 @@ pub fn captions(c: &Arc<Core>, who: Who, r: Request, mute: bool) -> Res<String> 
 pub fn record(c: &Core) -> Res<()> {
     c.need()?;
     if c.engine.recording().is_some() { return Err("이미 녹음하고 있습니다".into()); }
+    if c.engine.capture_state().recording { return Err("촬영하고 있습니다. 촬영을 마친 뒤에 녹음해 주세요".into()); }
     std::fs::create_dir_all(dir(c)).map_err(|e| format!("폴더를 만들지 못했습니다: {e}"))?;
     let f = dir(c).join(format!("rec-{}.wav", duocut_core::new_id()));
     c.engine.record(&f.to_string_lossy()).inspect_err(|_| { let _ = std::fs::remove_file(&f); })?;

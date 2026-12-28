@@ -45,6 +45,7 @@ I take code, too: a one-letter typo fix is fine, and English is welcome. See [CO
 **Edit**
 
 - **Screen and face together.** Lines up the two recordings by sound, and switches between screen only, screen with face, and full face. On macOS it also removes the background behind the face.
+- **Record inside the app (macOS; new, please report problems).** Pick a screen, any number of cameras, a microphone and the computer's sound, watch them live and press record. Every source is saved to its own file, and the recording opens in the editor with the cameras already in sync, so you can switch cameras range by range.
 - **Automatic clean-up.** Finds silences and cuts them. You reject the cuts you do not like.
 - **Edit by text.** Makes a transcript. Delete words and the video is cut to match; bring them back and the video returns.
 - **Captions** made from the transcript, in nine styles.
@@ -86,6 +87,7 @@ The original recordings are never changed.
 
 | | macOS | Windows |
 |---|---|---|
+| Recording inside the app | Yes | Not yet. Record with OBS ([how](docs/recording.md)) |
 | Removing the background behind the face | Yes | Not yet. The face is shown in a box |
 | Speech to text | The one in macOS (free) or ElevenLabs (paid) | ElevenLabs (paid key; the speech is sent to them) |
 | Motion graphics you can see through | Yes | Not yet. They can only be placed as their own clip |

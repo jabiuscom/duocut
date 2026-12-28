@@ -16,6 +16,8 @@ const MAC = navigator.platform.startsWith('Mac'), CMD = MAC ? '⌘' : 'Ctrl+', S
 
 const KIND = { sync: tx('싱크'), cut: tx('자르기'), layout: tx('화면 구성'), caption: tx('자막'), text: tx('제목'), effect: tx('효과'), image: tx('이미지'), sound: tx('소리'), speed: tx('속도') };
 const LAYOUT = { pip: tx('화면+얼굴'), screenOnly: tx('화면만'), faceFull: tx('얼굴 크게') };
+/** 카메라를 고르는 단추들. 이름을 붙이지 않은 카메라는 번호로 부른다(0번인 얼굴 영상이 카메라 1) */
+const camName = m => m.name || tx`카메라 ${m.number + 1}`, camChips = (cams, now, f) => chips(Object.fromEntries(cams.map(m => [m.number, camName(m)])), String(now ?? cams[0].number), n => f(+n));
 const EFFECT = { zoom: tx('확대'), mono: tx('흑백'), vivid: tx('선명하게'), warm: tx('따뜻하게'), blur: tx('흐리게') };
 const STYLES = { box: tx('상자'), plain: tx('그림자'), outline: tx('외곽선'), color: tx('색 글자'), bar: tx('밝은 상자'), neon: tx('네온'), karaoke: tx('따라 칠하기'), word: tx('말하는 단어'), pop: tx('한 단어씩') };
 const COLORS = { yellow: [tx('노랑'), '#ffdb1a'], teal: [tx('청록'), '#21ccd6'], pink: [tx('분홍'), '#ff5c9e'], green: [tx('초록'), '#61f26b'], orange: [tx('주황'), '#ff8f1f'], white: [tx('흰색'), '#ffffff'] };
@@ -28,7 +30,7 @@ const ICONS = {
   undo: 'M4 9h10a6 6 0 010 12H8M4 9l5-5M4 9l5 5', redo: 'M20 9H10a6 6 0 000 12h6M20 9l-5-5M20 9l-5 5', play: 'M8.5 5.5v13L19 12z', pause: 'M7 4v16M17 4v16', back: 'M12 6l-6 6 6 6M19 6l-6 6 6 6', fwd: 'M12 6l6 6-6 6M5 6l6 6-6 6',
   media: 'M4 5h16v14H4zM4 9h16M4 15h16M9 5v4M15 5v4M9 15v4M15 15v4', asset: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5', text: 'M5 6V4h14v2M12 4v16M9 20h6', caption: 'M3 5h18v14H3zM7 14h5M15 14h2M7 10h3', effect: 'M12 3l2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4z', trans: 'M3 6l8 6-8 6zM21 6l-8 6 8 6z',
   audio: 'M9 18V6l11-2v12M9 18a3 3 0 11-6 0 3 3 0 016 0zM20 16a3 3 0 11-6 0 3 3 0 016 0z', script: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h4', make: 'M4 20L15 9M13 4l1 3 3 1-3 1-1 3-1-3-3-1 3-1zM19 12l.7 1.8 1.8.7-1.8.7L19 17l-.7-1.8-1.8-.7 1.8-.7z', fix: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4', ai: 'M4 5h16v11H11l-5 4v-4H4zM9 10h.01M12 10h.01M15 10h.01',
-  image: 'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 5M15.5 9h.01', face: 'M12 11a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 3.5-7 8-7s8 3 8 7', clip: 'M3 5h18v14H3zM8 5v14M16 5v14M3 12h5M16 12h5', mic: 'M12 3a3 3 0 013 3v5a3 3 0 01-6 0V6a3 3 0 013-3zM5 11a7 7 0 0014 0M12 18v3', pc: 'M3 4h18v12H3zM8 20h8M12 16v4', sound: 'M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 010 6', music: 'M9 18V5l10-2v13M9 18a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0zM19 16a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0z',
+  image: 'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 5M15.5 9h.01', face: 'M12 11a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 3.5-7 8-7s8 3 8 7', camera: 'M3 7h12v10H3zM15 11l6-3v8l-6-3M7 10.5h.01', clip: 'M3 5h18v14H3zM8 5v14M16 5v14M3 12h5M16 12h5', mic: 'M12 3a3 3 0 013 3v5a3 3 0 01-6 0V6a3 3 0 013-3zM5 11a7 7 0 0014 0M12 18v3', pc: 'M3 4h18v12H3zM8 20h8M12 16v4', sound: 'M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 010 6', music: 'M9 18V5l10-2v13M9 18a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0zM19 16a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0z',
   split: 'M12 3v18M8 8L4 12l4 4M16 8l4 4-4 4', cut: 'M6 9a3 3 0 100-6 3 3 0 000 6zM6 21a3 3 0 100-6 3 3 0 000 6zM8.5 7.5L20 18M8.5 16.5L20 6', copy: 'M9 9h11v11H9zM5 15H4V4h11v1', paste: 'M8 4h8v3H8zM8 5H5v16h14V5h-3', dup: 'M4 4h11v11H4zM9 18v2h11V9h-2', trash: 'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6', all: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 12h8', markin: 'M8 4H5v16h3M20 12H10M13 9l-3 3 3 3', markout: 'M16 4h3v16h-3M4 12h10M11 9l3 3-3 3', close: 'M6 6l12 12M18 6L6 18', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', here: 'M12 4v11M7 10l5 5 5-5M5 20h14', gear: 'M12 15a3 3 0 100-6 3 3 0 000 6zM12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8', home: 'M4 11l8-7 8 7v9H4zM10 20v-6h4v6', folder: 'M4 19V5h6l2 3h8v11z', out: 'M12 15V4M8 8l4-4 4 4M4 15v5h16v-5', mute: 'M4 9v6h4l5 4V5L8 9zM17 10l4 4M21 10l-4 4', dots: 'M5 12h.01M12 12h.01M19 12h.01', check: 'M5 12l5 5 9-10', up: 'M12 19V5M6 11l6-6 6 6', down: 'M12 5v14M6 13l6 6 6-6',
 };
 function icon(name, size = 16) {
@@ -146,7 +148,7 @@ function settle() {
   calm(draw);
 }
 function draw() {
-  $('editor').hidden = $('bottom').hidden = !st.open; $('home').hidden = st.open;
+  $('editor').hidden = $('bottom').hidden = !st.open || !!cap; $('home').hidden = st.open || !!cap; $('capture').hidden = !cap;
   document.body.classList.toggle('editing', st.open);
   drawTop(); drawAsks();
   if (st.open) { loadMedia(); drawLeft(); drawRight(); drawTools(); drawTransport(); place(); tl(); if (tab === 'asset') PANELS.asset.load?.(); }

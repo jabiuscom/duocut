@@ -22,13 +22,14 @@ pub fn list() -> Vec<ToolDef> {
     let shape = json!({ "type": "string", "enum": ["wide", "square", "tall"], "description": "wide=16:9, square=1:1, tall=9:16" });
     let style = json!({ "type": "string", "enum": LOOKS, "description": "Text look. box=box (dark plate), plain=shadow, outline=outline, color=colored text, bar=bright box, neon=neon, karaoke=fills in along with the speech, word=the word being spoken, pop=one word at a time" });
     let (int, bool) = (json!({ "type": "integer" }), json!({ "type": "boolean" }));
+    let cam = json!({ "type": "integer", "minimum": 0 });
     let put = json!({ "type": "string", "enum": ["layer", "clip", "none"], "description": "layer=place over the timeline (default), clip=join on as main video (a picture becomes a scene of seconds seconds), none=library only. Clips are joined at the very end in the order they finish, so when making several scenes, see with wait_job that the previous one is finished before starting the next" });
     let color = json!({ "type": "string", "description": "#RRGGBB" });
     let reader = json!({ "type": "string", "enum": ["system", "gemini", "elevenlabs"] });
     let site = json!({ "type": "string", "enum": social::PLACES.iter().map(|p| p.id).collect::<Vec<_>>() });
     let ranges = json!({ "type": "array", "description": "[[first number, last number], …] The last number is included. For one word, [5,5]", "items": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 } });
     vec![
-        t("get_state", "Shows the state of the edit that is open now (length, settings, videos, proposals and layers, playback position, export progress). project.proposals is in time order; one without status is applied, and one without origin was put in by hand. segments are the parts that stay in the result: [start, end, start in the finished video], with the speed added as a fourth value where it is not 1. For a long edit only the first part comes out, and more says how many are left. Give start, end (seconds) to see only what is between them, and kind to see only that kind.",
+        t("get_state", "Shows the state of the edit that is open now (length, settings, videos, proposals and layers, playback position, export progress). project.proposals is in time order; one without status is applied, and one without origin was put in by hand. segments are the parts that stay in the result: [start, end, start in the finished video], with the speed added as a fourth value where it is not 1, and the camera shown as a fifth value (after the speed) where it is not 0. For a long edit only the first part comes out, and more says how many are left. Give start, end (seconds) to see only what is between them, and kind to see only that kind.",
             json!({ "start": num, "end": num, "kind": { "type": "string", "enum": ["sync", "cut", "layout", "caption", "text", "effect", "image", "sound", "speed"] } }), &[]),
         t("list_recordings", "Lists the screen and face video pairs in the recordings folder, newest first. With find, only those whose name contains that text.", json!({ "find": s }), &[]),
         t("open_recording", "Opens a recording. The edit that was open is already saved. If there is an earlier edit of this recording, it is opened to continue. face is the face video shot together with it (if omitted, its pair is looked for in the recordings folder; if an empty string, none is newly attached; giving a different face to an earlier edit replaces the attached one).", json!({ "screen": s, "face": s }), &["screen"]),
@@ -40,9 +41,9 @@ pub fn list() -> Vec<ToolDef> {
         t("restore_words", "Brings deleted words back together with their video.", json!({ "ranges": ranges }), &["ranges"]),
         t("fix_word", "Corrects the text of a word that was misheard. The video stays as it is.", json!({ "index": { "type": "integer" }, "text": s }), &["index", "text"]),
         t("add_cut", "Cuts out a range.", json!({ "start": num, "end": num }), &["start", "end"]),
-        t("set_layout", "Sets the screen layout of a range. It takes priority over automatic proposals.", json!({ "start": num, "end": num, "layout": layout }), &["start", "end", "layout"]),
+        t("set_layout", "Sets the screen layout of a range. It takes priority over automatic proposals. cam is the camera shown where the face goes, for videos shot with several cameras (number in cameras of the clip in get_state; 0=the face video, and so is omitting it). Where the video has no such camera, the face video is shown.", json!({ "start": num, "end": num, "layout": layout, "cam": cam }), &["start", "end", "layout"]),
         t("add_text", "Adds text. caption=caption at the bottom, title=large title. Words wrapped in *asterisks* get the accent color. A title without style is white text with only a shadow, so it is hard to read on a bright screen.", json!({ "kind": { "type": "string", "enum": ["caption", "title"] }, "text": s, "start": num, "end": num, "place": place, "scale": num, "style": style }), &["text", "start", "end"]),
-        t("update_layer", "Changes one layer, such as a caption or title. Only the values given change. x,y are screen ratios 0~1. fade is the seconds it takes to appear and disappear (0~3; 0 means it appears at once).", json!({ "id": s, "text": s, "start": num, "end": num, "place": place, "x": num, "y": num, "scale": num, "style": style, "volume": num, "fade": num, "effect": effect, "resetPosition": bool }), &["id"]),
+        t("update_layer", "Changes one layer, such as a caption or title. Only the values given change. x,y are screen ratios 0~1. fade is the seconds it takes to appear and disappear (0~3; 0 means it appears at once).", json!({ "id": s, "text": s, "start": num, "end": num, "place": place, "x": num, "y": num, "scale": num, "style": style, "volume": num, "fade": num, "effect": effect, "resetPosition": bool, "cam": { "type": "integer", "minimum": 0, "description": "Only for a layout item: the camera to show" } }), &["id"]),
         t("remove_proposal", "Deletes one proposal or layer.", json!({ "id": s }), &["id"]),
         t("set_speed", "Plays a range faster or slower (0.25~8). 1 puts it back to normal. Voices keep their pitch, and captions, face video and layers follow along; added sounds and music keep their own speed. mute=true turns off the sound of the video in the range, which suits 4 and above. All times in every tool stay the times before speeding up.", json!({ "start": num, "end": num, "speed": num, "mute": { "type": "boolean" } }), &["start", "end", "speed"]),
         t("review_proposals", "Accepts or rejects proposals, or puts them back to pending. If ids is omitted, all pending proposals.", json!({ "action": { "type": "string", "enum": ["accept", "reject", "pending"] }, "kind": { "type": "string", "enum": ["sync", "cut", "layout"] }, "ids": { "type": "array", "items": s } }), &["action"]),
@@ -62,6 +63,9 @@ pub fn list() -> Vec<ToolDef> {
         t("duplicate_clip", "Duplicates one video right after itself.", json!({ "id": s }), &["id"]),
         t("replace_clip", "Changes only the video file, keeping the place and length.", json!({ "id": s, "path": s, "face": s }), &["id", "path"]),
         t("edit_clip", "Changes one video. fileStart/fileEnd=the range used inside the file (seconds), volume=0~2, faceOffset=face sync (±10 seconds).", json!({ "id": s, "fileStart": num, "fileEnd": num, "volume": num, "faceOffset": num }), &["id"]),
+        t("add_camera", "Attaches one more camera video, shot together with a video, so that set_layout can show it where the face goes. clip is the id of the video (if omitted, the one at the playback position); every piece split from the same file gets it. If offset (camera time minus screen time, ±10 seconds) is omitted, it is synced by sound like the face video. Only the picture is used, not its sound. Up to 8 per video. The answer gives its number (cam).", json!({ "clip": s, "path": s, "name": { "type": "string", "description": "Label shown on screen, up to 30 characters" }, "offset": num }), &["path"]),
+        t("set_camera_offset", "Sets the sync of one camera attached with add_camera by hand (camera time minus screen time, ±10 seconds). If that camera comes late, raise the value. cam is 1 or more; for cam 0, the face video, use set_sync_offset or the faceOffset of edit_clip. clip is the id of the video (if omitted, the one at the playback position); every piece split from the same file changes.", json!({ "clip": s, "cam": { "type": "integer", "minimum": 1 }, "seconds": num }), &["cam", "seconds"]),
+        t("remove_camera", "Detaches one camera from a video (cam 0 is the face video). Layouts that showed it go back to the face video, and the cameras after it move up one number.", json!({ "clip": s, "cam": cam }), &["cam"]),
         t("copy_range", "Copies a range and inserts it at pasteAt.", json!({ "start": num, "end": num, "pasteAt": num }), &["start", "end", "pasteAt"]),
         t("move_range", "Moves a whole range to the position given in to.", json!({ "start": num, "end": num, "to": num }), &["start", "end", "to"]),
         t("delete_range", "Removes a range from the timeline completely (what follows moves up). To cut so that it can be brought back, use add_cut.", json!({ "start": num, "end": num }), &["start", "end"]),
@@ -119,6 +123,8 @@ fn span(a: &Value, p: &Project) -> Res<(f64, f64)> {
     if e - s < 0.05 { return Err("구간이 너무 짧거나 영상 밖입니다".into()); }
     Ok((s, e))
 }
+/// 카메라 번호. 0보다 작거나 정수가 아니면 받지 않는다.
+fn cam_of(a: &Value) -> Res<Option<usize>> { if a["cam"].is_null() { Ok(None) } else { a["cam"].as_u64().map(|n| Some(n as usize)).ok_or("cam은 0 이상의 정수여야 합니다 (0은 얼굴 영상)".into()) } }
 fn put_num(slot: &mut Option<f64>, a: &Value, k: &str, lo: f64, hi: f64) -> Res<()> { if let Some(v) = opt::<f64>(a, k)? { *slot = Some(v.clamp(lo, hi)); } Ok(()) }
 
 /// 녹화의 싱크를 새로 정하면, 그 녹화의 영상에 따로 적어 둔 값을 지운다. 남아 있으면 그 영상은 새 싱크를 따르지 않는다.
@@ -424,7 +430,25 @@ fn act(c: &Arc<Core>, who: Who, name: &str, a: &Value) -> Res<String> {
             c.edit(|p| id = p.set_speed(s, e, speed, mute))?;
             match id { Some(id) => format!("빠르기를 바꿨습니다 (id {id})"), None => "원래 빠르기로 되돌렸습니다".into() }
         }
-        "set_layout" => { let (s, e) = span(a, &c.need()?)?; let l: Layout = get(a, "layout")?; c.edit(|p| p.set_layout(s, e, l))?; "화면 구성을 바꿨습니다".into() }
+        "set_layout" => {
+            let p = c.need()?;
+            let ((s, e), l, cam) = (span(a, &p)?, get::<Layout>(a, "layout")?, cam_of(a)?);
+            // 구간에 걸친 어느 영상에도 없는 카메라면, 바꾼 척하지 않고 알려 준다.
+            if let Some(n) = cam.filter(|n| !p.track().iter().zip(p.clip_starts()).any(|(k, at)| at < e && at + k.length() > s && k.cam_path(*n).is_some())) { return Err(format!("그 구간의 영상에 {n}번 카메라가 없습니다")); }
+            c.edit(|p| p.set_layout(s, e, l, cam))?;
+            "화면 구성을 바꿨습니다".into()
+        }
+        "add_camera" => {
+            let _b = c.busy("카메라 붙이는 중…")?;
+            let (n, off, lost) = clips::add_camera(c, opt::<String>(a, "clip")?.as_deref(), &get::<String>(a, "path")?, opt::<String>(a, "name")?.as_deref(), opt(a, "offset")?)?;
+            format!("카메라를 붙였습니다 (cam {n}, 싱크 {off:+.3}초){}", if lost { "\n소리로 싱크를 맞추지 못해 0으로 두었습니다. 맞지 않으면 빼고 offset을 주어 다시 붙이세요" } else { "" })
+        }
+        "set_camera_offset" => {
+            let n = cam_of(a)?.ok_or("cam 값이 없거나 올바르지 않습니다")?;
+            let v = clips::set_camera_offset(c, opt::<String>(a, "clip")?.as_deref(), n, get::<f64>(a, "seconds")?)?;
+            format!("{n}번 카메라의 싱크를 {v:+.3}초로 맞췄습니다")
+        }
+        "remove_camera" => { let n = cam_of(a)?.ok_or("cam 값이 없거나 올바르지 않습니다")?; clips::remove_camera(c, opt::<String>(a, "clip")?.as_deref(), n)?; "카메라를 뺐습니다. 되돌리기로 살릴 수 있습니다".into() }
         "add_text" => {
             c.need()?;
             let kind = match opt::<String>(a, "kind")?.as_deref() { None | Some("caption") => Kind::Caption, Some("title") => Kind::Text, Some(k) => return Err(format!("모르는 종류입니다: {k}")) };
@@ -444,6 +468,11 @@ fn act(c: &Arc<Core>, who: Who, name: &str, a: &Value) -> Res<String> {
             if q.kind.reviewable() && ["text", "place", "x", "y", "scale", "style", "fade"].iter().any(|k| !a[*k].is_null()) { return Err("글자나 그림에만 쓸 수 있는 값입니다".into()); }
             if q.kind == Kind::Speed && ["text", "place", "x", "y", "style", "fade", "effect", "path"].iter().any(|k| !a[*k].is_null()) { return Err("속도에는 쓸 수 없는 값입니다".into()); }
             if q.kind == Kind::Sound && !a["fade"].is_null() { return Err("소리에는 쓸 수 없는 값입니다: fade".into()); }
+            if let Some(n) = cam_of(a)? {
+                if q.kind != Kind::Layout { return Err("화면 구성에만 쓸 수 있는 값입니다: cam".into()); }
+                if !p.track().iter().zip(p.clip_starts()).any(|(k, at)| at < q.end && at + k.length() > q.start && k.cam_path(n).is_some()) { return Err(format!("그 구간의 영상에 {n}번 카메라가 없습니다")); }
+                q.cam = Some(n).filter(|n| *n > 0);
+            }
             let (s0, e0) = (opt::<f64>(a, "start")?, opt::<f64>(a, "end")?);
             if s0.is_some() || e0.is_some() {
                 q.start = s0.unwrap_or(q.start).max(0.0);

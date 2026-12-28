@@ -3,7 +3,7 @@
 let rightKey = '';
 function drawRight() {
   if (!st.open) return;
-  const box = $('right'), who = JSON.stringify(sel), key = JSON.stringify([sel, item(), clip(), conf(), st.canvas, st.background, st.name, st.syncOffset, st.clips?.length, st.outputDuration, sel.lane && proj().proposals.length, clip() && proj().proposals.filter(q => q.kind === 'speed')]);
+  const box = $('right'), who = JSON.stringify(sel), key = JSON.stringify([sel, item(), clip(), conf(), st.canvas, st.background, st.name, st.syncOffset, st.clips?.map(c => c.cameras.map(m => m.offset)), st.outputDuration, sel.lane && proj().proposals.length, clip() && proj().proposals.filter(q => q.kind === 'speed')]);
   if (key === rightKey) return;
   // 글을 쓰거나 막대를 끄는 동안에는 다시 그리지 않는다. 다른 것을 골랐으면 그린다.
   if (who === box.dataset.who && box.contains(document.activeElement) && document.activeElement.matches('textarea,input:not([type=checkbox])')) return;
@@ -23,6 +23,8 @@ const PACE_HINT = '목소리의 높낮이는 그대로 두고 빠르기만 바�
 function itemProps(q) {
   const up = a => run('update_layer', { id: q.id, ...a }, true), rev = ['sync', 'cut', 'layout'].includes(q.kind), out = [];
   if (rev) out.push(section(tx('제안'), hint(told(q.note) || tx('직접 넣은 것입니다.')), chips({ accepted: tx('승인'), pending: tx('대기'), rejected: tx('거절') }, q.status, v => run('review_proposals', { action: { accepted: 'accept', pending: 'pending', rejected: 'reject' }[v], ids: [q.id] }, true))));
+  const cams = q.kind === 'layout' && st.clips.find(c => q.start < c.end && q.end > c.start && c.cameras.length > 1)?.cameras;
+  if (cams) out.push(section(tx('카메라'), camChips(cams, q.cam, n => up({ cam: n }))));
   if (q.kind === 'sync') out.push(syncProps());
   else out.push(section(tx('시간'), nudge(tx('시작'), q.start, v => up({ start: v })), nudge(tx('끝'), q.end, v => up({ end: v })), line(tx('길이'), el('span', { className: 'num', textContent: (q.end - q.start).toFixed(1) + tx('초') })),
     rev || q.kind === 'sound' || q.kind === 'speed' ? null : slider(tx('나타남·사라짐'), q.fade ?? (q.kind === 'image' ? .2 : q.effect === 'zoom' ? .4 : .25), 0, 2, .05, v => up({ fade: v }), v => v ? v.toFixed(2) + tx('초') : tx('바로'))));
@@ -46,6 +48,8 @@ function clipProps(c) {
     c.blank ? null : section(tx('속도'), paceChips(paceAt((c.start + c.end) / 2)?.scale ?? 1), hint(tx(PACE_HINT))),
     c.blank ? null : section(tx('소리'), slider(tx('소리 크기'), c.volume, 0, 2, .05, v => up({ volume: v })), voiceMore()),
     c.face ? section(tx('얼굴 영상'), el('div', { className: 'file' }, thumb(c.face), el('div', {}, base(c.face))), offset(tx('싱크'), c.faceOffset, v => up({ faceOffset: v })), btn(tx('얼굴 빼기'), () => run('drop_face', { path: c.face }))) : null,
+    c.blank ? null : section(tx('카메라'), c.cameras.filter(m => m.number).map(m => el('div', { className: 'file' }, thumb(m.path), el('div', { title: base(m.path) }, camName(m), el('small', { textContent: base(m.path) })), el('input', { type: 'number', className: 'camsync', step: .01, min: -10, max: 10, value: +m.offset.toFixed(3), title: tx('싱크(초). 이 카메라가 늦게 나오면 값을 올립니다'), onkeydown: e => e.stopPropagation(), onchange: e => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) run('set_camera_offset', { clip: c.id, cam: m.number, seconds: v }); } }), btn(tx('빼기'), () => run('remove_camera', { clip: c.id, cam: m.number })))),
+      btn(tx('카메라 추가…'), async () => { const f = await pickFiles(tx('함께 찍은 카메라 영상을 고르세요'), ['video']); if (f[0]) run('add_camera', { clip: c.id, path: f[0] }); }, '', c.cameras.filter(m => m.number).length >= 8), c.cameras.length > 1 ? hint(tx('어느 카메라를 보여 줄지는 미리보기 아래에서 구간마다 고릅니다.')) : null),
     section(null, el('div', { className: 'two' }, btn(tx('다른 파일로 바꾸기…'), async () => { const f = await pickFiles(tx('바꿀 영상을 고르세요'), ['video']); if (f[0]) run('replace_clip', { id: c.id, path: f[0] }, true); }), btn(tx('복제'), dupSel), btn(tx('지우기'), removeSel, 'bad')))];
 }
 /** 목소리 다듬기는 왼쪽의 한곳에 둔다. 고른 것에만 걸린다 */
@@ -53,7 +57,7 @@ const voiceMore = () => btn(tx('목소리 다듬기·효과…'), () => go('voic
 const offset = (label, v, f) => line(label, el('span', { className: 'num', textContent: `${v > 0 ? '+' : ''}${Math.round(v * 1000)}ms` }), tool('minus', tx('한 프레임 늦추기'), () => f(v - 1 / 30), { size: 12 }), tool('plus', tx('한 프레임 앞당기기'), () => f(v + 1 / 30), { size: 12 }));
 const syncProps = () => proj().facePath ? section(tx('싱크'), offset(tx('얼굴 영상'), st.syncOffset, v => run('set_sync_offset', { seconds: v }, true)), btn(tx('자동으로 맞추기'), () => run('auto_improve', { features: ['sync'] }))) : null;
 function faceProps() {
-  const s = conf(); if (!st.clips.some(c => c.face)) return null;
+  const s = conf(); if (!st.clips.some(c => c.cameras.length)) return null;
   return section(tx('얼굴'), lacks('matte') ? hint(tx('얼굴 배경 지우기는 윈도우에서 아직 쓸 수 없습니다. 얼굴은 네모 그대로 나옵니다.')) : toggleBox(tx('배경 지우기'), s.removeBackground, v => setConf('removeBackground', v)), toggleBox(tx('좌우 반전'), s.faceFlip, v => setConf('faceFlip', v)), line(tx('기본 구성'), chips(LAYOUT, s.defaultLayout, v => setConf('defaultLayout', v))), line(tx('위치'), chips({ l: tx('왼쪽'), r: tx('오른쪽') }, s.pipX != null ? '' : s.pipLeft ? 'l' : 'r', v => setConf('pipLeft', v === 'l'))), slider(tx('크기'), s.pipScale, .1, .9, .01, v => setConf('pipScale', v)), hint(s.pipX == null ? tx('미리보기에서 얼굴을 끌면 원하는 자리로 옮기고, 모서리를 끌면 크기가 바뀝니다.') : tx('끌어 옮긴 자리에 있습니다. 왼쪽·오른쪽을 누르면 구석으로 돌아갑니다.')));
 }
 function silenceProps() {

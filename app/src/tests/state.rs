@@ -29,7 +29,7 @@ fn saves(d: &Path) -> Vec<String> { let mut v: Vec<String> = fs::read_dir(d.join
 fn film(c: &Core, to: &Path, seconds: f64, sound: Option<&Path>) {
     fs::create_dir_all(to.parent().unwrap()).unwrap();
     let mut p = Project::new("project-film", None, seconds, 0.0);
-    p.clips = Some(vec![Clip { id: "a".into(), path: c.engine.blank("#336699").unwrap(), face: None, start: 0.0, end: seconds, offset: None, volume: None, voice: None }]);
+    p.clips = Some(vec![Clip { id: "a".into(), path: c.engine.blank("#336699").unwrap(), face: None, start: 0.0, end: seconds, offset: None, volume: None, voice: None, cams: vec![] }]);
     p.canvas = Some(vec![128, 72]);
     if let Some(s) = sound { let mut q = Proposal::manual(Kind::Sound, 0.0, seconds); q.path = Some(text(s)); p.proposals.push(q); }
     let part = to.with_extension("tmp.mp4");
@@ -293,6 +293,70 @@ fn 얼굴을_고르고_바꾸고_뺀다() {
     open(&c, &s);
     let t = took(&said);
     assert!(t.contains("빠진 채로 보입니다: 얼굴 하나.mov") && !t.contains("되지 않습니다") && shot(&c).is_ok(), "{t}");
+}
+
+/// 카메라 여러 대로 찍은 녹화: 붙이고, 구간마다 고르고, 빼고, 파일이 없어지면 알리고 다시 잇는다.
+#[test]
+fn 카메라를_붙이고_고르고_뺀다() {
+    let (c, said, dir) = begin("cams");
+    let at = |f: &str| dir.join("recordings").join(f);
+    for f in ["강의 화면.mov", "강의 얼굴.mov", "옆.mov", "위.mov"] { video(&c, &at(f)); }
+    let s = at("강의 화면.mov");
+    open(&c, &s);
+    ok(&c, "split_clip", json!({ "at": 5 }));
+    // 싱크를 주지 않으면 소리로 맞추고(소리 없는 영상이라 못 맞춘다), 같은 녹화를 나눈 조각에 모두 붙는다.
+    let r = ok(&c, "add_camera", json!({ "path": at("옆.mov"), "name": " 옆 " }));
+    assert!(r.contains("cam 1, 싱크 +0.000초") && r.contains("맞추지 못해"), "{r}");
+    let second = c.project().unwrap().track()[1].id.clone();
+    let r = ok(&c, "add_camera", json!({ "clip": second, "path": at("위.mov"), "offset": 0.5 }));
+    assert!(r.contains("cam 2, 싱크 +0.500초") && !r.contains("못해"), "{r}");
+    let cams = |c: &Arc<Core>| c.view()["clips"].as_array().unwrap().iter().map(|k| k["cameras"].as_array().unwrap().iter().map(|x| format!("{} {} {} {}", x["number"], x["name"].as_str().unwrap_or("-"), file_name(x["path"].as_str().unwrap()), x["offset"])).collect::<Vec<_>>().join(", ")).collect::<Vec<_>>();
+    assert_eq!(cams(&c), ["0 - 강의 얼굴.mov 0.0, 1 옆 옆.mov 0.0, 2 - 위.mov 0.5"; 2]);
+    // 잘못된 값은 받지 않는다.
+    for (tool, a, why) in [("add_camera", json!({ "path": at("옆.mov") }), "이미"), ("add_camera", json!({ "path": at("강의 얼굴.mov") }), "이미"), ("add_camera", json!({ "path": at("없음.mov") }), "파일이 없습니다"), ("add_camera", json!({ "path": at("위.mov"), "clip": "x" }), "그런 영상이 없습니다"),
+        ("set_layout", json!({ "start": 1, "end": 2, "layout": "pip", "cam": -1 }), "0 이상의 정수"), ("set_layout", json!({ "start": 1, "end": 2, "layout": "pip", "cam": 1.5 }), "0 이상의 정수"), ("set_layout", json!({ "start": 1, "end": 2, "layout": "pip", "cam": 3 }), "3번 카메라가 없습니다"),
+        ("remove_camera", json!({ "cam": 3 }), "그런 카메라가 없습니다"), ("remove_camera", json!({}), "cam"), ("remove_camera", json!({ "cam": "둘" }), "0 이상의 정수")] { let e = err(&c, tool, a.clone()); assert!(e.contains(why), "{tool} {a}: {e}"); }
+    // 구성과 함께 카메라를 고른다. 카메라만 바뀌어도 조각이 나뉘고, 조각과 구성 항목에 번호가 적힌다.
+    ok(&c, "set_layout", json!({ "start": 1, "end": 3, "layout": "pip", "cam": 2 }));
+    ok(&c, "set_layout", json!({ "start": 3, "end": 4, "layout": "faceFull", "cam": 1 }));
+    let segs = |c: &Arc<Core>| c.view()["segments"].as_array().unwrap().iter().map(|s| format!("{}~{} {} {}", s["start"], s["end"], s["layout"].as_str().unwrap(), s["cam"])).collect::<Vec<_>>();
+    assert_eq!(segs(&c), ["0.0~1.0 pip 0", "1.0~3.0 pip 2", "3.0~4.0 faceFull 1", "4.0~5.0 pip 0", "5.0~600.0 pip 0"]);
+    let picked = |c: &Arc<Core>| c.view()["project"]["proposals"].as_array().unwrap().iter().filter(|q| q["kind"] == "layout").map(|q| q["cam"].clone()).collect::<Vec<_>>();
+    assert_eq!(picked(&c), [json!(2), json!(1)]);
+    let told: Value = serde_json::from_str(&ok(&c, "get_state", json!({}))).unwrap();
+    assert!(told["clips"][0]["cameras"][2]["number"] == 2 && told["project"]["proposals"][0]["cam"] == 2, "{told}");
+    let id = c.project().unwrap().proposals.iter().find(|q| q.kind == Kind::Layout).unwrap().id.clone();
+    assert!(err(&c, "update_layer", json!({ "id": id, "cam": 7 })).contains("7번 카메라가 없습니다"));
+    ok(&c, "update_layer", json!({ "id": id, "cam": 0 }));
+    assert_eq!((picked(&c), &segs(&c)[..2]), (vec![Value::Null, json!(1)], &["0.0~3.0 pip 0".to_string(), "3.0~4.0 faceFull 1".to_string()][..]));
+    ok(&c, "update_layer", json!({ "id": id, "cam": 2 }));
+    ok(&c, "add_cut", json!({ "start": 7, "end": 8 }));
+    let cut = c.project().unwrap().proposals.iter().find(|q| q.kind == Kind::Cut).unwrap().id.clone();
+    assert!(err(&c, "update_layer", json!({ "id": cut, "cam": 1 })).contains("화면 구성에만"));
+    let shot = |c: &Arc<Core>| run(c, Who::User, "snapshot", &json!({ "time": 2 }));
+    shot(&c).unwrap();
+    // 카메라를 빼면 그것을 고른 구성은 얼굴 영상으로 돌아가고, 뒤의 카메라는 번호가 당겨진다. 되돌릴 수 있다.
+    ok(&c, "remove_camera", json!({ "cam": 1 }));
+    assert_eq!((cams(&c), picked(&c)), (vec!["0 - 강의 얼굴.mov 0.0, 1 - 위.mov 0.5".to_string(); 2], vec![json!(1), Value::Null]));
+    ok(&c, "undo", json!({}));
+    assert_eq!(picked(&c), [json!(2), json!(1)]);
+    // 카메라 파일이 없어지면 얼굴 영상이 없어졌을 때처럼 알리고, 시작 화면에서 다시 이을 수 있다.
+    ok(&c, "close_project", json!({}));
+    took(&said);
+    fs::create_dir_all(dir.join("새곳")).unwrap();
+    fs::rename(at("위.mov"), dir.join("새곳/위.mov")).unwrap();
+    assert_eq!(projects::list(&c)[0]["lost"], json!([at("위.mov")]));
+    open(&c, &s);
+    assert!(took(&said).contains("카메라 영상을 찾을 수 없어 미리보기와 내보내기가 되지 않습니다: 위.mov") && shot(&c).is_err());
+    ok(&c, "close_project", json!({}));
+    ok(&c, "relink_project", json!({ "id": text(&s), "folder": dir.join("새곳") }));
+    open(&c, &s);
+    assert!(took(&said).is_empty() && cams(&c)[0].contains("2 - 위.mov 0.5") && c.project().unwrap().track()[1].cams[1].path == text(&dir.join("새곳/위.mov")) && shot(&c).is_ok());
+    // 얼굴 영상(0번)을 빼면 첫 카메라가 얼굴 노릇을 한다.
+    ok(&c, "remove_camera", json!({ "cam": 0 }));
+    assert_eq!((cams(&c)[0].as_str(), &segs(&c)[..2]), ("1 옆 옆.mov 0.0, 2 - 위.mov 0.5", &["0.0~1.0 pip 1".to_string(), "1.0~3.0 pip 2".to_string()][..]));
+    // AI에게 주는 도구 목록에 있고, 상태만 보는 도구가 아니다.
+    for t in ["add_camera", "remove_camera"] { assert!(list().iter().any(|x| x.name == t) && !crate::tools::READS.contains(&t)); }
 }
 
 /// 같은 자리의 파일이 바뀌거나 나중에 생기면, 앱을 다시 켜지 않아도 새로 읽는다.
@@ -777,4 +841,30 @@ fn 임시_이름으로_남은_완성본은_지우지_않는다() {
     assert_eq!(r, (Some(text(&out.join("rec_edit2.mp4"))), None));
     assert_eq!([&made, &half, &fresh].map(|f| f.exists()), [true, false, true]);
     assert_eq!(fs::read(&made).unwrap(), fs::read(&rec).unwrap());
+}
+
+/// 붙여 둔 카메라의 싱크를 나중에 고친다. AI에게 주는 조각에는 얼굴이 아닌 카메라를 보이는 곳에만 번호가 붙는다.
+#[test]
+fn 카메라의_싱크를_고치고_조각에_카메라를_적는다() {
+    let (c, _said, dir) = begin("camsync");
+    let at = |f: &str| dir.join("recordings").join(f);
+    for f in ["강의 화면.mov", "강의 얼굴.mov", "옆.mov"] { video(&c, &at(f)); }
+    open(&c, &at("강의 화면.mov"));
+    ok(&c, "split_clip", json!({ "at": 5 }));
+    ok(&c, "add_camera", json!({ "path": at("옆.mov"), "offset": 0.5 }));
+    let offs = |c: &Arc<Core>| c.project().unwrap().track().iter().map(|k| k.cams[0].offset).collect::<Vec<_>>();
+    let r = ok(&c, "set_camera_offset", json!({ "cam": 1, "seconds": -0.25 }));
+    assert!(r.contains("1번 카메라") && r.contains("-0.250초") && offs(&c) == [-0.25, -0.25], "{r} {:?}", offs(&c));   // 나눈 조각에서도 바뀐다
+    assert_eq!(c.view()["clips"][1]["cameras"][1]["offset"], json!(-0.25));
+    ok(&c, "set_camera_offset", json!({ "cam": 1, "seconds": 99 }));
+    assert_eq!(offs(&c), [10.0, 10.0]);
+    ok(&c, "undo", json!({}));
+    assert_eq!(offs(&c), [-0.25, -0.25]);
+    for (a, why) in [(json!({ "cam": 0, "seconds": 1 }), "얼굴 영상"), (json!({ "cam": 2, "seconds": 1 }), "그런 카메라가 없습니다"), (json!({ "cam": 1 }), "seconds"), (json!({ "seconds": 1 }), "cam"), (json!({ "cam": 1, "seconds": 1, "clip": "x" }), "그런 영상이 없습니다")] { let e = err(&c, "set_camera_offset", a.clone()); assert!(e.contains(why), "{a}: {e}"); }
+    assert!(list().iter().any(|x| x.name == "set_camera_offset") && !crate::tools::READS.contains(&"set_camera_offset"));
+    // 조각: [시작, 끝, 결과에서의 시작], 카메라를 고른 곳은 빠르기 뒤에 번호가 붙는다.
+    ok(&c, "set_layout", json!({ "start": 2, "end": 4, "layout": "pip", "cam": 1 }));
+    let segs = crate::tell::state(&c, 0.0, f64::MAX, None)["segments"].clone();
+    let with: Vec<&Value> = segs.as_array().unwrap().iter().filter(|s| s.as_array().unwrap().len() == 5).collect();
+    assert!(with.len() == 1 && with[0][0] == 2.0 && with[0][1] == 4.0 && with[0][3] == 1.0 && with[0][4] == 1 && segs.as_array().unwrap().iter().any(|s| s.as_array().unwrap().len() == 3), "{segs}");
 }

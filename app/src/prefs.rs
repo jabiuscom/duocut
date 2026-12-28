@@ -34,6 +34,9 @@ pub struct Prefs {
     pub reveal: bool,
     /// 내보낸 파일의 이름 뒤에 붙일 말. 정한 적이 없으면 _edit.
     pub tail: Option<String>,
+    /// 이름을 붙여 저장해 둔 촬영 구성과, 마지막으로 쓴 구성
+    #[serde(skip_serializing_if = "Vec::is_empty")] pub setups: Vec<crate::capture::Saved>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub setup: Option<duocut_engine::Setup>,
 }
 /// 허락을 가장 오래 기다릴 수 있는 시간(분). Claude Code와 Codex는 도구 하나를 30분까지만 기다린다(ai/src/cli.rs).
 const LONGEST: u64 = 25;
@@ -55,7 +58,7 @@ impl Core {
     pub fn exports(&self) -> PathBuf { dir("DUOCUT_EXPORTS", &lock(&self.prefs).exports, "DuoCut") }
     pub fn language(&self) -> String { Some(lock(&self.prefs).language.clone()).filter(|l| !l.is_empty()).unwrap_or(crate::lang::now().heard.into()) }
 
-    fn set_prefs(&self, f: impl FnOnce(&mut Prefs)) -> Res<()> {
+    pub(crate) fn set_prefs(&self, f: impl FnOnce(&mut Prefs)) -> Res<()> {
         let mut now = lock(&self.prefs);
         let mut p = now.clone();
         f(&mut p);

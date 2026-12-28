@@ -34,7 +34,7 @@ fn 아무_도구나_불러도_편집이_상하지_않는다() {
             let (x, y, z, pick) = (num(-2.0, d + 3.0), num(-2.0, d + 3.0), num(-1.0, d + 2.0), num(0.0, 1.0));
             let clip = was.track().get((pick * was.track().len() as f64) as usize).map_or("없음".into(), |k| k.id.clone());
             let item = was.proposals.get((pick * was.proposals.len() as f64) as usize).map_or("없음".into(), |q| q.id.clone());
-            let (name, args) = match num(0.0, 35.0) as usize {
+            let (name, args) = match num(0.0, 38.0) as usize {
                 0 => ("add_blank", json!({ "seconds": num(-1.0, 4.0), "at": x })),
                 1 => ("add_clip", json!({ "path": b, "at": x })),
                 2 => ("add_clip", json!({ "path": a, "face": face })),
@@ -67,6 +67,9 @@ fn 아무_도구나_불러도_편집이_상하지_않는다() {
                 31 => ("cut_out", json!({ "item": item })),
                 33 => ("set_speed", json!({ "start": x, "end": y, "speed": num(0.1, 9.0), "mute": x > y - 2.0 })),
                 32 => ("set_sync_offset", json!({ "seconds": num(-20.0, 20.0) })),
+                35 => ("add_camera", json!({ "clip": clip, "path": if x > y { &b } else { &face }, "offset": num(-20.0, 20.0) })),
+                36 => ("remove_camera", json!({ "clip": clip, "cam": num(0.0, 4.0) as i64 })),
+                37 => ("set_layout", json!({ "start": x, "end": y, "layout": "pip", "cam": num(-1.0, 4.0) as i64 })),
                 _ => ("auto_improve", json!({ "features": ["silence"] })),
             };
             let got = run(&c, Who::User, name, &args);
@@ -97,6 +100,7 @@ fn 종류마다_되돌리고_다시_한다() {
     let fixed = |v: Value| -> Args { Box::new(move || v.clone()) };
     let steps: Vec<(&str, Args)> = vec![
         ("split_clip", fixed(json!({ "at": 4 }))),
+        ("add_camera", fixed(json!({ "path": b, "offset": 0.2, "name": "옆" }))),
         ("add_text", fixed(json!({ "kind": "title", "text": "제목", "start": 1, "end": 3 }))),
         ("add_effect", fixed(json!({ "effect": "zoom", "start": 2, "end": 5 }))),
         ("add_image", fixed(json!({ "path": picture, "start": 2, "end": 4 }))),
@@ -106,7 +110,8 @@ fn 종류마다_되돌리고_다시_한다() {
         ("move_clip", Box::new(|| json!({ "id": first(), "index": 1 }))),
         ("duplicate_clip", Box::new(|| json!({ "id": first() }))),
         ("add_cut", fixed(json!({ "start": 6, "end": 7 }))),
-        ("set_layout", fixed(json!({ "start": 1, "end": 9, "layout": "faceFull" }))),
+        ("set_layout", fixed(json!({ "start": 1, "end": 9, "layout": "faceFull", "cam": 1 }))),
+        ("update_layer", Box::new(|| json!({ "id": item(Kind::Layout), "cam": 0 }))),
         ("set_speed", fixed(json!({ "start": 2, "end": 8, "speed": 2 }))),
         ("cut_words", fixed(json!({ "ranges": [[1, 3]] }))),
         ("restore_words", fixed(json!({ "ranges": [[1, 3]] }))),
@@ -123,6 +128,7 @@ fn 종류마다_되돌리고_다시_한다() {
         ("update_layer", Box::new(|| json!({ "id": item(Kind::Caption), "text": "다른 글", "scale": 2 }))),
         ("remove_proposal", Box::new(|| json!({ "id": item(Kind::Text) }))),
         ("clear_kind", fixed(json!({ "kind": "caption" }))),
+        ("remove_camera", Box::new(|| json!({ "clip": c.need().unwrap().track().iter().find(|k| !k.cams.is_empty()).unwrap().id, "cam": 1 }))),
         ("drop_face", fixed(json!({ "path": face }))),
         ("remove_clip", Box::new(|| json!({ "id": first() }))),
     ];

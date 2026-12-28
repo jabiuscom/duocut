@@ -202,7 +202,7 @@ mod tests {
     fn 말소리를_타임라인_순서로_뽑는다() {
         let fake = Fake::new().file("a.mp4", 10.0, (640, 360), 1).file("b.mp4", 6.0, (640, 360), 1);
         let mut p = Project::new(&fake.path("a.mp4"), None, 10.0, 0.0);
-        let clip = |id: &str, file: &str, start: f64, end: f64| Clip { id: id.into(), path: fake.path(file), face: None, start, end, offset: None, volume: None, voice: None };
+        let clip = |id: &str, file: &str, start: f64, end: f64| Clip { id: id.into(), path: fake.path(file), face: None, start, end, offset: None, volume: None, voice: None, cams: vec![] };
         // 둘째 조각은 파일(6초)보다 길게, 셋째 조각은 파일이 끝난 뒤에 잡혀 있다.
         p.clips = Some(vec![clip("1", "a.mp4", 2.0, 5.0), clip("2", "b.mp4", 1.0, 9.0), clip("3", "b.mp4", 20.0, 21.0), clip("4", "a.mp4", 6.0, 8.0)]);
         p.duration = 14.0;
@@ -342,8 +342,8 @@ mod tests {
         let fake = Arc::new(fake);
         let mut p = Project::new("project-1", None, 2.0, 0.0);
         p.canvas = Some(vec![320, 180]);
-        p.clips = Some(vec![Clip { id: "1".into(), path: "/x/DuoCutRust/blank/빈 화면 14213D.mp4".into(), face: None, start: 0.0, end: 1.0, offset: None, volume: None, voice: None },
-            Clip { id: "2".into(), path: fake.path("mute.mp4"), face: None, start: 1.0, end: 2.0, offset: None, volume: None, voice: None }]);
+        p.clips = Some(vec![Clip { id: "1".into(), path: "/x/DuoCutRust/blank/빈 화면 14213D.mp4".into(), face: None, start: 0.0, end: 1.0, offset: None, volume: None, voice: None, cams: vec![] },
+            Clip { id: "2".into(), path: fake.path("mute.mp4"), face: None, start: 1.0, end: 2.0, offset: None, volume: None, voice: None, cams: vec![] }]);
         let tape = Arc::new(Mutex::new(Tape::default()));
         let t2 = tape.clone();
         export(fake.clone(), &p, move |size| { t2.lock().unwrap().size = size; Ok(Box::new(Rec(t2.clone()))) }, &|_| {}).unwrap();
@@ -364,7 +364,7 @@ mod tests {
         assert_eq!(read("odd.mp4").unwrap_err(), BROKEN);
         // 말소리를 뽑을 때는 어느 영상인지 알리고 파일을 만들지 않는다. 그 트랙을 쓰지 않거나 소리가 없는 영상이면 그대로 된다.
         let out = fake.path("voice.pcm");
-        let clip = |f: &str| Clip { id: f.into(), path: fake.path(f), face: None, start: 0.0, end: 6.0, offset: None, volume: None, voice: None };
+        let clip = |f: &str| Clip { id: f.into(), path: fake.path(f), face: None, start: 0.0, end: 6.0, offset: None, volume: None, voice: None, cams: vec![] };
         let mut p = Project::new("project-1", None, 12.0, 0.0);
         for f in ["s.mp4", "odd.mp4"] {
             p.clips = Some(vec![clip("phone.mp4"), clip(f)]);

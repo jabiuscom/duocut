@@ -92,6 +92,7 @@ final class DuoCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
     private var textCache: [String: CIImage] = [:]
     private var lastMask: CVPixelBuffer?
     private var lastMaskTime = -1.0
+    private var lastMaskPart = CMTime.invalid   // 그 사람 모양을 찾은 조각. 조각이 바뀌면 카메라가 다를 수 있어서 다시 찾는다
     /// 최근 프레임들을 그리는 데 걸린 시간(ms). 느린지 확인할 때 본다.
     nonisolated(unsafe) private static var recentValues: [Double] = []
     private static let recentLock = NSLock()
@@ -221,6 +222,7 @@ final class DuoCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
                 result = dark.cropped(to: frame)
             }
             if s.alpha > 0.01 {
+                if lastMaskPart != ins.timeRange.start { (lastMask, lastMaskPart) = (nil, ins.timeRange.start) }
                 var face = st.removeBackground ? cutout(fpb, raw, ins.faceTurn, high: ins.highQuality, at: r.compositionTime.seconds) : raw
                 if st.faceFlip { face = face.transformed(by: CGAffineTransform(scaleX: -1, y: 1).translatedBy(x: -raw.extent.width - 2 * raw.extent.minX, y: 0)) }
                 result = faded(place(face, height: s.h, x: s.x, y: s.y), s.alpha).composited(over: result)
@@ -560,7 +562,7 @@ enum Builder {
         for c in track {
             let m = try await load(c.path)
             guard m.video != nil else { throw DuoError("\(m.size == .zero ? "영상이 아닌" : "끊기거나 덜 복사되어 장면이 없는") 파일입니다: \(c.name)") }
-            if let f = c.face { _ = try await load(f) }
+            for f in [c.face].compactMap({ $0 }) + (c.cams ?? []).map(\.path) { _ = try await load(f) }
         }
         // 화면 크기는 처음 연 녹화를 따른다. 그것이 타임라인에 없으면 빈 화면이 아닌 첫 영상을 따른다. 빈 화면 파일의 크기(64×64)를 따르면 안 된다.
         let shown = track.filter { Blank.hex($0.path) == nil }, lead = shown.first { $0.path == p.screenPath } ?? shown.first
@@ -647,12 +649,13 @@ enum Builder {
         var volumes: [(range: CMTimeRange, volume: Double, tracks: Int)] = []
         for (i, s) in segs.enumerated() {
             // 타임라인 시간을 그 영상 파일 안의 시간으로 바꾼다.
-            let c = track[s.clip], m = media[c.path]!, shift = c.start - starts[s.clip], off = p.faceOffset(c)
+            // 얼굴 자리에는 이 조각이 고른 카메라를 놓는다. 카메라가 바뀌는 곳은 조각이 나뉘어 있어서 얼굴 트랙 하나를 번갈아 쓴다.
+            let c = track[s.clip], m = media[c.path]!, shift = c.start - starts[s.clip], shown = p.cam(c, s.cam), off = shown?.offset ?? 0
             let range = CMTimeRange(start: time(s.start + shift), end: time(s.end + shift)), fit = s.speed == 1 ? range.duration : CMTimeMaximum(CMTime(value: 1, timescale: 600), time(s.outLength))   // fit: 결과에서의 길이
             // 앞에 인트로가 있으면 그만큼 비워 두고 넣는다.
             if cS.timeRange.end < cursor { cS.insertEmptyTimeRange(CMTimeRange(start: cS.timeRange.end, end: cursor)) }
             try lay(range, m, on: cS, at: cursor, fit: fit)
-            key += "\(c.path)|\(range.start.value)|\(range.duration.value)|\(cursor.seconds)|\(c.face ?? "")|\(off)|\(s.speed)\n"
+            key += "\(c.path)|\(range.start.value)|\(range.duration.value)|\(cursor.seconds)|\(shown?.path ?? "")|\(off)|\(s.speed)\n"
             // 다듬은 목소리가 있으면 말소리 트랙 자리에 그것을 놓는다. 읽지 못하면 원래 소리를 낸다.
             var sounds = m.audio, spoken: Int?
             if let v = c.voice, v.track == p.settings.voiceTrack(sounds.count), v.track < sounds.count, v.there, let x = try? await load(v.path), let a = x.audio.first { sounds[v.track] = a; spoken = v.track; key += "voice \(v.path)\n" }
@@ -680,7 +683,7 @@ enum Builder {
             // 얼굴은 구성과 상관없이 늘 넣어 둔다(구성이 바뀔 때 움직임을 그리려면 필요하다).
             // 얼굴 영상이 조금 짧거나 늦게 시작해도, 겹치는 부분만큼은 넣는다.
             let s0 = s.start + shift, s1 = s.end + shift
-            let face = c.face.flatMap { media[$0] }, faceDuration = face?.duration ?? 0
+            let face = shown.flatMap { media[$0.path] }, faceDuration = face?.duration ?? 0
             let fa = max(0, s0 + off), fb = min(faceDuration, s1 + off)
             if let face, face.video != nil, let cF, fb - fa > 0.05 {
                 // 화면 조각과 길이를 프레임 단위까지 똑같이 맞춘다. 어긋나면 뒤 조각이 밀려 재생이 멈춘다.

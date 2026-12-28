@@ -26,9 +26,11 @@ fn random(r: &mut Rng) -> Project {
     while t < d - 1.0 { let e = t + 0.1 + r.f() * 0.6; w.push(Spoken { s: t, e, t: vocab[r.n(10)].into() }); t = e + if r.f() < 0.15 { r.f() * 4.0 } else { r.f() * 0.1 }; }
     p.words = Some([(p.screen_path.clone(), w.clone())].into());
     p.settings.swap_audio = r.f() < 0.3;
+    // 카메라 여러 대. 얼굴 영상 없이 카메라만 있는 녹화도 있다.
+    if r.f() < 0.5 { let n = 1 + r.n(3); p.clips = Some(vec![Clip { cams: (0..n).map(|i| Cam { path: format!("/tmp/a_카메라{i}.mov"), offset: r.f() - 0.5, name: if r.f() < 0.5 { Some(format!("카메라 {i}")) } else { None } }).collect(), ..p.track().remove(0) }]); }
     if r.f() < 0.5 { let (a, b) = (r.f() * d, r.f() * d); p.pieces(&[a, b]).pipe(|mut x| { let k = r.n(x.len()); x.rotate_left(k); p.arrange(&x) }); }
     for _ in 0..r.n(6) { let a = r.f() * d; let mut q = Proposal::new(Kind::Cut, a, a + r.f() * 5.0); if r.f() < 0.3 { q.status = Status::Rejected } if r.f() < 0.5 { q.origin = "manual".into() } p.proposals.push(q); }
-    for _ in 0..r.n(4) { let a = r.f() * d; let mut q = Proposal::new(Kind::Layout, a, a + r.f() * 8.0); q.layout = Some([Layout::Pip, Layout::ScreenOnly, Layout::FaceFull][r.n(3)]); if r.f() < 0.5 { q.origin = "manual".into() } p.proposals.push(q); }
+    for _ in 0..r.n(4) { let a = r.f() * d; let mut q = Proposal::new(Kind::Layout, a, a + r.f() * 8.0); q.layout = Some([Layout::Pip, Layout::ScreenOnly, Layout::FaceFull][r.n(3)]); if r.f() < 0.5 { q.origin = "manual".into() } if r.f() < 0.5 { q.cam = Some(r.n(5)) } p.proposals.push(q); }
     for _ in 0..r.n(4) { let a = r.f() * d; let mut q = Proposal::manual(Kind::Speed, a, a + r.f() * 9.0); q.scale = Some([0.1, 0.5, 1.0, 1.5, 2.0, 4.0, 20.0][r.n(7)]); if r.f() < 0.3 { q.volume = Some(0.0) } if r.f() < 0.2 { q.status = Status::Rejected } p.proposals.push(q); }
     for c in w.chunks(5) { let mut q = Proposal::new(Kind::Caption, c[0].s, c.last().unwrap().e + 0.05); q.text = Some(c.iter().skip(r.n(2)).map(|x| x.t.as_str()).collect::<Vec<_>>().join(" ")); if q.end < d { p.proposals.push(q) } }
     p

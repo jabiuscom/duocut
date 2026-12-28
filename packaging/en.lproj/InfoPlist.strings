@@ -1,3 +1,4 @@
 "NSSpeechRecognitionUsageDescription" = "Turns speech into text to make transcripts and captions.";
-"NSMicrophoneUsageDescription" = "Records your voice for the video when you press Record in the Voice tab.";
+"NSMicrophoneUsageDescription" = "Records your voice for the video when you record in the Voice tab or use Record.";
+"NSCameraUsageDescription" = "Films you with the camera for the video when you use Record.";
 "NSLocalNetworkUsageDescription" = "Connects to an AI model running on another computer at home or at work.";

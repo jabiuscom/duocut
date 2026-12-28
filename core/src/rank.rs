@@ -92,7 +92,7 @@ impl Project {
     pub fn put_rank(&mut self, r: &Rank, parts: &[Part], tones: Option<(Tone, Tone)>, music: Option<String>) {
         let n = r.items.len().min(parts.len());
         let order: Vec<usize> = if r.countdown { (0..n).rev().collect() } else { (0..n).collect() };
-        self.clips = Some(order.iter().map(|&i| Clip { id: new_id(), path: r.items[i].path.clone(), face: None, start: parts[i].start, end: parts[i].end, offset: None, volume: Some(if r.items[i].mute { 0.0 } else { parts[i].volume }), voice: None }).collect());
+        self.clips = Some(order.iter().map(|&i| Clip { id: new_id(), path: r.items[i].path.clone(), face: None, start: parts[i].start, end: parts[i].end, offset: None, volume: Some(if r.items[i].mute { 0.0 } else { parts[i].volume }), voice: None, cams: vec![] }).collect());
         self.duration = self.track().iter().map(Clip::length).sum();
         let all = self.duration;
         self.proposals.retain_mut(|q| { q.end = q.end.min(all); q.note != NOTE && !matches!(q.kind, Kind::Cut | Kind::Layout | Kind::Speed) && q.start < q.end - 0.05 });

@@ -43,6 +43,46 @@ impl Probe {
     fn sane(mut self) -> Probe { self.duration = if self.duration.is_finite() { self.duration.clamp(0.0, duocut_core::DAY) } else { 0.0 }; self }
 }
 
+/// 앱 안에서 바로 촬영할 때 고를 수 있는 것들. 화면의 id는 "screen:번호"다.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sources { pub screens: Vec<Display>, pub cameras: Vec<Device>, pub mics: Vec<Device> }
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Display { pub id: String, pub name: String, pub width: f64, pub height: f64 }
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Device { pub id: String, pub name: String }
+/// 촬영 구성: 화면 하나(없어도 된다), 카메라 여러 대(차례가 카메라 번호), 마이크 하나, 컴퓨터 소리. height는 파일의 가장 큰 높이(1080, 2160).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Setup { pub screen: Option<ScreenPick>, pub cameras: Vec<Device>, pub mic: Option<String>, pub system_audio: bool, pub height: Option<u32> }
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScreenPick { pub id: String, pub fps: u32, pub cursor: bool }
+impl Default for ScreenPick { fn default() -> Self { ScreenPick { id: String::new(), fps: 30, cursor: true } } }
+/// 열지 못한 장치. kind: screen, camera, mic. why: denied(허락되지 않음), missing(연결되어 있지 않음), failed.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Problem { pub id: String, pub kind: String, pub why: String, pub text: String }
+/// live: 영상이 오는 것들의 id. 화면이 먼저고 카메라는 고른 차례다. 쓸 파일은 이 차례대로 준다.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Opened { pub problems: Vec<Problem>, pub live: Vec<String> }
+/// level: 마이크 소리 크기(0~1), dropped: 버린 장면의 수, error: 쓰다가 난 문제(없으면 빈 글자)
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CaptureState { pub recording: bool, pub seconds: f64, pub level: f64, pub dropped: u64, pub error: String }
+/// start: 이 파일의 첫 장면이 중심 영상의 첫 장면보다 늦은 시간(초). 같은 시계로 잰 것이라 정확하다.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Shot { pub id: String, pub path: String, pub start: f64 }
+/// 촬영한 것. screen은 중심 영상이다(화면, 화면 없이 찍었으면 첫 카메라). notes: 쓰지 못한 파일의 까닭.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Taken { pub screen: Option<Shot>, pub cameras: Vec<Shot>, pub seconds: f64, pub dropped: u64, pub notes: Vec<String> }
+const NO_CAPTURE: &str = "이 컴퓨터에서는 아직 앱에서 바로 촬영하지 못합니다";
+
 /// 화면을 영어로 쓰는지. 이 컴퓨터의 목소리를 고를 때만 본다.
 pub static TONGUE: std::sync::Mutex<&str> = std::sync::Mutex::new("ko");
 /// 목소리를 찾을 말. 앞에 있는 것부터 고른다. 한국어로 쓰면 한국어만.
@@ -51,7 +91,7 @@ pub(crate) fn tongues() -> Vec<&'static str> { match *TONGUE.lock().unwrap_or_el
 /// 오래 걸리는 일들. 화면 줄기(main)가 아닌 곳에서 부른다.
 pub trait Engine: Send + Sync {
     fn name(&self) -> &'static str;
-    /// 이 운영체제에서 아직 못 하는 것. "matte" = 얼굴 배경 지우기, "record" = 마이크 녹음. 화면이 보고 그 단추를 감춘다.
+    /// 이 운영체제에서 아직 못 하는 것. "matte" = 얼굴 배경 지우기, "record" = 마이크 녹음, "capture" = 앱 안에서 촬영. 화면이 보고 그 단추를 감춘다.
     fn lacks(&self) -> &'static [&'static str] { &[] }
     /// 열 수 있는 그림 파일의 확장자(소문자).
     fn pictures(&self) -> &'static [&'static str] { soft::media::PICTURES }
@@ -75,6 +115,17 @@ pub trait Engine: Send + Sync {
     fn recording(&self) -> Option<(f64, f64)> { None }
     /// 녹음을 마치고 길이(초)를 준다.
     fn record_stop(&self) -> Res<f64> { Err("녹음하고 있지 않습니다".into()) }
+    /// 촬영에 쓸 수 있는 화면, 카메라, 마이크. 늘어놓기만 하고 허락은 묻지 않는다.
+    fn capture_sources(&self) -> Res<Sources> { Err(NO_CAPTURE.into()) }
+    /// 구성대로 장치를 열어 미리보기를 시작한다(쓰지는 않는다). 처음이면 운영체제가 허락을 묻는다. 열지 못한 것은 problems에 적고 나머지는 연다.
+    fn capture_open(&self, _setup: &Setup) -> Res<Opened> { Err(NO_CAPTURE.into()) }
+    fn capture_close(&self) {}
+    /// 장치 하나의 가장 새 미리보기 장면(JPEG, 높이 360까지, 1초에 열 장까지). after번보다 새것이 없으면 None.
+    fn capture_frame(&self, _id: &str, _after: u64) -> Option<(u64, Vec<u8>)> { None }
+    /// 쓰기 시작한다. files는 capture_open이 준 live의 차례대로다. 첫 파일이 중심 영상이고 마이크(1번 트랙)와 컴퓨터 소리(2번 트랙)가 들어간다. 나머지에는 마이크만 들어간다.
+    fn capture_start(&self, _files: &[String]) -> Res<()> { Err(NO_CAPTURE.into()) }
+    fn capture_state(&self) -> CaptureState { CaptureState::default() }
+    fn capture_stop(&self) -> Res<Taken> { Err("촬영하고 있지 않습니다".into()) }
     fn snapshot(&self, p: &Project, time: f64, height: Option<f64>, path: &str) -> Res<()>;
     fn export(&self, p: &Project, path: &str, progress: Progress) -> Res<()>;
     /// 다 만든 mp4를 bytes보다 작은 사본으로 만든다(메신저로 보낼 때). 화면을 줄이고 화질을 낮춘다.

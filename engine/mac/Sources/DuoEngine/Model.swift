@@ -97,6 +97,7 @@ struct Proposal: Codable, Identifiable, Equatable {
     var trim: Double?            // 영상 레이어: 파일의 앞에서 건너뛰는 초
     var fade: Double?            // 나타나고 사라지는 데 걸리는 초 (없으면 종류마다 정해 둔 값, 0이면 바로)
     var voice: Voiced?           // sound: 다듬거나 바꾼 목소리. 있으면 path 대신 낸다
+    var cam: Int?                // layout: 보여 줄 카메라. 없으면 0번(얼굴 영상)
     /// 거절된 것만 결과에서 빠진다. 대기 중인 제안은 미리보기에 반영된다.
     var active: Bool { status != .rejected }
 }
@@ -165,6 +166,7 @@ struct Segment: Equatable {
     var run = 0              // 몇 번째 이어진 덩어리인지 (컷 확대에 쓴다)
     var speed = 1.0          // 돌리는 빠르기
     var mute = false         // 그동안 영상의 소리를 끈다
+    var cam = 0              // 얼굴 자리에 보여 줄 카메라
     /// 결과 영상에서의 길이
     var outLength: Double { (end - start) / speed }
 }
@@ -180,8 +182,20 @@ struct Clip: Codable, Identifiable, Equatable {
     var offset: Double?          // 얼굴 시간 = 화면 시간 + offset. 없으면 0 (처음 연 녹화는 싱크 제안을 따른다)
     var volume: Double?          // 이 영상의 소리 크기 (없으면 1)
     var voice: Voiced?           // 다듬거나 바꾼 목소리. 이 파일의 말소리 트랙 대신 낸다
+    var cams: [Cam]?             // 함께 찍은 다른 카메라들. 얼굴 영상이 0번 카메라고 cams[i]가 i+1번이다
     var length: Double { max(0, end - start) }
+    /// n번 카메라의 파일
+    func camPath(_ n: Int) -> String? { n == 0 ? face : cams.flatMap { n > 0 && n <= $0.count ? $0[n - 1].path : nil } }
+    /// 얼굴로 쓰는 카메라. 얼굴 영상이 없으면 첫 카메라다.
+    var firstCam: Int? { face != nil ? 0 : cams?.isEmpty == false ? 1 : nil }
     var name: String { Blank.hex(path) != nil ? "빈 화면" : (path as NSString).lastPathComponent }
+}
+
+/// 함께 찍은 카메라 하나. offset은 카메라 시간 − 화면 시간(얼굴의 싱크와 같은 뜻)이다.
+struct Cam: Codable, Equatable {
+    var path: String
+    var offset = 0.0
+    var name: String?
 }
 
 /// 다듬거나 바꾼 목소리: 만들어 둔 파일(시간은 원래 파일과 같다)과 만든 방법. track은 원래 파일에서 몇 번째 소리 트랙이었는지다.
@@ -217,7 +231,7 @@ extension Project {
         if standalone { return [] }   // 아직 아무것도 넣지 않은 새 프로젝트
         return [Clip(id: "main", path: screenPath, face: facePath, start: 0, end: duration)]
     }
-    var hasFace: Bool { track.contains { $0.face != nil } }
+    var hasFace: Bool { track.contains { $0.firstCam != nil } }
     /// 영상마다 타임라인에서 시작하는 시간.
     var clipStarts: [Double] {
         var t = 0.0
@@ -225,6 +239,8 @@ extension Project {
     }
     func clipIndex(at t: Double) -> Int { clipStarts.lastIndex { $0 <= t + 0.0005 } ?? 0 }
     func faceOffset(_ c: Clip) -> Double { c.offset ?? (c.path == screenPath ? syncOffset : 0) }
+    /// n번 카메라의 파일과 싱크(카메라 시간 − 화면 시간)
+    func cam(_ c: Clip, _ n: Int) -> (path: String, offset: Double)? { c.camPath(n).map { ($0, n == 0 ? faceOffset(c) : c.cams![n - 1].offset) } }
 
     /// 지금 영상들을 주어진 시간에서 나눈 조각들.
     func pieces(splitAt times: [Double] = []) -> [Piece] {
@@ -392,17 +408,18 @@ struct Project: Codable, Equatable {
         return out
     }
 
-    func layout(at t: Double) -> Layout {
+    /// 그 시간의 구성과 카메라. 둘은 같은 제안이 정한다. 그 영상에 없는 카메라면 얼굴 영상을, 얼굴 영상도 없으면 첫 카메라를 쓴다.
+    func layout(at t: Double) -> (layout: Layout, cam: Int) {
         let track = track, i = clipIndex(at: t)
-        guard i < track.count, track[i].face != nil else { return .screenOnly }
-        var result = settings.defaultLayout
+        guard i < track.count, let first = track[i].firstCam else { return (.screenOnly, 0) }
+        var result = settings.defaultLayout, cam = 0
         // 자동 제안 위에 직접 지시가 덮어쓴다.
         for origin in ["auto", "manual"] {
             for p in proposals where p.kind == .layout && p.active && (p.origin == "manual") == (origin == "manual") {
-                if t >= p.start && t < p.end, let l = p.layout { result = l }
+                if t >= p.start && t < p.end, let l = p.layout { (result, cam) = (l, p.cam ?? 0) }
             }
         }
-        return result
+        return (result, track[i].camPath(cam) != nil ? cam : first)
     }
 
     /// 자르기와 화면 구성을 반영한 최종 조각들.
@@ -434,10 +451,10 @@ struct Project: Codable, Equatable {
                 let a = pts[i], b = pts[i + 1]
                 guard b - a >= 0.05 else { continue }
                 let l = layout(at: (a + b) / 2), c = clipIndex(at: (a + b) / 2), v = pace((a + b) / 2)
-                if let last = out.last, last.layout == l, last.clip == c, last.speed == v.speed, last.mute == v.mute, abs(last.end - a) < 0.0005 {
+                if let last = out.last, last.layout == l.layout, last.cam == l.cam, last.clip == c, last.speed == v.speed, last.mute == v.mute, abs(last.end - a) < 0.0005 {
                     out[out.count - 1].end = b
                 } else {
-                    var seg = Segment(start: a, end: b, layout: l, outStart: outCursor, clip: c, run: run, speed: v.speed, mute: v.mute)
+                    var seg = Segment(start: a, end: b, layout: l.layout, outStart: outCursor, clip: c, run: run, speed: v.speed, mute: v.mute, cam: l.cam)
                     if out.count > first, let last = out.last, last.clip != c {
                         // 다른 영상으로 넘어가는 곳은 컷이다. 같은 파일을 나누기만 한 곳은 이어진 것으로 본다.
                         let x = track[last.clip], y = track[c]

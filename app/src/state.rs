@@ -73,6 +73,8 @@ pub struct Core {
     pub insta: crate::insta::Insta,
     /// 녹음하고 있는 파일과, 시작할 때 열려 있던 편집
     pub taking: Mutex<Option<(PathBuf, String)>>,
+    /// 앱 안에서 하는 촬영
+    pub capture: Mutex<crate::capture::Live>,
     /// 바뀐 것을 알린다: ("state" | "seek" | "ai" | …, 내용)
     pub emit: Box<dyn Fn(&str, Value) + Send + Sync>,
 }
@@ -101,7 +103,7 @@ impl Core {
         let (remote, tube, insta) = (crate::remote::Remote::load(&data), crate::youtube::Tube::load(&data), crate::insta::Insta::load(&data));
         Core { engine, hist: Default::default(), files: Default::default(), strips: Default::default(), drawing: Default::default(), thumbs: Default::default(), probes: Default::default(),
             board: Default::default(), jobs: Default::default(), asks: Default::default(), before_ai: Default::default(), export: Default::default(), ai: Mutex::new(ai), seen: Default::default(), at: Mutex::new((0.0, Value::Null)), busy: Default::default(),
-            files_of: Default::default(), prefs: Mutex::new(prefs), door, talk: Default::default(), remote, tube, insta, taking: Default::default(), data, emit }
+            files_of: Default::default(), prefs: Mutex::new(prefs), door, talk: Default::default(), remote, tube, insta, taking: Default::default(), capture: Default::default(), data, emit }
     }
     pub fn busy(&self, what: &str) -> Res<Busy<'_>> {
         let mut b = lock(&self.busy);
@@ -248,12 +250,14 @@ impl Core {
         let left = files.iter().map(of).filter(|n| !is_video(n) && ext(n, FOREIGN)).count();
         let files: Vec<DirEntry> = files.into_iter().filter(|e| is_video(&of(e))).collect();
         let all: Vec<Shot> = files.iter().map(|e| Shot::new(e.path())).collect();
-        let (pair, saved) = (pairs(&all), projects::saved(self));
-        let faces: HashSet<usize> = pair.iter().flatten().copied().collect();
+        let (pair, saved, own) = (pairs(&all), projects::saved(self), owners(&all));
+        // 얼굴 영상과, 앱에서 함께 찍은 다른 카메라 영상(카메라2…)은 제 녹화에 딸려 보인다.
+        let faces: HashSet<usize> = pair.iter().flatten().copied().chain(own.iter().enumerate().filter(|x| x.1.is_some()).map(|x| x.0)).collect();
+        let more = |i: usize| own.iter().filter(|o| **o == Some(i)).count();
         let mut show: Vec<(SystemTime, usize)> = files.iter().enumerate().filter(|(i, _)| !faces.contains(i)).filter_map(|(i, e)| Some((made(e)?, i))).collect();
         show.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| all[b.1].name.cmp(&all[a.1].name)));
         let list: Vec<Value> = show.iter().take(300).map(|&(_, i)| { let s = &all[i];
-            json!({ "screen": s.path, "face": pair[i].map(|f| &all[f].path), "name": s.name, "folder": s.path.parent().filter(|d| *d != root).map(|d| file_name(&d.to_string_lossy())), "edited": saved.contains_key(&key_of(&s.path.to_string_lossy())) })
+            json!({ "screen": s.path, "face": pair[i].map(|f| &all[f].path), "cameras": more(i), "name": s.name, "folder": s.path.parent().filter(|d| *d != root).map(|d| file_name(&d.to_string_lossy())), "edited": saved.contains_key(&key_of(&s.path.to_string_lossy())) })
         }).collect();
         json!({ "more": show.len() - list.len(), "recordings": list, "folder": root, "folderMissing": std::fs::read_dir(&root).is_err(), "folders": folders, "leftOut": left })
     }
@@ -268,6 +272,15 @@ impl Core {
         screens.iter().map(|s| { let f = pair[*at.get(&key_of(s))?]?; Some(all[f].path.to_string_lossy().to_string()).filter(|f| Path::new(f).is_file()) }).collect()
     }
     pub fn partner(&self, screen: &str) -> Option<String> { self.partners(&[screen.into()]).remove(0) }
+    /// 녹화 폴더에서 이 영상과 함께 찍은 다른 카메라 영상들(카메라2, 카메라3…)을 번호 차례로 찾는다. 앱에서 찍은 녹화에만 있다.
+    pub fn cameras(&self, screen: &str) -> Vec<String> {
+        if !key_of(screen).starts_with(&key_of(&self.recordings().to_string_lossy())) { return vec![]; }
+        let all: Vec<Shot> = self.look().0.iter().map(|e| e.path()).filter(|p| is_video(&p.to_string_lossy())).map(Shot::new).collect();
+        let Some(me) = all.iter().position(|s| key_of(&s.path.to_string_lossy()) == key_of(screen)) else { return vec![] };
+        let mut found: Vec<(usize, String)> = owners(&all).iter().enumerate().filter(|x| *x.1 == Some(me)).map(|(i, _)| (all[i].cam.unwrap_or(0), all[i].path.to_string_lossy().to_string())).filter(|f| Path::new(&f.1).is_file()).collect();
+        found.sort();
+        found.into_iter().map(|f| f.1).take(duocut_core::CAMS).collect()
+    }
 
     /// 녹화 폴더와 바로 아래 폴더를 한 번 훑는다. 아래 폴더가 많으면 최근에 바뀐 40개만 연다. (파일들, 열지 않은 폴더의 수)
     fn look(&self) -> (Vec<DirEntry>, usize) {
@@ -316,6 +329,11 @@ impl Core {
             for c in p.clips.iter_mut().flatten() { if let Some(h) = blank_color(&c.path).filter(|_| !Path::new(&c.path).is_file()) { if let Ok(f) = self.engine.blank(&h) { c.path = f; } } }
             said.extend(projects::lost(&p));
             self.show(p)?;
+            // 앱에서 찍은 녹화를 처음 열면 함께 찍은 다른 카메라들도 붙인다. 싱크는 얼굴처럼 소리로 맞춘다(방금 찍고 여는 길은 정확한 값을 안다: capture.rs).
+            if bare && face.is_none() { for f in self.cameras(screen) { match crate::clips::add_camera(self, None, &f, None, None) {
+                Ok((_, _, lost)) => if lost { said.push(format!("카메라 영상의 싱크를 소리로 맞추지 못해 0으로 두었습니다: {}", file_name(&f))); },
+                Err(e) => said.push(format!("카메라 영상을 붙이지 못했습니다: {} ({e})", file_name(&f))),
+            } } }
         }
         // 하던 편집에 고른 얼굴을 붙인다. 바라던 것이 아니면 되돌릴 수 있게 연 다음에 바꾼다.
         if let Some(f) = wear {
@@ -487,7 +505,9 @@ impl Core {
             let size = self.canvas(&p);
             o["canvas"] = json!([size.0, size.1]);
             o["clips"] = json!(p.track().iter().zip(p.clip_starts()).enumerate().map(|(i, (c, a))| json!({ "index": i, "id": c.id, "path": c.path, "name": if blank_color(&c.path).is_some() { "빈 화면".into() } else { file_name(&c.path) },
-                "blank": blank_color(&c.path), "face": c.face, "start": a, "end": a + c.length(), "fileStart": c.start, "fileEnd": c.end, "fileLength": self.known(&c.path).map_or(c.end, |x| x.duration.max(c.end)), "volume": c.volume.unwrap_or(1.0), "voice": c.voice, "voiceOff": crate::voices::off(&p, c.voice.as_ref(), self.known(&c.path).ok().map(|x| x.audio)), "faceOffset": p.face_offset(c) })).collect::<Vec<_>>());
+                "blank": blank_color(&c.path), "face": c.face, "start": a, "end": a + c.length(), "fileStart": c.start, "fileEnd": c.end, "fileLength": self.known(&c.path).map_or(c.end, |x| x.duration.max(c.end)), "volume": c.volume.unwrap_or(1.0), "voice": c.voice, "voiceOff": crate::voices::off(&p, c.voice.as_ref(), self.known(&c.path).ok().map(|x| x.audio)), "faceOffset": p.face_offset(c),
+                // 카메라들: 0번은 얼굴 영상이고 그 뒤가 함께 찍은 카메라다. 이름을 붙이지 않았으면 name이 없다.
+                "cameras": (0..=c.cams.len()).filter_map(|n| p.cam(c, n).map(|(f, off)| json!({ "number": n, "name": n.checked_sub(1).and_then(|i| c.cams[i].name.clone()), "path": f, "offset": off }))).collect::<Vec<_>>() })).collect::<Vec<_>>());
             o["syncOffset"] = json!(p.sync_offset());
             o["playhead"] = json!(lock(&self.at).0);
             let mut v = json!(p);
@@ -559,7 +579,8 @@ pub fn entries(d: &Path) -> (Vec<DirEntry>, Vec<DirEntry>) {
     std::fs::read_dir(d).into_iter().flatten().flatten().filter(|e| !e.file_name().to_string_lossy().starts_with('.')).partition(|e| e.file_type().is_ok_and(|t| t.is_dir() || t.is_symlink() && e.path().is_dir()))
 }
 /// 녹화 폴더에서 찾은 영상 하나. bare: 표시하는 말을 뺀 이름("소개 화면.mp4"와 "소개 얼굴.mp4"는 같아진다)
-struct Shot { path: PathBuf, name: String, bare: String, stamp: Option<i64>, face: bool }
+/// cam: 앱에서 함께 찍은 다른 카메라면 그 번호(2부터)
+struct Shot { path: PathBuf, name: String, bare: String, stamp: Option<i64>, face: bool, cam: Option<usize> }
 /// 영상 파일이 만들어진 때(마지막으로 쓴 때). 폴더나 읽을 수 없는 것이면 None.
 fn made(e: &DirEntry) -> Option<SystemTime> { let m = if e.file_type().ok()?.is_symlink() { e.path().metadata() } else { e.metadata() }.ok()?; if m.is_file() { m.modified().ok() } else { None } }
 /// 얼굴 영상, 화면 영상이라는 표시. 영어는 낱말이 통째로 같을 때만 본다("interface"에 든 face는 아니다).
@@ -567,13 +588,24 @@ const FACE: [&str; 6] = ["face", "facecam", "cam", "webcam", "camera", "selfie"]
 const SCREEN: [&str; 5] = ["screen", "desktop", "display", "monitor", "capture"];
 fn words(name: &str) -> Vec<String> { let n: String = name.nfc().collect::<String>().to_lowercase(); n.split(|c: char| !c.is_alphabetic()).filter(|w| !w.is_empty()).map(String::from).collect() }
 /// 파일 이름에 얼굴 영상이라는 표시가 있는지. 폴더 이름은 보지 않는다.
-pub fn is_face(path: &str) -> bool { let n = file_name(path); let stem = n.rsplit_once('.').map_or(n.as_str(), |x| x.0); stem.contains("얼굴") || words(stem).iter().any(|w| FACE.contains(&w.as_str())) }
+pub fn is_face(path: &str) -> bool { let n = file_name(path); let stem = n.rsplit_once('.').map_or(n.as_str(), |x| x.0); extra_cam(path).is_none() && (stem.contains("얼굴") || words(stem).iter().any(|w| FACE.contains(&w.as_str()))) }
+/// 앱에서 함께 찍은 다른 카메라 영상이면 그 번호: 이름이 "카메라2"나 "cam2"(2~99)로 끝난다. 얼굴 영상(카메라 1)과는 따로 본다.
+pub fn extra_cam(path: &str) -> Option<usize> {
+    let n: String = file_name(path).nfc().collect::<String>().to_lowercase();
+    let stem = n.rsplit_once('.').map_or(n.as_str(), |x| x.0);
+    let word = stem.trim_end_matches(|c: char| c.is_ascii_digit());
+    let k: usize = stem[word.len()..].parse().ok().filter(|k| (2..100).contains(k))?;
+    let alone = |w: &str| word.strip_suffix(w).is_some_and(|b| !b.chars().next_back().is_some_and(char::is_alphabetic));
+    (alone("카메라") || alone("cam")).then_some(k)
+}
 impl Shot {
     fn new(path: PathBuf) -> Shot {
         let name = file_name(&path.to_string_lossy());
         let n = name.rsplit_once('.').map_or(name.as_str(), |x| x.0).to_lowercase().replace("화면", " ").replace("얼굴", " ");
-        let bare = n.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty() && !FACE.contains(w) && !SCREEN.contains(w)).collect::<Vec<_>>().join(" ");
-        Shot { stamp: stamp(&name), face: is_face(&name), bare, name, path }
+        let cam = extra_cam(&name);
+        let mut bare: Vec<&str> = n.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty() && !FACE.contains(w) && !SCREEN.contains(w)).collect();
+        if cam.is_some() { bare.pop(); }   // "카메라2"라는 표시
+        Shot { stamp: stamp(&name), face: is_face(&name), bare: bare.join(" "), name, path, cam }
     }
 }
 /// 화면 영상마다 짝이 되는 얼굴 영상의 자리: 찍은 시각이 3초 안으로 가장 가까운 것(같으면 같은 폴더의 것), 없으면 같은 폴더에서 표시만 다른 것.
@@ -587,6 +619,20 @@ fn pairs(all: &[Shot]) -> Vec<Option<usize>> {
     all.iter().map(|s| {
         if s.face { return None; }
         let near = s.stamp.and_then(|a| times[times.partition_point(|x| x.0 < a - 3)..].iter().take_while(|x| x.0 <= a + 3).min_by_key(|x| ((x.0 - a).abs(), all[x.1].path.parent() != s.path.parent())).map(|x| x.1));
+        near.or_else(|| names.get(&(s.path.parent(), s.bare.as_str())).copied())
+    }).collect()
+}
+/// 다른 카메라 영상(카메라2…)마다 그것이 딸린 녹화의 자리: 같은 폴더에서 찍은 시각이 3초 안으로 가장 가까운 것, 없으면 표시만 다른 것.
+fn owners(all: &[Shot]) -> Vec<Option<usize>> {
+    if !all.iter().any(|s| s.cam.is_some()) { return vec![None; all.len()]; }
+    let mains = || all.iter().enumerate().filter(|x| !x.1.face && x.1.cam.is_none());
+    let mut times: Vec<(i64, usize)> = mains().filter_map(|(i, m)| Some((m.stamp?, i))).collect();
+    times.sort();
+    let mut names: HashMap<(Option<&Path>, &str), usize> = HashMap::new();
+    for (i, m) in mains() { names.entry((m.path.parent(), &m.bare)).or_insert(i); }
+    all.iter().map(|s| {
+        s.cam?;
+        let near = s.stamp.and_then(|a| times[times.partition_point(|x| x.0 < a - 3)..].iter().take_while(|x| x.0 <= a + 3).filter(|x| all[x.1].path.parent() == s.path.parent()).min_by_key(|x| (x.0 - a).abs()).map(|x| x.1));
         near.or_else(|| names.get(&(s.path.parent(), s.bare.as_str())).copied())
     }).collect()
 }
@@ -625,7 +671,8 @@ mod tests {
         for (n, off) in [("2026-01-02 03-04-05.mkv", 0), ("얼굴 2026-01-02 03-04-07.mp4", 2), ("Replay 2026-01-02 03.04.05.mp4", 0), ("VID_20260102_030406.mp4", 1), ("2026-01-02T03:05:05", 60)] { assert_eq!(stamp(n).map(|x| x - t), Some(off), "{n}"); }
         for n in ["영상.mp4", "2026-01-02.mp4", "2026-13-02 03-04-05.mp4", "12026-01-02 03-04-05", "1234567890123456.mp4", ""] { assert_eq!(stamp(n), None, "{n}"); }
         for n in ["얼굴.mp4", "/a/2026 얼굴영상.mov", "demo-face.mp4", "FaceCam 2.mov", "내 webcam.mp4"] { assert!(is_face(n), "{n}"); }
-        for n in ["interface-demo.mp4", "facebook.mp4", "camtasia.mp4", "/facecam/screen.mp4", "화면.mp4"] { assert!(!is_face(n), "{n}"); }
+        for n in ["interface-demo.mp4", "facebook.mp4", "camtasia.mp4", "/facecam/screen.mp4", "화면.mp4", "2026-01-02 03-04-05 카메라2.mov", "a cam3.mov"] { assert!(!is_face(n), "{n}"); }
+        for (n, k) in [("2026-01-02 03-04-05 카메라2.mov", Some(2)), ("a cam3.MOV", Some(3)), ("카메라12.mov", Some(12)), ("FaceCam 2.mov", None), ("facecam2.mov", None), ("webcam2.mp4", None), ("cam1.mov", None), ("카메라.mov", None), ("2026-01-02 03-04-05.mov", None), ("cam2 final.mov", None)] { assert_eq!(extra_cam(n), k, "{n}"); }
         // 한글 자모가 풀려 저장된 이름(맥의 옛 파일)도 같은 이름으로 본다.
         assert!(is_face(&"얼굴.mp4".nfd().collect::<String>()) && key_of(&"화면.mp4".nfd().collect::<String>()) == key_of("화면.mp4"));
     }

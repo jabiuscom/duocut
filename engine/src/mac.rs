@@ -6,6 +6,7 @@ type Hook = extern "C" fn(*mut c_void, f64);
 extern "C" {
     fn duo_call(op: *const c_char, json: *const c_char, f: Option<Hook>, ctx: *mut c_void) -> *mut c_char;
     fn duo_free(p: *mut c_char);
+    fn duo_capture_frame(id: *const c_char, after: u64, n: *mut u64, len: *mut usize) -> *mut c_void;
     fn duo_stage_place(parent: *mut c_void, x: f64, y: f64, w: f64, h: f64);
     fn duo_stage_load(json: *const c_char, at: f64);
     fn duo_stage_play(on: bool);
@@ -66,6 +67,27 @@ impl Engine for MacEngine {
     fn record(&self, path: &str) -> Res<()> { call("record", json!({ "path": path }), None).map(|_| ()) }
     fn recording(&self) -> Option<(f64, f64)> { get("recording", json!({}), None).ok()? }
     fn record_stop(&self) -> Res<f64> { get("recordStop", json!({}), None) }
+    fn capture_sources(&self) -> Res<Sources> { get("captureSources", json!({}), None) }
+    fn capture_open(&self, setup: &Setup) -> Res<Opened> { get("captureOpen", json!({ "setup": setup }), None) }
+    fn capture_close(&self) { let _ = call("captureClose", json!({}), None); }
+    fn capture_frame(&self, id: &str, after: u64) -> Option<(u64, Vec<u8>)> {
+        let (id, mut n, mut len) = (CString::new(id).ok()?, 0u64, 0usize);
+        let p = unsafe { duo_capture_frame(id.as_ptr(), after, &mut n, &mut len) };
+        if p.is_null() { return None; }
+        // Swift가 malloc으로 만든 것이라 옮겨 담고 돌려준다.
+        let v = unsafe { std::slice::from_raw_parts(p as *const u8, len).to_vec() };
+        unsafe { duo_free(p as *mut c_char) };
+        Some((n, v))
+    }
+    fn capture_start(&self, files: &[String]) -> Res<()> { call("captureStart", json!({ "files": files }), None).map(|_| ()) }
+    fn capture_state(&self) -> CaptureState { get("captureState", json!({}), None).unwrap_or_default() }
+    fn capture_stop(&self) -> Res<Taken> {
+        #[derive(serde::Deserialize)]
+        struct Raw { files: Vec<Shot>, seconds: f64, dropped: u64, notes: Vec<String> }
+        let mut r: Raw = get("captureStop", json!({}), None)?;
+        if r.files.is_empty() { return Err("촬영한 영상을 쓰지 못했습니다".into()); }
+        Ok(Taken { screen: Some(r.files.remove(0)), cameras: r.files, seconds: r.seconds, dropped: r.dropped, notes: r.notes })
+    }
     fn shrink(&self, path: &str, to: &str, bytes: u64, progress: Progress) -> Res<()> {
         soft::small::shrink(&self.probe(path)?, path, to, bytes, 64_000.0, progress, &|part, r, f| {
             let _ = std::fs::remove_file(part);   // 맥은 있는 파일에 덮어쓰지 않는다

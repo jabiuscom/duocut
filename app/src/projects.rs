@@ -235,7 +235,7 @@ fn each(p: &mut Project, mut f: impl FnMut(&mut String)) {
     if !p.standalone() { f(&mut p.screen_path); }
     let s = &mut p.settings;
     for x in [&mut p.face_path, &mut s.music_path, &mut s.intro_path, &mut s.outro_path].into_iter().flatten() { f(x); }
-    for k in p.clips.iter_mut().flatten() { f(&mut k.path); if let Some(x) = &mut k.face { f(x); } }
+    for k in p.clips.iter_mut().flatten() { f(&mut k.path); if let Some(x) = &mut k.face { f(x); } for x in &mut k.cams { f(&mut x.path); } }
     for x in p.proposals.iter_mut().filter_map(|q| q.path.as_mut()) { f(x); }
 }
 /// 편집이 쓰는 파일들. 같은 것은 한 번만. 처음 연 녹화와 그 얼굴은 타임라인에서 다 뺐으면 이제 쓰지 않는 파일이다.
@@ -258,12 +258,13 @@ fn rewire(p: &mut Project, find: impl Fn(&str) -> Option<String>) {
 pub fn lost(p: &Project) -> Vec<String> {
     let (track, gone) = (p.track(), used(p).into_iter().filter(|f| !Path::new(f).is_file()).collect::<Vec<_>>());
     let names = |ok: &dyn Fn(&str) -> bool| gone.iter().filter(|f| ok(f)).map(|f| file_name(f)).collect::<Vec<_>>().join(", ");
-    let (clip, face) = (|f: &str| track.iter().any(|k| k.path == f), |f: &str| track.iter().any(|k| k.face.as_deref() == Some(f)));
-    let (clips, faces) = (names(&clip), names(&|f| face(f) && !clip(f)));
-    let rest = names(&|f| !clip(f) && !face(f));
+    let (clip, face, cam) = (|f: &str| track.iter().any(|k| k.path == f), |f: &str| track.iter().any(|k| k.face.as_deref() == Some(f)), |f: &str| track.iter().any(|k| k.cams.iter().any(|x| x.path == f)));
+    let (clips, faces, cams) = (names(&clip), names(&|f| face(f) && !clip(f)), names(&|f| cam(f) && !face(f) && !clip(f)));
+    let rest = names(&|f| !clip(f) && !face(f) && !cam(f));
     let again = "시작 화면에서 이 프로젝트의 '파일 다시 찾기'로 이을 수 있습니다";
     [(!clips.is_empty()).then(|| format!("영상 파일을 찾을 수 없어 미리보기와 내보내기가 되지 않습니다: {clips}. {again}")),
         (!faces.is_empty()).then(|| format!("얼굴 영상을 찾을 수 없어 미리보기와 내보내기가 되지 않습니다: {faces}. {again}. 얼굴 없이 계속하려면 영상을 고르고 오른쪽의 '얼굴 빼기'를 누르세요")),
+        (!cams.is_empty()).then(|| format!("카메라 영상을 찾을 수 없어 미리보기와 내보내기가 되지 않습니다: {cams}. {again}. 그 카메라 없이 계속하려면 영상을 고르고 오른쪽에서 그 카메라를 빼세요")),
         (!rest.is_empty()).then(|| format!("찾을 수 없는 파일은 빠진 채로 보입니다: {rest}"))].into_iter().flatten().collect()
 }
 /// 파일이 있던 디스크가 지금 연결되어 있는지. 디스크를 빼 두었을 뿐이면 파일이 없어진 것이 아니다.
@@ -277,7 +278,7 @@ fn fits(c: &Core, p: &Project, was: &str, file: &str, guess: bool) -> Res<()> {
     let (track, n) = (p.track(), file_name(file));
     let end = track.iter().filter(|k| k.path == was).map(|k| k.end).fold(0.0, f64::max);
     let (screen, face) = (p.screen_path == was, p.face_path.as_deref() == Some(was));
-    if end == 0.0 && !screen && !face && !track.iter().any(|k| k.face.as_deref() == Some(was)) {
+    if end == 0.0 && !screen && !face && !track.iter().any(|k| k.face.as_deref() == Some(was) || k.cams.iter().any(|x| x.path == was)) {
         // 얹은 그림이나 소리는 같은 종류면 된다.
         return if !Path::new(file).is_file() { Err(format!("파일이 없습니다: {n}")) } else if [is_video, is_image, is_sound].iter().any(|k| k(was) && k(file)) { Ok(()) } else { Err(format!("{}과(와) 종류가 다른 파일입니다: {n}", file_name(was))) };
     }

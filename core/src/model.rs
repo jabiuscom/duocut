@@ -67,11 +67,13 @@ pub struct Proposal {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub fade: Option<f64>,
     /// 다듬거나 바꾼 목소리. 원래 파일은 그대로 두고 이것을 대신 낸다. 파일이 없으면 원래 소리가 난다.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub voice: Option<Voiced>,
+    /// 화면 구성에서 보여 줄 카메라. 없으면 0번(얼굴 영상)이다.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub cam: Option<usize>,
 }
 impl Proposal {
     pub fn new(kind: Kind, start: f64, end: f64) -> Self {
         Proposal { id: new_id(), kind, status: Status::Pending, origin: "auto".into(), start, end, layout: None, offset: None, note: String::new(),
-            text: None, effect: None, path: None, place: None, scale: None, style: None, x: None, y: None, volume: None, trim: None, fade: None, voice: None }
+            text: None, effect: None, path: None, place: None, scale: None, style: None, x: None, y: None, volume: None, trim: None, fade: None, voice: None, cam: None }
     }
     pub fn manual(kind: Kind, start: f64, end: f64) -> Self {
         Proposal { status: Status::Accepted, origin: "manual".into(), ..Self::new(kind, start, end) }
@@ -160,10 +162,23 @@ pub struct Clip {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub volume: Option<f64>,
     /// 다듬거나 바꾼 목소리. 원래 파일은 그대로 두고 이것을 대신 낸다. 파일이 없으면 원래 소리가 난다.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub voice: Option<Voiced>,
+    /// 함께 찍은 다른 카메라들. 얼굴 영상이 0번 카메라고 cams[i]가 i+1번이다.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub cams: Vec<Cam>,
 }
 impl Clip {
     pub fn length(&self) -> f64 { (self.end - self.start).max(0.0) }
+    /// n번 카메라의 파일
+    pub fn cam_path(&self, n: usize) -> Option<&str> { if n == 0 { self.face.as_deref() } else { self.cams.get(n - 1).map(|c| c.path.as_str()) } }
+    /// 얼굴로 쓰는 카메라. 얼굴 영상이 없으면 첫 카메라다.
+    pub fn first_cam(&self) -> Option<usize> { if self.face.is_some() { Some(0) } else if self.cams.is_empty() { None } else { Some(1) } }
 }
+
+/// 함께 찍은 카메라 하나. offset은 카메라 시간 − 화면 시간(얼굴의 싱크와 같은 뜻)이고, name은 화면에 보이는 이름이다.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Cam { pub path: String, #[serde(default)] pub offset: f64, #[serde(default, skip_serializing_if = "Option::is_none")] pub name: Option<String> }
+/// 영상 하나에 붙일 수 있는 카메라의 수(얼굴 영상은 빼고)
+pub const CAMS: usize = 8;
 
 /// 인식한 낱말. s~e는 그 파일 안의 시간.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -178,6 +193,8 @@ pub struct Segment {
     pub after_cut: bool, pub before_cut: bool, pub clip: usize, pub run: usize,
     /// 이 조각을 돌리는 빠르기(1이 원래대로)와, 그동안 영상의 소리를 끄는지
     pub speed: f64, pub mute: bool,
+    /// 얼굴 자리에 보여 줄 카메라
+    pub cam: usize,
 }
 impl Segment {
     /// 결과 영상에서의 길이와 끝나는 자리
@@ -273,6 +290,8 @@ impl Project {
             fit(&mut c.start, 0.0, DAY); fit(&mut c.end, 0.0, DAY);
             c.end = c.end.min(c.start + (DAY - t).max(0.0));   // 다 이어도 하루를 넘지 않게
             opt(&mut c.offset, -DAY, DAY); opt(&mut c.volume, 0.0, 2.0);
+            c.cams.truncate(CAMS);
+            for k in &mut c.cams { fit(&mut k.offset, -DAY, DAY); }
             t += c.length();
             c.start < c.end
         });
@@ -284,6 +303,7 @@ impl Project {
             fit(&mut p.start, 0.0, DAY); fit(&mut p.end, 0.0, DAY);
             opt(&mut p.offset, -DAY, DAY); opt(&mut p.trim, 0.0, DAY); opt(&mut p.volume, 0.0, 2.0); opt(&mut p.fade, 0.0, 10.0);
             opt(&mut p.scale, 0.01, 10.0); opt(&mut p.x, -1.0, 2.0); opt(&mut p.y, -1.0, 2.0);
+            if let Some(n) = &mut p.cam { *n = (*n).min(CAMS); }
             p.kind == Kind::Sync || p.start < p.end   // 싱크는 시간이 없는 제안이다
         });
         let s = &mut self.settings;
@@ -299,7 +319,7 @@ impl Project {
     pub fn broken(&self) -> bool {
         let s = &self.settings;
         let some = [s.silence_threshold_db, s.pip_x, s.pip_y].into_iter()
-            .chain(self.clips.iter().flatten().flat_map(|c| [Some(c.start), Some(c.end), c.offset, c.volume]))
+            .chain(self.clips.iter().flatten().flat_map(|c| [Some(c.start), Some(c.end), c.offset, c.volume])).chain(self.clips.iter().flatten().flat_map(|c| &c.cams).map(|k| Some(k.offset)))
             .chain(self.proposals.iter().flat_map(|p| [Some(p.start), Some(p.end), p.offset, p.scale, p.x, p.y, p.volume, p.trim, p.fade])).flatten();
         [self.duration, self.face_duration, s.silence_min, s.silence_pad, s.pip_scale, s.layout_transition, s.caption_size, s.music_volume, s.mic_volume, s.system_volume, s.fill].into_iter()
             .chain(some).chain(self.words.iter().flat_map(|m| m.values()).flatten().flat_map(|w| [w.s, w.e])).any(|x| !x.is_finite())
@@ -353,10 +373,10 @@ impl Project {
         match &self.clips {
             Some(c) if !c.is_empty() => c.clone(),
             _ if self.standalone() => vec![],
-            _ => vec![Clip { id: "main".into(), path: self.screen_path.clone(), face: self.face_path.clone(), start: 0.0, end: self.duration, offset: None, volume: None, voice: None }],
+            _ => vec![Clip { id: "main".into(), path: self.screen_path.clone(), face: self.face_path.clone(), start: 0.0, end: self.duration, offset: None, volume: None, voice: None, cams: vec![] }],
         }
     }
-    pub fn has_face(&self) -> bool { self.track().iter().any(|c| c.face.is_some()) }
+    pub fn has_face(&self) -> bool { self.track().iter().any(|c| c.first_cam().is_some()) }
     pub fn clip_starts(&self) -> Vec<f64> {
         let mut t = 0.0;
         self.track().iter().map(|c| { let a = t; t += c.length(); a }).collect()
@@ -393,11 +413,13 @@ impl Project {
         let pace_at = |t: f64| paces.iter().rev().find(|p| t >= p.start && t < p.end).map_or((1.0, false), |p| (p.scale.unwrap_or(1.0).clamp(SPEED.0, SPEED.1), p.volume.is_some_and(|v| v <= 0.0)));
         let marks: Vec<f64> = layouts.iter().chain(&paces).flat_map(|p| [p.start, p.end]).chain(starts.iter().copied()).collect();
         let clip_at = |t: f64| starts.iter().rposition(|&a| a <= t + 0.0005).unwrap_or(0);
+        // 구성과 카메라는 같은 제안이 정한다. 그 영상에 없는 카메라면 얼굴 영상을, 얼굴 영상도 없으면 첫 카메라를 쓴다.
         let layout_at = |t: f64| {
-            if track.get(clip_at(t)).map_or(true, |c| c.face.is_none()) { return Layout::ScreenOnly; }
+            let Some((c, first)) = track.get(clip_at(t)).and_then(|c| Some((c, c.first_cam()?))) else { return (Layout::ScreenOnly, 0) };
             // 자동 제안 위에 직접 지시가 덮어쓴다.
-            let hit = |manual: bool| layouts.iter().rev().find(|p| (p.origin == "manual") == manual && t >= p.start && t < p.end && p.layout.is_some()).and_then(|p| p.layout);
-            hit(true).or_else(|| hit(false)).unwrap_or(self.settings.default_layout)
+            let hit = |manual: bool| layouts.iter().rev().find(|p| (p.origin == "manual") == manual && t >= p.start && t < p.end && p.layout.is_some());
+            let p = hit(true).or_else(|| hit(false));
+            (p.and_then(|p| p.layout).unwrap_or(self.settings.default_layout), p.and_then(|p| p.cam).filter(|&n| c.cam_path(n).is_some()).unwrap_or(first))
         };
         let mut out: Vec<Segment> = vec![];
         let (mut out_cursor, mut run) = (0.0, 0);
@@ -409,11 +431,11 @@ impl Project {
             for w in pts.windows(2) {
                 let (a, b) = (w[0], w[1]);
                 if b - a < 0.05 { continue; }
-                let (l, c, (speed, mute)) = (layout_at((a + b) / 2.0), clip_at((a + b) / 2.0), pace_at((a + b) / 2.0));
+                let ((l, cam), c, (speed, mute)) = (layout_at((a + b) / 2.0), clip_at((a + b) / 2.0), pace_at((a + b) / 2.0));
                 match out.last_mut() {
-                    Some(last) if last.layout == l && last.clip == c && last.speed == speed && last.mute == mute && (last.end - a).abs() < 0.0005 => last.end = b,
+                    Some(last) if last.layout == l && last.cam == cam && last.clip == c && last.speed == speed && last.mute == mute && (last.end - a).abs() < 0.0005 => last.end = b,
                     _ => {
-                        let mut seg = Segment { start: a, end: b, layout: l, out_start: out_cursor, after_cut: false, before_cut: false, clip: c, run, speed, mute };
+                        let mut seg = Segment { start: a, end: b, layout: l, out_start: out_cursor, after_cut: false, before_cut: false, clip: c, run, speed, mute, cam };
                         if out.len() > first {
                             let last = out.last_mut().unwrap();
                             if last.clip != c {
@@ -515,7 +537,7 @@ impl Project {
     }
 
     /// 겹치는 부분에서 새 구성이 이기도록 직접 지시를 넣는다.
-    pub fn set_layout(&mut self, a: f64, b: f64, l: Layout) {
+    pub fn set_layout(&mut self, a: f64, b: f64, l: Layout, cam: Option<usize>) {
         let mut out = vec![];
         for q in self.proposals.drain(..) {
             if q.kind != Kind::Layout || q.origin != "manual" || q.end <= a || q.start >= b { out.push(q); continue; }
@@ -523,7 +545,7 @@ impl Project {
             if q.end - b >= 0.05 { let mut x = q.clone(); x.id = new_id(); x.start = b; out.push(x); }
         }
         let mut p = Proposal::manual(Kind::Layout, a, b).note("직접 지정");
-        p.layout = Some(l);
+        (p.layout, p.cam) = (Some(l), cam.filter(|&n| n > 0));
         out.push(p);
         self.proposals = out;
     }
@@ -586,7 +608,7 @@ impl Project {
         }
         while need > 0.001 {
             let n = need.min(BLANK_LENGTH);
-            track.push(Clip { id: new_id(), path: blank.into(), face: None, start: 0.0, end: n, offset: None, volume: None, voice: None });
+            track.push(Clip { id: new_id(), path: blank.into(), face: None, start: 0.0, end: n, offset: None, volume: None, voice: None, cams: vec![] });
             need -= n;
         }
         self.duration = track.iter().map(Clip::length).sum();
@@ -594,6 +616,8 @@ impl Project {
     }
     /// 직접 정한 값이 없으면 녹화의 싱크 값을 따른다.
     pub fn face_offset(&self, c: &Clip) -> f64 { c.offset.unwrap_or_else(|| self.sync_offset()) }
+    /// n번 카메라의 파일과 싱크(카메라 시간 − 화면 시간)
+    pub fn cam<'a>(&self, c: &'a Clip, n: usize) -> Option<(&'a str, f64)> { Some((c.cam_path(n)?, if n == 0 { self.face_offset(c) } else { c.cams[n - 1].offset })) }
     pub fn name(&self) -> String {
         if let Some(t) = self.title.as_ref().filter(|t| !t.is_empty()) { return t.clone(); }
         if self.standalone() { return "새 프로젝트".into(); }
@@ -684,8 +708,8 @@ mod tests {
         let v = |a: f64, b: f64| if lo { a } else { b };
         let mut p = Project::new("/a/화면.mov", Some("/a/얼굴.mov"), 0.0, 3600.5);
         p.clips = Some(vec![
-            Clip { id: "a".into(), path: "/a/화면.mov".into(), face: Some("/a/얼굴.mov".into()), start: 0.0, end: 1800.25, offset: None, volume: None, voice: None },
-            Clip { id: "b".into(), path: "/a/둘.mp4".into(), face: None, start: 12.5, end: 12.7, offset: Some(v(-10.0, 10.0)), volume: Some(v(0.0, 2.0)), voice: None }]);
+            Clip { id: "a".into(), path: "/a/화면.mov".into(), face: Some("/a/얼굴.mov".into()), start: 0.0, end: 1800.25, offset: None, volume: None, voice: None, cams: vec![] },
+            Clip { id: "b".into(), path: "/a/둘.mp4".into(), face: None, start: 12.5, end: 12.7, offset: Some(v(-10.0, 10.0)), volume: Some(v(0.0, 2.0)), voice: None, cams: vec![] }]);
         p.duration = p.track().iter().map(Clip::length).sum();
         for (i, k) in [Kind::Cut, Kind::Layout, Kind::Caption, Kind::Text, Kind::Effect, Kind::Image, Kind::Sound, Kind::Speed].into_iter().enumerate() {
             let mut q = Proposal::manual(k, i as f64, i as f64 + 0.05).note("메모");
@@ -706,6 +730,7 @@ mod tests {
         p.settings.fill = v(0.0, 1.0);
         p.rank = Some(crate::rank::Rank { title: "제목".into(), items: vec![crate::rank::Ranked { path: "/a/둘.mp4".into(), name: "둘".into(), start: Some(1.5), ..Default::default() }], ..Default::default() });
         p.screen_duration = Some(3600.25);
+        (p.clips.as_mut().unwrap()[0].cams, p.proposals[1].cam) = (vec![Cam { path: "/a/옆.mov".into(), offset: v(-10.0, 10.0), name: lo.then(|| "옆".into()) }], Some(1));
         p.words = Some([("/a/화면.mov".to_string(), vec![Spoken { s: -0.02, e: 0.4, t: "안녕".into() }, Spoken { s: 0.4, e: 0.4, t: "네".into() }])].into());
         p
     }
@@ -762,6 +787,46 @@ mod tests {
         assert_eq!(crate::analysis::Files::default().timeline_db(&p, 0).len(), (DAY / crate::analysis::WINDOW) as usize);
         // 고친 파일을 다시 저장하고 읽어도 그대로다.
         assert_eq!(Project::load(&serde_json::to_vec(&p).unwrap()), Some(p));
+    }
+    #[test]
+    fn 구성마다_카메라를_고른다() {
+        let cam = |n: usize| Cam { path: format!("/a/카메라{n}.mov"), offset: n as f64 / 10.0, name: None };
+        let clip = |id: &str, face: Option<&str>, cams: Vec<Cam>| Clip { id: id.into(), path: format!("/a/{id}.mp4"), face: face.map(Into::into), start: 0.0, end: 10.0, offset: None, volume: None, voice: None, cams };
+        let mut p = Project::new("/a/a.mp4", Some("/a/f.mp4"), 30.0, 30.0);
+        p.clips = Some(vec![clip("a", Some("/a/f.mp4"), vec![cam(1), cam(2)]), clip("b", None, vec![cam(3)]), clip("c", None, vec![])]);
+        p.set_layout(2.0, 4.0, Layout::Pip, Some(2));        // 구성은 그대로고 카메라만 바뀌어도 조각이 나뉜다
+        p.set_layout(4.0, 6.0, Layout::FaceFull, Some(1));
+        p.set_layout(8.0, 12.0, Layout::Pip, Some(5));       // 없는 카메라: 얼굴 영상을, 얼굴 영상도 없으면 첫 카메라를 쓴다
+        p.set_layout(14.0, 16.0, Layout::Pip, Some(0));
+        assert_eq!(p.proposals.iter().map(|q| q.cam).collect::<Vec<_>>(), [Some(2), Some(1), Some(5), None], "0번은 적지 않는다");
+        let cams = |p: &Project| p.segments().iter().map(|s| (s.start, s.end, s.layout, s.cam)).collect::<Vec<_>>();
+        assert_eq!(cams(&p), [(0.0, 2.0, Layout::Pip, 0), (2.0, 4.0, Layout::Pip, 2), (4.0, 6.0, Layout::FaceFull, 1), (6.0, 10.0, Layout::Pip, 0), (10.0, 20.0, Layout::Pip, 1), (20.0, 30.0, Layout::ScreenOnly, 0)]);
+        let t = p.track();
+        assert_eq!((p.cam(&t[0], 0), p.cam(&t[0], 2), p.cam(&t[1], 1), p.cam(&t[1], 0), p.cam(&t[2], 1)), (Some(("/a/f.mp4", 0.0)), Some(("/a/카메라2.mov", 0.2)), Some(("/a/카메라3.mov", 0.3)), None, None));
+        assert!(p.has_face() && Project { clips: Some(vec![t[1].clone()]), ..p.clone() }.has_face() && !Project { clips: Some(vec![t[2].clone()]), ..p.clone() }.has_face());
+        // 영상을 나누고 옮기고 복사해도 카메라는 영상을 따라간다.
+        let board = p.copy_range(1.0, 5.0);
+        assert_eq!((board.clips[0].cams.len(), board.items.iter().filter_map(|q| q.cam).collect::<Vec<_>>()), (2, vec![2, 1]));
+        p.move_range(2.0, 4.0, 30.0);
+        assert_eq!((cams(&p).last().copied(), p.track().iter().filter(|k| k.id != "b" && k.id != "c").map(|k| k.cams.len()).collect::<Vec<_>>()), (Some((28.0, 30.0, Layout::Pip, 2)), vec![2, 2, 2]));
+        p.paste(&board, 0.0);
+        assert_eq!(cams(&p)[..3], [(0.0, 1.0, Layout::Pip, 0), (1.0, 3.0, Layout::Pip, 2), (3.0, 4.0, Layout::FaceFull, 1)]);
+    }
+    #[test]
+    fn 카메라가_없는_예전_파일은_그대로다() {
+        let old = r#"{"screenPath":"/a/s.mp4","facePath":"/a/f.mp4","duration":10.0,"faceDuration":10.0,"clips":[{"id":"a","path":"/a/s.mp4","face":"/a/f.mp4","start":0.0,"end":10.0}],"proposals":[{"id":"q","kind":"layout","status":"accepted","origin":"manual","start":1.0,"end":2.0,"layout":"faceFull","note":""}]}"#;
+        let (was, p): (Value, _) = (serde_json::from_str(old).unwrap(), Project::load(old.as_bytes()).unwrap());
+        let now = serde_json::to_value(&p).unwrap();
+        assert_eq!((&now["clips"], &now["proposals"]), (&was["clips"], &was["proposals"]));
+        assert_eq!(p.segments().iter().map(|s| (s.layout, s.cam)).collect::<Vec<_>>(), [(Layout::Pip, 0), (Layout::FaceFull, 0), (Layout::Pip, 0)]);
+        assert!(!serde_json::to_string(&Project::new("/a/b.mov", Some("/a/f.mov"), 3.0, 3.0).track()).unwrap().contains("cams"));
+        // 손으로 고친 파일: 카메라는 여덟 개까지, 싱크와 번호는 범위 안으로.
+        let mut v = was.clone();
+        v["clips"][0]["cams"] = (0..12).map(|i| serde_json::json!({ "path": format!("/a/{i}.mov"), "offset": -1e200 })).collect();
+        v["proposals"][0]["cam"] = 999.into();
+        let p = Project::load(&serde_json::to_vec(&v).unwrap()).unwrap();
+        assert_eq!((p.track()[0].cams.len(), p.track()[0].cams[7].offset, p.proposals[0].cam), (CAMS, -DAY, Some(CAMS)));
+        assert!(!p.broken() && Project::load(&serde_json::to_vec(&p).unwrap()) == Some(p));
     }
     #[test]
     fn 길이를_모르면_영상에서_다시_센다() {

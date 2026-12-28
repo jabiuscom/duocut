@@ -4,6 +4,11 @@
 
 The Windows file is a trial version. Versions 0.8.0 to 0.10.0 were built for Windows without errors but have not been started on a Windows computer yet. From 0.2.1 to 0.7.0 the Windows file stayed at 0.2.0.
 
+## 0.11.0 (2026-12-28)
+
+- Record inside the app on macOS: one screen, any number of cameras, a microphone and the computer's sound, each saved to its own file. Setups can be saved by name. The automated tests use made-up sources only; with a real camera, microphone and screen it was tried by hand on one Mac.
+- Several cameras per video: switch cameras range by range while editing, add or remove a camera, and correct its sync.
+
 ## 0.10.0 (2026-12-27)
 
 - Speed up or slow down any part from 0.25× to 8×. Voices keep their pitch, and captions, your face, titles and effects follow along. You can mute just that part.

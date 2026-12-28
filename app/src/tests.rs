@@ -3,6 +3,7 @@ use crate::{asks::Who, make, state::*, tools::{answer, list, run, GATE}};
 use serde_json::{json, Value};
 use std::{path::{Path, PathBuf}, sync::Arc, time::{Duration, Instant}};
 
+mod capture;
 mod doors;
 mod remote;
 mod insta;

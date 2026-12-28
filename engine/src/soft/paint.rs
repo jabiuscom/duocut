@@ -320,6 +320,25 @@ mod tests {
     }
 
     #[test]
+    fn 고른_카메라를_그린다() {
+        let fake = Arc::new(Fake::new().file("s.mp4", 20.0, (640, 360), 1).file("f.mp4", 20.0, (320, 180), 0).file("c1.mp4", 20.0, (320, 180), 0).file("c2.mp4", 20.0, (320, 180), 0));
+        let mut p = Project::new(&fake.path("s.mp4"), Some(&fake.path("f.mp4")), 20.0, 20.0);
+        p.clips = Some(vec![Clip { cams: vec![duocut_core::Cam { path: fake.path("c1.mp4"), offset: 0.0, name: None }, duocut_core::Cam { path: fake.path("c2.mp4"), offset: 1.0, name: None }], ..p.track().remove(0) }]);
+        p.set_layout(5.0, 10.0, Layout::Pip, Some(1));
+        p.set_layout(10.0, 15.0, Layout::FaceFull, Some(2));
+        p.settings.layout_transition = 0.0;
+        // 작은 얼굴 자리에 그 구간의 카메라가 나온다. 카메라만 바뀌는 곳(5초)은 바로 바뀐다.
+        let small = |p: &Project, t: f64| { let (img, boxes) = paint(&fake, p, t); let b = &boxes[0]; img.at((b.x * 640.0) as usize - 20, (b.y * 360.0) as usize)[..2].to_vec() };
+        assert_eq!((small(&p, 2.0), small(&p, 4.97), small(&p, 5.0), small(&p, 7.0)), (vec![time_code(2.0), fake.seed("f.mp4")], vec![time_code(4.97), fake.seed("f.mp4")], vec![time_code(5.0), fake.seed("c1.mp4")], vec![time_code(7.0), fake.seed("c1.mp4")]));
+        // 크게 볼 때도 고른 카메라고, 그 카메라의 싱크만큼 밀린 장면이다.
+        assert_eq!(paint(&fake, &p, 12.0).0.at(10, 10)[..2], [time_code(13.0), fake.seed("c2.mp4")]);
+        assert_eq!(small(&p, 17.0), [time_code(17.0), fake.seed("f.mp4")]);
+        // 얼굴 영상 없이 카메라만 있으면 첫 카메라가 얼굴이다.
+        p.clips.as_mut().unwrap()[0].face = None;
+        assert_eq!(small(&p, 2.0), [time_code(2.0), fake.seed("c1.mp4")]);
+    }
+
+    #[test]
     fn 배경을_지울_수_있으면_사람만_얹는다() {
         let mut fake = Fake::new().file("s.mp4", 20.0, (640, 360), 1).file("f.mp4", 20.0, (320, 180), 0);
         fake.matte = true;
@@ -506,8 +525,8 @@ mod tests {
         let mut p = Project::new("project-1", None, 8.0, 0.0);
         p.canvas = Some(vec![640, 360]);
         p.clips = Some(vec![
-            Clip { id: "1".into(), path: "/x/DuoCutRust/blank/빈 화면 14213D.mp4".into(), face: None, start: 0.0, end: 4.0, offset: None, volume: None, voice: None },
-            Clip { id: "2".into(), path: fake.path("tall.mp4"), face: None, start: 0.0, end: 4.0, offset: None, volume: None, voice: None },
+            Clip { id: "1".into(), path: "/x/DuoCutRust/blank/빈 화면 14213D.mp4".into(), face: None, start: 0.0, end: 4.0, offset: None, volume: None, voice: None, cams: vec![] },
+            Clip { id: "2".into(), path: fake.path("tall.mp4"), face: None, start: 0.0, end: 4.0, offset: None, volume: None, voice: None, cams: vec![] },
         ]);
         p.settings.intro_path = Some(fake.path("intro.mp4"));
         p.settings.cut_style = "fade".into();

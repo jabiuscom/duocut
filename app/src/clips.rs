@@ -1,6 +1,6 @@
 //! 영상 이어 붙이기·나누기·바꾸기와 레이어 넣기. 순서 계산은 core의 Project::arrange가 한다.
 use crate::state::*;
-use duocut_core::{Clip, Clipboard, Kind, Project, Proposal};
+use duocut_core::{Cam, Clip, Clipboard, Kind, Project, Proposal, CAMS};
 use duocut_engine::Engine;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -29,7 +29,7 @@ pub fn check(c: &Core, path: &str) -> Res<duocut_engine::Probe> {
 /// 파일로 영상 하나를 만들고 얼굴이 있으면 붙여 싱크를 맞춘다. face는 정해 준 얼굴(빈 글자면 얼굴 없이), 말하지 않았으면 pair(녹화 폴더에서 찾은 짝)를 쓴다.
 fn make(c: &Core, path: &str, face: Option<&str>, pair: Option<String>) -> Res<Clip> {
     let x = check(c, path)?;
-    let mut k = Clip { id: duocut_core::new_id(), path: path.into(), face: None, start: 0.0, end: x.duration, offset: None, volume: None, voice: None };
+    let mut k = Clip { id: duocut_core::new_id(), path: path.into(), face: None, start: 0.0, end: x.duration, offset: None, volume: None, voice: None, cams: vec![] };
     let p = c.need()?;
     // 처음 연 녹화를 제 얼굴과 함께 또 넣으면, 맞춰 둔 싱크를 따르게 값을 적지 않는다.
     if path == p.screen_path && face.is_none_or(|f| p.face_path.as_deref() == Some(f)) { k.face = p.face_path; return Ok(k); }
@@ -58,7 +58,7 @@ pub fn add(c: &Core, paths: &[String], at: Option<f64>, face: Option<&str>) -> R
 pub fn add_blank(c: &Core, seconds: f64, color: Option<&str>, at: Option<f64>) -> Res<String> {
     let p = c.need()?;
     let path = c.engine.blank(&crate::projects::check_color(&color.map_or_else(|| crate::state::color(&p), String::from))?)?;
-    let k = Clip { id: duocut_core::new_id(), path, face: None, start: 0.0, end: seconds.clamp(0.2, 600.0), offset: None, volume: None, voice: None };
+    let k = Clip { id: duocut_core::new_id(), path, face: None, start: 0.0, end: seconds.clamp(0.2, 600.0), offset: None, volume: None, voice: None, cams: vec![] };
     let id = k.id.clone();
     c.edit_same(&p, |p| { let t = at.unwrap_or(p.duration).clamp(0.0, p.duration); p.insert(vec![k], t) })?;
     reveal(c, &id);
@@ -133,6 +133,60 @@ pub fn drop_face(c: &Core, face: &str) -> Res<bool> {
         p.clips = Some(row);
         if p.face_path.as_deref() == Some(face) { (p.face_path, p.face_duration) = (None, 0.0); p.proposals.retain(|q| q.kind != Kind::Sync); }
     })
+}
+
+/// 고른 영상(말하지 않았으면 재생 위치의 영상)
+fn target(c: &Core, p: &Project, id: Option<&str>) -> Res<Clip> {
+    let (track, at) = (p.track(), lock(&c.at).0);
+    match id { Some(id) => track.into_iter().find(|k| k.id == id), None => { let i = p.clip_starts().iter().rposition(|a| *a <= at + 0.0005).unwrap_or(0); track.into_iter().nth(i) } }.ok_or("그런 영상이 없습니다".into())
+}
+/// 영상에 카메라를 하나 더 붙인다. 같은 파일을 나눈 조각에는 모두 붙인다(번호가 조각마다 달라지지 않게). 싱크를 주지 않으면 얼굴처럼 소리로 맞춘다.
+/// (카메라 번호, 싱크, 소리로 맞추려다 못 맞췄는지)를 준다.
+pub fn add_camera(c: &Core, clip: Option<&str>, path: &str, name: Option<&str>, offset: Option<f64>) -> Res<(usize, f64, bool)> {
+    let p = c.need()?;
+    let k = target(c, &p, clip)?;
+    if blank_color(&k.path).is_some() { return Err("빈 화면에는 카메라를 붙일 수 없습니다".into()); }
+    check(c, path)?;
+    if k.path == path || k.face.as_deref() == Some(path) || k.cams.iter().any(|x| x.path == path) { return Err(format!("이미 이 영상에 쓰고 있는 파일입니다: {}", file_name(path))); }
+    if k.cams.len() >= CAMS { return Err(format!("카메라는 영상 하나에 {CAMS}대까지 붙일 수 있습니다")); }
+    let found = if offset.is_some() { None } else { c.engine.sync(&k.path, p.settings.swap_audio as usize, path).ok().flatten().filter(|r| r.1 >= 0.3).map(|r| r.0) };
+    let cam = Cam { path: path.into(), offset: offset.or(found).unwrap_or(0.0).clamp(-10.0, 10.0), name: name.map(|n| n.trim().chars().take(30).collect::<String>()).filter(|n| !n.is_empty()) };
+    let (n, off) = (k.cams.len() + 1, cam.offset);
+    c.edit_same(&p, |p| {
+        let mut row = p.track();
+        for x in row.iter_mut().filter(|x| x.path == k.path && x.cams == k.cams) { x.cams.push(cam.clone()); }
+        p.clips = Some(row);
+    })?;
+    Ok((n, off, offset.is_none() && found.is_none()))
+}
+/// 붙여 둔 카메라의 싱크(카메라 시간 − 화면 시간)를 직접 정한다. 같은 파일을 나눈 조각에서도 바꾼다. 0번(얼굴 영상)은 set_sync_offset과 edit_clip이 맡는다.
+pub fn set_camera_offset(c: &Core, clip: Option<&str>, n: usize, seconds: f64) -> Res<f64> {
+    let p = c.need()?;
+    let k = target(c, &p, clip)?;
+    if n == 0 { return Err("0번은 얼굴 영상입니다. set_sync_offset이나 edit_clip의 faceOffset을 쓰세요".into()); }
+    if !seconds.is_finite() { return Err("seconds 값이 올바르지 않습니다".into()); }
+    let (path, v) = (k.cams.get(n - 1).ok_or("그 영상에 그런 카메라가 없습니다")?.path.clone(), seconds.clamp(-10.0, 10.0));
+    c.edit(|p| {
+        let mut row = p.track();
+        for m in row.iter_mut().filter(|x| x.path == k.path).filter_map(|x| x.cams.get_mut(n - 1)).filter(|m| m.path == path) { m.offset = v; }
+        p.clips = Some(row);
+    })?;
+    Ok(v)
+}
+/// 카메라 하나를 뺀다. 같은 파일을 나눈 조각에서도 빼고, 뒤 번호의 카메라를 고른 구성은 번호를 하나씩 당긴다. 0번은 얼굴 영상이다.
+pub fn remove_camera(c: &Core, clip: Option<&str>, n: usize) -> Res<()> {
+    let p = c.need()?;
+    let k = target(c, &p, clip)?;
+    let gone = k.cam_path(n).ok_or("그 영상에 그런 카메라가 없습니다")?.to_string();
+    if n == 0 { return drop_face(c, &gone).map(|_| ()); }
+    c.edit(|p| {
+        let (mut row, starts) = (p.track(), p.clip_starts());
+        let mut spans = vec![];
+        for (x, a) in row.iter_mut().zip(starts).filter(|(x, _)| x.path == k.path && x.cams.get(n - 1).is_some_and(|m| m.path == gone)) { x.cams.remove(n - 1); spans.push((a, a + x.length())); }
+        p.clips = Some(row);
+        for q in p.proposals.iter_mut().filter(|q| q.kind == Kind::Layout && spans.iter().any(|s| q.start < s.1 && q.end > s.0)) { q.cam = q.cam.filter(|m| *m != n).map(|m| if m > n { m - 1 } else { m }); }
+    })?;
+    Ok(())
 }
 
 pub fn copy(c: &Core, item: Option<&str>, clip: Option<&str>, r: Option<(f64, f64)>) -> Res<String> {

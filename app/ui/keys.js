@@ -15,7 +15,7 @@ const ACTS = {
     caption: [tx('자막 넣기'), ['Mod+T'], () => addText('caption')], title: [tx('제목 넣기'), ['Shift+Mod+T'], () => addText('title')],
   },
   '자동과 AI': { improve: [tx('자동 개선'), ['Mod+R'], () => run('auto_improve')], accept: [tx('제안 모두 승인'), ['Mod+Enter'], () => run('review_proposals', { action: 'accept' })], captions: [tx('자동 자막 만들기'), [], () => hear('auto_captions')], ask: [tx('AI에게 말하기'), ['Mod+K'], () => { go('chat'); setTimeout(() => sayBox.focus(), 0); }] },
-  '파일': { export: [tx('내보내기'), ['Mod+E'], () => exportNow()], create: [tx('새 프로젝트'), ['Mod+N'], () => newBlank(), 'home'], open: [tx('열기'), ['Mod+O'], () => openPair(), 'home'], home: [tx('시작 화면으로'), ['Shift+Mod+0'], () => goHome()], settings: [tx('설정'), ['Mod+,'], () => settings(), 'home'] },
+  '파일': { export: [tx('내보내기'), ['Mod+E'], () => exportNow()], create: [tx('새 프로젝트'), ['Mod+N'], () => newBlank(), 'home'], open: [tx('열기'), ['Mod+O'], () => openPair(), 'home'], record: [tx('촬영 (열기 · 시작 · 마치기)'), ['Shift+Mod+R'], () => !lacks('capture') && openCapture(), 'home'], home: [tx('시작 화면으로'), ['Shift+Mod+0'], () => goHome()], settings: [tx('설정'), ['Mod+,'], () => settings(), 'home'] },
 };
 const ACT = Object.assign({}, ...Object.values(ACTS)), keysOf = id => id in prefs.keys ? [prefs.keys[id]].filter(Boolean) : ACT[id][1];
 /** 누른 글쇠를 "Shift+Mod+T" 모양으로 적는다. 글자판의 자리로 보므로 한글로 놓고 눌러도 같다. 보조 글쇠만 눌렀으면 빈 글. */
@@ -37,6 +37,7 @@ addEventListener('keydown', e => {
   if (document.querySelector('.menu')) { if (e.key === 'Escape') document.querySelector('.menu').remove(); return; }
   if (e.target.matches('input[type=text],input[type=password],input[type=number],textarea,select')) { if (e.key === 'Escape') e.target.blur(); return; }
   if (e.isComposing) return;
+  if (cap) { if (!e.target.closest?.('button,select,input')) capKey(e); return; }   // 촬영 화면에서는 편집의 단축키를 듣지 않는다
   if ((e.key === ' ' || e.key === 'Enter') && !e.metaKey && !e.ctrlKey && e.target.closest?.('button,[role=tab]')) return;   // 자판으로 고른 단추는 그 단추를 누른다
   if (!hand && (e.target.matches('input[type=range]') && e.key.startsWith('Arrow') || e.target.matches('input[type=checkbox]') && e.key === ' ')) return;   // Tab으로 고른 막대와 스위치도 그렇다
   if (e.key === 'Escape') { if (st.open) { e.preventDefault(); pick = null; mark = [null, null]; select({}); drawLayouts(); } return; }   // 풀기는 바꾸지 못한다. 어디서나 빠져나오는 글쇠다

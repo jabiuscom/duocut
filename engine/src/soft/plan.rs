@@ -99,7 +99,7 @@ impl Plan {
         };
         for c in &track {
             if info(&c.path)?.width < 1.0 { return Err(format!("영상이 아닌 파일입니다: {}", name(&c.path))); }
-            if let Some(f) = &c.face { info(f)?; }
+            for f in c.face.iter().chain(c.cams.iter().map(|k| &k.path)) { info(f)?; }
         }
         // 모양을 정하지 않았으면 처음 연 녹화의 크기를 따른다.
         let natural = match &p.canvas {
@@ -134,7 +134,7 @@ impl Plan {
             if !is_video(path) || !exists(path) { return; }
             let Ok(i) = info(path) else { return };
             if i.width < 1.0 || i.duration <= 0.1 { return; }
-            let seg = Segment { start: -100_000.0, end: -100_000.0 + i.duration, layout: Layout::ScreenOnly, out_start: *cursor, after_cut: false, before_cut: false, clip: 0, run: 0, speed: 1.0, mute: false };
+            let seg = Segment { start: -100_000.0, end: -100_000.0 + i.duration, layout: Layout::ScreenOnly, out_start: *cursor, after_cut: false, before_cut: false, clip: 0, run: 0, speed: 1.0, mute: false, cam: 0 };
             shots.push(Shot { out: *cursor, len: i.duration, path: path.clone(), at: 0.0, seg, previous: None, face: None, blank: None, plain: true });
             if i.audio > 0 { tones.push(Tone { path: path.clone(), track: 0, out: *cursor, len: i.duration, at: 0.0, speed: 1.0, volume: 1.0, repeat: None, fade: 0.0, duck: vec![] }); }
             *key += &format!("{path}|{cursor}\n");
@@ -144,9 +144,11 @@ impl Plan {
         for (i, s) in segs.iter().enumerate() {
             // 타임라인 시간을 그 영상 파일 안의 시간으로 바꾼다.
             let c = &track[s.clip];
-            let (m, shift, off, len) = (info(&c.path)?, c.start - starts[s.clip], p.face_offset(c), s.out_len());
+            // 얼굴 자리에는 이 조각이 고른 카메라를 놓는다.
+            let shown = p.cam(c, s.cam);
+            let (m, shift, off, len) = (info(&c.path)?, c.start - starts[s.clip], shown.map_or(0.0, |x| x.1), s.out_len());
             let (s0, s1) = (s.start + shift, s.end + shift);
-            key += &format!("{}|{s0}|{len}|{cursor}|{}|{off}|{}|{}\n", c.path, c.face.as_deref().unwrap_or(""), s.speed, s.mute);
+            key += &format!("{}|{s0}|{len}|{cursor}|{}|{off}|{}|{}\n", c.path, shown.map_or("", |x| x.0), s.speed, s.mute);
             // 다듬은 목소리가 있으면 말소리 트랙 대신 그것을 낸다. 읽지 못하면 원래 소리를 낸다.
             let spoken = c.voice.as_ref().filter(|v| v.track == p.settings.voice_track(m.audio) && exists(&v.path)).filter(|v| info(&v.path).is_ok_and(|i| i.audio > 0));
             if let Some(v) = spoken { key += &format!("voice {}\n", v.path); }
@@ -159,10 +161,10 @@ impl Plan {
             let mut seg = s.clone();
             seg.out_start = cursor;
             // 얼굴 영상이 조금 짧거나 늦게 시작해도, 겹치는 부분만큼은 쓴다. 얼굴 녹화가 조금(0.5초까지) 먼저 끝났으면 조각 끝까지 마지막 장면을 둔다. 그러지 않으면 마지막 몇 장에서 얼굴이 깜빡 사라진다.
-            let face = c.face.as_ref().and_then(|f| {
+            let face = shown.and_then(|(f, _)| {
                 let fi = info(f).ok()?;
                 let (fa, fb) = ((s0 + off).max(0.0), fi.duration.min(s1 + off));
-                (fi.width >= 1.0 && fb - fa > 0.05).then(|| Face { path: f.clone(), at: s0 + off, lo: fa, hi: if s1 + off <= fi.duration + 0.5 { s1 + off } else { fb } })
+                (fi.width >= 1.0 && fb - fa > 0.05).then(|| Face { path: f.into(), at: s0 + off, lo: fa, hi: if s1 + off <= fi.duration + 0.5 { s1 + off } else { fb } })
             });
             if face.is_none() { seg.layout = Layout::ScreenOnly; }
             let previous = if i > 0 && !s.after_cut { placed.last().map(|x| x.layout) } else { None }.filter(|&l| l != seg.layout);
@@ -296,13 +298,38 @@ mod tests {
     }
 
     #[test]
+    fn 고른_카메라를_얼굴_자리에_놓는다() {
+        let fake = Fake::new().file("s.mp4", 10.0, (1920, 1080), 1).file("f.mp4", 10.0, (1280, 720), 0).file("c1.mp4", 10.0, (640, 360), 0).file("c2.mp4", 5.0, (640, 480), 0);
+        let mut p = Project::new(&fake.path("s.mp4"), Some(&fake.path("f.mp4")), 10.0, 10.0);
+        let cam = |f: &str, offset: f64| duocut_core::Cam { path: fake.path(f), offset, name: None };
+        p.clips = Some(vec![Clip { cams: vec![cam("c1.mp4", 0.5), cam("c2.mp4", -1.0)], ..p.track().remove(0) }]);
+        p.set_layout(2.0, 4.0, Layout::Pip, Some(1));
+        p.set_layout(4.0, 9.0, Layout::FaceFull, Some(2));
+        let plan = Plan::new(&p, &fake, None).unwrap();
+        let shown: Vec<_> = plan.shots.iter().map(|s| (s.at, s.seg.layout, s.seg.cam, s.previous, s.face.as_ref().map(|f| (f.path.clone(), f.at, f.lo, f.hi)))).collect();
+        assert_eq!(shown, [
+            (0.0, Layout::Pip, 0, None, Some((fake.path("f.mp4"), 0.0, 0.0, 2.0))),
+            (2.0, Layout::Pip, 1, None, Some((fake.path("c1.mp4"), 2.5, 2.5, 4.5))),   // 구성이 같으면 카메라만 바로 바뀐다
+            (4.0, Layout::FaceFull, 2, Some(Layout::Pip), Some((fake.path("c2.mp4"), 3.0, 3.0, 5.0))),   // 5초짜리 카메라: 있는 데까지만 나온다
+            (9.0, Layout::Pip, 0, Some(Layout::FaceFull), Some((fake.path("f.mp4"), 9.0, 9.0, 10.0)))]);
+        // 카메라 파일이 그 시간을 덮지 못하면 얼굴이 없을 때처럼 화면만 나온다.
+        p.set_layout(7.0, 9.0, Layout::Pip, Some(2));
+        let plan = Plan::new(&p, &fake, None).unwrap();
+        assert_eq!(plan.shots.iter().map(|s| (s.at, s.seg.layout, s.face.is_some())).collect::<Vec<_>>(), [(0.0, Layout::Pip, true), (2.0, Layout::Pip, true), (4.0, Layout::FaceFull, true), (7.0, Layout::ScreenOnly, false), (9.0, Layout::Pip, true)]);
+        assert_ne!(plan.key, { p.clips.as_mut().unwrap()[0].cams[0].offset = 0.0; Plan::new(&p, &fake, None).unwrap().key });
+        // 없는 카메라 파일은 없는 얼굴 영상처럼 알린다.
+        p.clips.as_mut().unwrap()[0].cams[1].path = "/없는/카메라.mp4".into();
+        assert!(Plan::new(&p, &fake, None).unwrap_err().starts_with("파일을 찾을 수 없습니다"));
+    }
+
+    #[test]
     fn 이어_붙인_영상과_인트로와_소리() {
         let fake = Fake::new().file("a.mp4", 10.0, (1920, 1080), 1).file("b.mp4", 8.0, (1280, 720), 2).file("intro.mp4", 2.0, (640, 360), 1)
             .file("outro.mp4", 1.5, (640, 360), 0).file("bgm.wav", 4.0, (0, 0), 1).file("ding.wav", 0.5, (0, 0), 1).file("over.mp4", 3.0, (320, 180), 1).file("pic.png", 0.0, (100, 100), 0);
         let mut p = Project::new(&fake.path("a.mp4"), None, 9.0, 0.0);
         p.clips = Some(vec![
-            Clip { id: "1".into(), path: fake.path("a.mp4"), face: None, start: 2.0, end: 6.0, offset: None, volume: Some(0.5), voice: None },
-            Clip { id: "2".into(), path: fake.path("b.mp4"), face: None, start: 1.0, end: 6.0, offset: None, volume: None, voice: None },
+            Clip { id: "1".into(), path: fake.path("a.mp4"), face: None, start: 2.0, end: 6.0, offset: None, volume: Some(0.5), voice: None, cams: vec![] },
+            Clip { id: "2".into(), path: fake.path("b.mp4"), face: None, start: 1.0, end: 6.0, offset: None, volume: None, voice: None, cams: vec![] },
         ]);
         p.settings.intro_path = Some(fake.path("intro.mp4"));
         p.settings.outro_path = Some(fake.path("outro.mp4"));
@@ -348,7 +375,7 @@ mod tests {
         let blank = "/x/DuoCutRust/blank/빈 화면 14213D.mp4".to_string();
         let mut p = Project::new("project-1", None, 5.0, 0.0);
         assert_eq!(Plan::new(&p, &fake, None).unwrap_err(), "아직 넣은 것이 없습니다");
-        p.clips = Some(vec![Clip { id: "1".into(), path: blank.clone(), face: None, start: 0.0, end: 5.0, offset: None, volume: None, voice: None }]);
+        p.clips = Some(vec![Clip { id: "1".into(), path: blank.clone(), face: None, start: 0.0, end: 5.0, offset: None, volume: None, voice: None, cams: vec![] }]);
         p.canvas = Some(vec![1080, 1920]);
         let plan = Plan::new(&p, &fake, Some(540.0)).unwrap();
         assert_eq!(plan.size, (540, 960), "세로 영상은 짧은 쪽을 기준으로 줄인다");
@@ -367,7 +394,7 @@ mod tests {
     #[test]
     fn 모양을_정하지_않으면_녹화의_크기를_따른다() {
         let fake = Fake::new().file("rec.mp4", 10.0, (640, 360), 1).file("tall.mp4", 10.0, (180, 320), 0).file("wide.mp4", 10.0, (1280, 720), 0);
-        let clip = |path: &str| Clip { id: path.into(), path: if path == "blank" { "/x/blank/빈 화면 14213D.mp4".into() } else { fake.path(path) }, face: None, start: 0.0, end: 5.0, offset: None, volume: None, voice: None };
+        let clip = |path: &str| Clip { id: path.into(), path: if path == "blank" { "/x/blank/빈 화면 14213D.mp4".into() } else { fake.path(path) }, face: None, start: 0.0, end: 5.0, offset: None, volume: None, voice: None, cams: vec![] };
         let size = |screen: &str, clips: &[&str]| {
             let mut p = Project::new(screen, None, 10.0, 0.0);
             p.clips = Some(clips.iter().map(|c| clip(c)).collect());

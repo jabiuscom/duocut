@@ -140,6 +140,21 @@ private func run(_ op: String, _ data: Data, _ hook: Hook) async throws -> Any {
         return Mic.now().map { [$0.0, $0.1] as Any } ?? NSNull()
     case "recordStop":
         return try Mic.stop()
+    case "captureSources":
+        return Capture.sources()
+    case "captureOpen":
+        return try await Capture.open(o["setup"] as? [String: Any] ?? [:])
+    case "captureClose":
+        Capture.close()
+        return NSNull()
+    case "captureStart":
+        try Capture.need().start(o["files"] as? [String] ?? [])
+        return NSNull()
+    case "captureState":
+        return Capture.now?.state() ?? ["recording": false, "seconds": 0, "level": 0, "dropped": 0, "error": ""]
+    case "captureStop":
+        guard let s = Capture.now else { throw DuoError("촬영하고 있지 않습니다") }
+        return try await s.stop()
     case "snapshot":
         let b = try await Builder.build(try project(), maxHeight: (o["height"] as? Double).map { CGFloat($0) }, highQuality: false, quick: true)
         // 맨 끝 시간에는 그릴 장면이 없다(재생 막대를 끝에 두고 장면을 저장할 때). 마지막 장면을 준다.
@@ -211,7 +226,7 @@ private func run(_ op: String, _ data: Data, _ hook: Hook) async throws -> Any {
         return out
     case "compare":   // Rust 계산이 이 엔진과 같은지 맞춰 볼 때만 쓴다
         let p = try project()
-        return ["segments": p.segments().map { ["start": $0.start, "end": $0.end, "layout": $0.layout.rawValue, "outStart": $0.outStart, "afterCut": $0.afterCut, "beforeCut": $0.beforeCut, "clip": $0.clip, "run": $0.run, "speed": $0.speed, "mute": $0.mute] as [String: Any] },
+        return ["segments": p.segments().map { ["start": $0.start, "end": $0.end, "layout": $0.layout.rawValue, "outStart": $0.outStart, "afterCut": $0.afterCut, "beforeCut": $0.beforeCut, "clip": $0.clip, "run": $0.run, "speed": $0.speed, "mute": $0.mute, "cam": $0.cam] as [String: Any] },
                 "tokens": p.tokens().map { ["start": $0.start, "end": $0.end, "text": $0.text, "cut": $0.cut, "word": $0.word < 0 ? NSNull() : $0.word as Any, "clip": $0.clip] as [String: Any] },
                 "layers": plain(p.spokenLayers)]
     case "compareEdit":
@@ -270,6 +285,14 @@ private func output(_ segs: [Segment], _ t: Double) -> Double {
 private func source(_ segs: [Segment], _ o: Double) -> Double {
     guard let s = segs.last(where: { $0.outStart <= o + 0.0001 }) else { return segs.first?.start ?? 0 }
     return min(s.end, s.start + (o - s.outStart) * s.speed)
+}
+
+/// 촬영 미리보기의 새 장면(JPEG). after번보다 새것이 없으면 nil. 받은 쪽이 duo_free로 돌려준다. 1초에 여러 번 부르므로 JSON을 거치지 않는다.
+@_cdecl("duo_capture_frame") public func duoCaptureFrame(_ id: UnsafePointer<CChar>, _ after: UInt64, _ n: UnsafeMutablePointer<UInt64>, _ len: UnsafeMutablePointer<Int>) -> UnsafeMutableRawPointer? {
+    guard let (k, d) = Capture.now?.frame(String(cString: id), after: after), !d.isEmpty, let p = malloc(d.count) else { return nil }
+    d.copyBytes(to: p.assumingMemoryBound(to: UInt8.self), count: d.count)
+    (n.pointee, len.pointee) = (k, d.count)
+    return p
 }
 
 // MARK: 미리보기. 전부 main에서만 부른다.

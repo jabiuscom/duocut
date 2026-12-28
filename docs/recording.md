@@ -4,6 +4,8 @@
 
 DuoCut takes a screen recording and a face recording as two files and combines them into one video. This page shows how to make both files at once with the free program [OBS Studio](https://obsproject.com). The menu names are those of OBS 33.
 
+**On macOS you can now record inside DuoCut** — screen, several cameras, microphone and the computer's sound — and skip this page: see [Record in DuoCut](guide.md#record-in-duocut). It is new, so please report problems. OBS is only needed on Windows, or for setups DuoCut's recording does not cover (several screens at once, scenes, streaming).
+
 It does not have to be OBS. You can record the screen with another program and your face with a phone, then pick the two files yourself.
 
 ## Four things worth doing
@@ -22,6 +24,7 @@ It does not have to be OBS. You can record the screen with another program and y
 
 - Files whose times are within 3 seconds of each other are treated as a pair. If there is no time, files in the same folder that differ only in the mark (`intro screen.mp4` and `intro face.mp4`) are a pair.
 - The words that mark a face are `face`, `facecam`, `cam`, `webcam`, `camera` and `selfie`. The screen file needs no mark: a file without a face mark counts as the screen. The Korean marks `화면` (screen) and `얼굴` (face) work too.
+- A file whose name ends in `cam2`, `cam3`… (Korean `카메라2`, `카메라3`…) is one more camera of the recording made at the same time in the same folder. DuoCut's own recording names its files this way; such files are attached as extra cameras when the recording is first opened and do not show as recordings of their own.
 - Whatever the names are, you can pick the two files yourself with `Screen and face recordings` on the start screen.
 
 DuoCut looks for recordings in your Movies folder (Videos on Windows) and the folders directly inside it. If you record somewhere else, change it in `Settings > General > Where recordings are found`.

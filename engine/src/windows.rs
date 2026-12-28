@@ -541,7 +541,7 @@ fn sink(path: &str, size: (usize, usize), rate: Option<(u32, u32)>, hard: bool) 
 pub struct WinEngine;
 impl Engine for WinEngine {
     fn name(&self) -> &'static str { "윈도우 (Media Foundation · CPU 합성)" }
-    fn lacks(&self) -> &'static [&'static str] { &["matte", "clear", "record"] }
+    fn lacks(&self) -> &'static [&'static str] { &["matte", "clear", "record", "capture"] }
     fn home(&self, dir: &str) { *HOME.lock().unwrap_or_else(|e| e.into_inner()) = Some(dir.into()); }
     fn probe(&self, path: &str) -> Res<Probe> { run::probe(&Mf, path) }
     fn envelopes(&self, path: &str) -> Res<Vec<Vec<f32>>> { run::envelopes(&Mf, path) }

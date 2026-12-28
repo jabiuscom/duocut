@@ -8,6 +8,19 @@ The order is **prepare → cut → decorate → export**. In a hurry? [1](#1-ope
 
 The app follows your computer's language. To choose one yourself, go to `Settings > General > Language`. There are packs for English, Korean, Japanese, Chinese (Simplified and Traditional), Spanish, Portuguese (Brazil), French, German, Italian, Russian, Turkish, Indonesian and Vietnamese; any other language is shown in English. The menus, the hints and the AI's answers all use that language. The translations were made by AI, so please [tell us](https://github.com/jabiuscom/duocut/issues) if something reads oddly.
 
+## Record in DuoCut
+
+On macOS you can record without another program. This is new in this version: the automated tests only use made-up sources, not real cameras, microphones or screens, so please [report problems](https://github.com/jabiuscom/duocut/issues). On Windows it is not there yet; record with OBS as described in [Record your screen and face separately](recording.md).
+
+1. On the start screen press `Record` (`⇧⌘R`).
+2. On the left choose what to record: one screen (or none), the cameras you tick (their order is the camera number; you can name each one), one microphone, and whether to record the computer's sound too. `Save this setup…` keeps the choice under a name for next time. If a saved camera or microphone is unplugged, the rest still opens and the missing one is pointed out.
+3. The first time, macOS asks for permission for the **camera**, the **microphone** and **screen recording** (which also covers the computer's sound). If you said no, the preview shows why, with a button that opens the right page of System Settings. After allowing screen recording, macOS wants the app to be opened again.
+4. Check the live previews and the microphone meter, then press `Start recording` (or the space bar, or `⌘R`). Press again to finish. While recording, the setup cannot be changed. DuoCut's own window is not in the screen recording.
+5. Every source is saved to its own file in the recordings folder: `2026-01-02 10-00-00 screen.mov`, `… face.mov` for camera 1, `… cam2.mov`, `… cam3.mov` and so on (in Korean: `화면`, `얼굴`, `카메라2`). The screen file has the microphone on audio track 1 and the computer's sound on track 2; each camera file has the microphone. Without a screen, camera 1 becomes the main file.
+6. When you finish, the recording opens in the editor: the screen is the main video, camera 1 is the face, and the other cameras are attached too. Their sync comes from the clock of the recording itself, so there is nothing to line up. To switch cameras, select a range and choose the camera under the preview ([5](#5-place-the-face)); a camera's sync can still be corrected in the video's settings on the right.
+
+Recording needs 2 GB of free space to start, and stops by itself and saves what it has when the disk is nearly full. The files are written in 10-second pieces, so that a crash should leave them playable up to the last piece (this was not tried by actually cutting the power). On the start screen the files of one recording show as a single card.
+
 ## 1. Open your recordings
 
 - Recordings in your Movies folder (Videos on Windows) show up by themselves under `Recordings` on the start screen. If one of two matching names has `face` in it, the two are paired and the card says `Screen + face`. Click a card to start editing.

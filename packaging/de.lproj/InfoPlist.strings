@@ -1,3 +1,4 @@
 "NSSpeechRecognitionUsageDescription" = "Wandelt Sprache in Text um, für Transkripte und Untertitel.";
-"NSMicrophoneUsageDescription" = "Nimmt deine Stimme für das Video auf, wenn du im Tab „Stimme“ die Aufnahme startest.";
+"NSMicrophoneUsageDescription" = "Nimmt deine Stimme für das Video auf, wenn du im Tab „Stimme“ aufnimmst oder den Aufnahmemodus nutzt.";
+"NSCameraUsageDescription" = "Nimmt dich im Aufnahmemodus mit der Kamera für das Video auf.";
 "NSLocalNetworkUsageDescription" = "Verbindet mit einem KI-Modell, das auf einem anderen Computer zu Hause oder bei der Arbeit läuft.";
