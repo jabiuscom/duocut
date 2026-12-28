@@ -1,19 +1,22 @@
 import AVFoundation
 import CoreText
 
-/// 시험용 가짜 장치: 화면 하나, 카메라 둘, 마이크 하나. 진짜 장치를 건드리지 않아서 맥이 허락을 묻지 않는다.
+/// 시험용 가짜 장치: 화면 둘, 카메라 둘, 마이크 하나. 진짜 장치를 건드리지 않아서 맥이 허락을 묻지 않는다.
 /// 맥의 시계에 맞춘 타이머로 장면(한 가지 색, 움직이는 막대, 장면 번호)과 소리(마이크는 440Hz, 컴퓨터 소리는 880Hz)를 만들어 진짜와 같은 길로 보낸다.
 enum Fake {
-    static let screen = "screen:fake", cams = ["fake-cam-1", "fake-cam-2"], mic = "fake-mic"
+    static let screen = "screen:fake", screens = [screen, "screen:fake-2"], cams = ["fake-cam-1", "fake-cam-2"], mic = "fake-mic"
     /// 둘째 카메라는 쓰기 시작하고 이만큼 뒤에야 첫 장면을 보낸다. 늦게 시작한 파일의 시각을 제대로 재는지 보려는 것이다.
     static let late = 0.5
     static var sources: [String: Any] {
-        ["screens": [["id": screen, "name": "가짜 화면", "width": 1280, "height": 720]], "cameras": cams.enumerated().map { ["id": $1, "name": "가짜 카메라 \($0 + 1)"] }, "mics": [["id": mic, "name": "가짜 마이크"]]]
+        ["screens": [["id": screen, "name": "가짜 화면", "width": 1280, "height": 720], ["id": screens[1], "name": "가짜 화면 2", "width": 960, "height": 540]], "cameras": cams.enumerated().map { ["id": $1, "name": "가짜 카메라 \($0 + 1)"] }, "mics": [["id": mic, "name": "가짜 마이크"]]]
     }
-    static func open(_ s: CaptureSession, screen pick: [String: Any]?, cameras: [String], mic m: String?, system: Bool, _ bad: (String, String, String, String) -> Void) {
-        if let pick {
+    static func open(_ s: CaptureSession, screens picks: [[String: Any]], cameras: [String], mic m: String?, system: Bool, _ bad: (String, String, String, String) -> Void) {
+        for pick in picks {
             let id = pick["id"] as? String ?? "", fps = Double(pick["fps"] as? Int ?? 30)
-            if id == screen { s.add(id, fps: fps, sparse: false); s.feeds.append(FakeVideo(s, id, 1280, 720, fps, [0.10, 0.25, 0.45], 0)) } else { bad(id, "screen", "missing", "연결되어 있지 않은 화면입니다") }
+            if s.order.contains(id) { continue }
+            guard let i = screens.firstIndex(of: id) else { bad(id, "screen", "missing", "연결되어 있지 않은 화면입니다"); continue }
+            s.add(id, fps: fps, sparse: false)
+            s.feeds.append(i == 0 ? FakeVideo(s, id, 1280, 720, fps, [0.10, 0.25, 0.45], 0) : FakeVideo(s, id, 960, 540, fps, [0.35, 0.30, 0.10], 0))
         }
         for id in cameras {
             guard let i = cams.firstIndex(of: id) else { bad(id, "camera", "missing", "연결되어 있지 않은 카메라입니다"); continue }

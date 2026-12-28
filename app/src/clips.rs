@@ -1,6 +1,6 @@
 //! 영상 이어 붙이기·나누기·바꾸기와 레이어 넣기. 순서 계산은 core의 Project::arrange가 한다.
 use crate::state::*;
-use duocut_core::{Cam, Clip, Clipboard, Kind, Project, Proposal, CAMS};
+use duocut_core::{Cam, Clip, Clipboard, Kind, Project, Proposal, Scene, Window, CAMS};
 use duocut_engine::Engine;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -142,7 +142,9 @@ fn target(c: &Core, p: &Project, id: Option<&str>) -> Res<Clip> {
 }
 /// 영상에 카메라를 하나 더 붙인다. 같은 파일을 나눈 조각에는 모두 붙인다(번호가 조각마다 달라지지 않게). 싱크를 주지 않으면 얼굴처럼 소리로 맞춘다.
 /// (카메라 번호, 싱크, 소리로 맞추려다 못 맞췄는지)를 준다.
-pub fn add_camera(c: &Core, clip: Option<&str>, path: &str, name: Option<&str>, offset: Option<f64>) -> Res<(usize, f64, bool)> {
+pub fn add_camera(c: &Core, clip: Option<&str>, path: &str, name: Option<&str>, offset: Option<f64>) -> Res<(usize, f64, bool)> { add_source(c, clip, path, name, offset, false) }
+/// screen: 카메라가 아니라 함께 찍은 다른 모니터인가(촬영에서 "화면2"로 쓴 파일)
+pub fn add_source(c: &Core, clip: Option<&str>, path: &str, name: Option<&str>, offset: Option<f64>, screen: bool) -> Res<(usize, f64, bool)> {
     let p = c.need()?;
     let k = target(c, &p, clip)?;
     if blank_color(&k.path).is_some() { return Err("빈 화면에는 카메라를 붙일 수 없습니다".into()); }
@@ -150,12 +152,14 @@ pub fn add_camera(c: &Core, clip: Option<&str>, path: &str, name: Option<&str>, 
     if k.path == path || k.face.as_deref() == Some(path) || k.cams.iter().any(|x| x.path == path) { return Err(format!("이미 이 영상에 쓰고 있는 파일입니다: {}", file_name(path))); }
     if k.cams.len() >= CAMS { return Err(format!("카메라는 영상 하나에 {CAMS}대까지 붙일 수 있습니다")); }
     let found = if offset.is_some() { None } else { c.engine.sync(&k.path, p.settings.swap_audio as usize, path).ok().flatten().filter(|r| r.1 >= 0.3).map(|r| r.0) };
-    let cam = Cam { path: path.into(), offset: offset.or(found).unwrap_or(0.0).clamp(-10.0, 10.0), name: name.map(|n| n.trim().chars().take(30).collect::<String>()).filter(|n| !n.is_empty()) };
-    let (n, off) = (k.cams.len() + 1, cam.offset);
+    let cam = Cam { screen, ..Cam::new(path, offset.or(found).unwrap_or(0.0).clamp(-10.0, 10.0), name.map(|n| n.trim().chars().take(30).collect::<String>()).filter(|n| !n.is_empty())) };
+    let (n, off, first) = (k.cams.len() + 1, cam.offset, k.face.is_none() && k.cams.is_empty());
     c.edit_same(&p, |p| {
         let mut row = p.track();
         for x in row.iter_mut().filter(|x| x.path == k.path && x.cams == k.cams) { x.cams.push(cam.clone()); }
         p.clips = Some(row);
+        // 소스가 처음 둘이 된 편집에는 기본 장면을 만들어 둔다. 장면이 있으면 건드리지 않는다.
+        if first && p.scenes.is_empty() { p.scenes = starter_scenes(p); }
     })?;
     Ok((n, off, offset.is_none() && found.is_none()))
 }
@@ -173,6 +177,13 @@ pub fn set_camera_offset(c: &Core, clip: Option<&str>, n: usize, seconds: f64) -
     })?;
     Ok(v)
 }
+/// n번 소스를 뺐을 때 구성에 적힌 번호를 고친다. 그것을 띄우던 작은 화면은 없앤다.
+fn renumber(cam: &mut Option<usize>, main: &mut Option<usize>, windows: &mut Vec<Window>, n: usize) {
+    let fix = |v: Option<usize>| v.filter(|m| *m != n).map(|m| if m > n { m - 1 } else { m });
+    (*cam, *main) = (fix(*cam), fix(*main));
+    windows.retain(|w| w.src != Some(n));
+    for w in windows { w.src = fix(w.src); }
+}
 /// 카메라 하나를 뺀다. 같은 파일을 나눈 조각에서도 빼고, 뒤 번호의 카메라를 고른 구성은 번호를 하나씩 당긴다. 0번은 얼굴 영상이다.
 pub fn remove_camera(c: &Core, clip: Option<&str>, n: usize) -> Res<()> {
     let p = c.need()?;
@@ -184,7 +195,31 @@ pub fn remove_camera(c: &Core, clip: Option<&str>, n: usize) -> Res<()> {
         let mut spans = vec![];
         for (x, a) in row.iter_mut().zip(starts).filter(|(x, _)| x.path == k.path && x.cams.get(n - 1).is_some_and(|m| m.path == gone)) { x.cams.remove(n - 1); spans.push((a, a + x.length())); }
         p.clips = Some(row);
-        for q in p.proposals.iter_mut().filter(|q| q.kind == Kind::Layout && spans.iter().any(|s| q.start < s.1 && q.end > s.0)) { q.cam = q.cam.filter(|m| *m != n).map(|m| if m > n { m - 1 } else { m }); }
+        for q in p.proposals.iter_mut().filter(|q| q.kind == Kind::Layout && spans.iter().any(|s| q.start < s.1 && q.end > s.0)) { renumber(&mut q.cam, &mut q.main, &mut q.windows, n); }
+        // 장면도 같은 번호를 쓴다. 이 카메라를 가진 영상이 더 없을 때만 당긴다(다른 영상의 번호는 그대로다).
+        if !p.track().iter().any(|x| x.cams.iter().any(|m| m.path == gone)) { for q in p.scenes.iter_mut() { renumber(&mut q.cam, &mut q.main, &mut q.windows, n); } }
+    })?;
+    Ok(())
+}
+/// 기본 장면. 이름은 지금 화면의 말로 적는다(장면의 이름은 편집에 저장되는 글이라 나중에 옮기지 않는다).
+pub fn starter_scenes(p: &Project) -> Vec<Scene> {
+    let say = |t: &str| crate::lang::told(t);
+    p.default_scenes().into_iter().map(|mut s| { s.name = match s.name.strip_suffix(" 크게") { Some(x) => say(&format!("{} 크게", say(x))), None => s.name.split(" + ").map(say).collect::<Vec<_>>().join(" + ") }; s }).collect()
+}
+/// 붙여 둔 소스의 이름을 바꾸거나, 화면을 찍은 영상인지를 정한다. 같은 파일을 나눈 조각에서도 바꾼다.
+pub fn edit_camera(c: &Core, clip: Option<&str>, n: usize, name: Option<&str>, screen: Option<bool>) -> Res<()> {
+    let p = c.need()?;
+    let k = target(c, &p, clip)?;
+    if n == 0 { return Err("0번은 얼굴 영상입니다. 이름과 종류는 붙여 둔 카메라(1번부터)에만 정할 수 있습니다".into()); }
+    let path = k.cams.get(n - 1).ok_or("그 영상에 그런 카메라가 없습니다")?.path.clone();
+    let name = name.map(|x| x.trim().chars().take(30).collect::<String>());
+    c.edit(|p| {
+        let mut row = p.track();
+        for m in row.iter_mut().filter(|x| x.path == k.path).filter_map(|x| x.cams.get_mut(n - 1)).filter(|m| m.path == path) {
+            if let Some(x) = &name { m.name = Some(x.clone()).filter(|x| !x.is_empty()); }
+            if let Some(x) = screen { m.screen = x; }
+        }
+        p.clips = Some(row);
     })?;
     Ok(())
 }

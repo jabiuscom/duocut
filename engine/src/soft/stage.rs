@@ -143,7 +143,7 @@ fn work(inner: Arc<Inner>) {
 
 impl Stage for SoftStage {
     /// 그림은 화면(웹)이 그리므로 창에 놓을 것이 없다.
-    fn place(&self, _: *mut std::ffi::c_void, _: f64, _: f64, _: f64, _: f64) {}
+    fn place(&self, _: *mut std::ffi::c_void, _: [f64; 4], _: [f64; 4]) {}
     fn load(&self, p: Option<&Project>, time: f64) { self.with(|s| (s.job, s.want) = (Some(p.cloned()), Some((false, time)))); }
     /// 고른 것의 테두리도 화면(웹)이 그린다.
     fn mark(&self, _: Option<&Mark>) {}

@@ -2,7 +2,7 @@
 //! 맥 엔진의 Builder.build와 같은 규칙이다.
 use super::media::{blank_hex, is_video, name, Media};
 use crate::{Probe, Res};
-use duocut_core::{Kind, Layout, Project, Proposal, Segment, Settings, BLANK_LENGTH};
+use duocut_core::{Inset, Kind, Layout, Project, Proposal, Segment, Settings, BLANK_LENGTH};
 use std::{collections::HashMap, path::Path};
 
 /// 결과 영상의 한 조각(그림).
@@ -16,16 +16,38 @@ pub struct Shot {
     pub at: f64,
     /// 구성은 얼굴을 쓸 수 없으면 "화면만"으로 바뀐 값이다
     pub seg: Segment,
-    /// 바로 앞 조각의 구성(이어져 있고 다를 때만). 부드럽게 바꿀 때 쓴다
-    pub previous: Option<Layout>,
+    /// 바로 앞 조각(이어져 있고, 보여 주는 소스는 같은데 구성이나 작은 화면들의 자리가 다를 때만). 작은 화면을 움직여 부드럽게 바꿀 때 쓴다
+    pub previous: Option<Segment>,
+    /// 앞 조각의 그림에서 이 조각의 그림으로 넘어가는 전환(소스가 바뀌거나 바뀌는 모습을 골랐을 때). 그동안 앞 조각의 그림도 계속 흐른다
+    pub from: Option<Box<Leaving>>,
     pub face: Option<Face>,
+    /// 화면을 꽉 채울 소스. 그림이 없는 동안(lo~hi 밖)에는 화면 파일을 그린다
+    pub main: Option<Face>,
+    /// 얼굴 자리 말고 더 띄울 작은 화면들. 뒤의 것이 위에 놓인다
+    pub panes: Vec<Pane>,
     pub blank: Option<String>,
     /// 인트로·아웃트로: 자막·효과·얼굴을 얹지 않는다
     pub plain: bool,
 }
-/// 얼굴 파일. at은 조각이 시작할 때의 파일 시간이고, lo~hi 안에서만 그림이 있다.
+/// 더 띄우는 작은 화면 하나. face가 없으면 그 영상 자신이고, from은 앞 조각에서의 자리와 크기다(있으면 거기서부터 움직인다).
 #[derive(Clone, Debug)]
-pub struct Face { pub path: String, pub at: f64, pub lo: f64, pub hi: f64 }
+pub struct Pane { pub src: Option<usize>, pub face: Option<Face>, pub inset: Inset, pub from: Option<Inset> }
+/// 얼굴 자리의 것을 뺀 나머지 작은 화면들. 없는 값은 채워져 있다(Segment::windows_at).
+fn others(s: &Segment, st: &Settings) -> Vec<duocut_core::Window> { let mut l = s.windows_at(st); if s.layout == Layout::Pip { l.remove(0); } l }
+/// 넘어가는 동안 함께 그리는 앞 조각. shot은 앞 조각을 그 끝에서부터 len초 더 이어 간 것이고(시간은 이 조각과 같이 흐른다), effect는 넘어가는 모습(cross, dip, slide), last는 화면 파일에서 장면이 있는 마지막 시간이다.
+#[derive(Clone, Debug)]
+pub struct Leaving { pub shot: Shot, pub len: f64, pub effect: String, pub last: f64 }
+/// 앞 조각(before)에서 seg로 넘어가는 모습과 걸리는 초. 없으면 바로 바뀌거나, 작은 화면만 움직인다(previous). 맥 엔진(Builder.turn)과 같은 규칙이다.
+/// 같은 영상 안에서 이어진 조각 사이에만 있고, 시간은 두 조각 중 짧은 것의 절반까지다. 모습을 고르지 않았으면 보여 주는 소스가 바뀔 때만 겹치며 넘어간다.
+pub fn turn(before: &Segment, seg: &Segment, st: &Settings) -> Option<(String, f64)> {
+    if seg.after_cut || before.clip != seg.clip { return None; }
+    let d = seg.fade.unwrap_or(st.layout_transition).min(before.out_len() / 2.0).min(seg.out_len() / 2.0);
+    let effect = match seg.transition.as_deref() { Some("cut") => return None, Some(e) => e, None if !before.same_sources(seg) => "cross", None => return None };
+    (d > 0.01).then(|| (effect.to_string(), d))
+}
+/// 얼굴 파일(이나 화면을 채울 소스). at은 조각이 시작할 때의 파일 시간이고, lo~hi 안에서만 그림이 있다. plain: 화면을 찍은 영상이라 배경을 지우거나 뒤집지 않는다.
+#[derive(Clone, Debug)]
+pub struct Face { pub path: String, pub at: f64, pub lo: f64, pub hi: f64, pub plain: bool }
 
 /// 결과 영상에 섞이는 소리 한 줄기.
 #[derive(Clone, Debug, PartialEq)]
@@ -134,8 +156,8 @@ impl Plan {
             if !is_video(path) || !exists(path) { return; }
             let Ok(i) = info(path) else { return };
             if i.width < 1.0 || i.duration <= 0.1 { return; }
-            let seg = Segment { start: -100_000.0, end: -100_000.0 + i.duration, layout: Layout::ScreenOnly, out_start: *cursor, after_cut: false, before_cut: false, clip: 0, run: 0, speed: 1.0, mute: false, cam: 0 };
-            shots.push(Shot { out: *cursor, len: i.duration, path: path.clone(), at: 0.0, seg, previous: None, face: None, blank: None, plain: true });
+            let seg = Segment { start: -100_000.0, end: -100_000.0 + i.duration, layout: Layout::ScreenOnly, out_start: *cursor, after_cut: false, before_cut: false, clip: 0, run: 0, speed: 1.0, mute: false, cam: 0, main: None, inset: Default::default(), fade: None, transition: None, windows: vec![] };
+            shots.push(Shot { out: *cursor, len: i.duration, path: path.clone(), at: 0.0, seg, previous: None, from: None, face: None, main: None, panes: vec![], blank: None, plain: true });
             if i.audio > 0 { tones.push(Tone { path: path.clone(), track: 0, out: *cursor, len: i.duration, at: 0.0, speed: 1.0, volume: 1.0, repeat: None, fade: 0.0, duck: vec![] }); }
             *key += &format!("{path}|{cursor}\n");
             *cursor += i.duration;
@@ -149,6 +171,9 @@ impl Plan {
             let (m, shift, off, len) = (info(&c.path)?, c.start - starts[s.clip], shown.map_or(0.0, |x| x.1), s.out_len());
             let (s0, s1) = (s.start + shift, s.end + shift);
             key += &format!("{}|{s0}|{len}|{cursor}|{}|{off}|{}|{}\n", c.path, shown.map_or("", |x| x.0), s.speed, s.mute);
+            if let Some((f, o)) = s.main.and_then(|n| p.cam(c, n)) { key += &format!("main {f}|{o}\n"); }
+            let wins = others(s, &p.settings);
+            for (f, o) in wins.iter().filter_map(|w| p.cam(c, w.src?)) { key += &format!("window {f}|{o}\n"); }
             // 다듬은 목소리가 있으면 말소리 트랙 대신 그것을 낸다. 읽지 못하면 원래 소리를 낸다.
             let spoken = c.voice.as_ref().filter(|v| v.track == p.settings.voice_track(m.audio) && exists(&v.path)).filter(|v| info(&v.path).is_ok_and(|i| i.audio > 0));
             if let Some(v) = spoken { key += &format!("voice {}\n", v.path); }
@@ -161,14 +186,34 @@ impl Plan {
             let mut seg = s.clone();
             seg.out_start = cursor;
             // 얼굴 영상이 조금 짧거나 늦게 시작해도, 겹치는 부분만큼은 쓴다. 얼굴 녹화가 조금(0.5초까지) 먼저 끝났으면 조각 끝까지 마지막 장면을 둔다. 그러지 않으면 마지막 몇 장에서 얼굴이 깜빡 사라진다.
-            let face = shown.and_then(|(f, _)| {
+            // 화면을 채울 소스도 같은 규칙으로 놓는다.
+            let mut lay = |n: usize, s0: f64, s1: f64| -> Option<Face> {
+                let (f, off) = p.cam(c, n)?;
                 let fi = info(f).ok()?;
                 let (fa, fb) = ((s0 + off).max(0.0), fi.duration.min(s1 + off));
-                (fi.width >= 1.0 && fb - fa > 0.05).then(|| Face { path: f.into(), at: s0 + off, lo: fa, hi: if s1 + off <= fi.duration + 0.5 { s1 + off } else { fb } })
-            });
+                (fi.width >= 1.0 && fb - fa > 0.05).then(|| Face { path: f.into(), at: s0 + off, lo: fa, hi: if s1 + off <= fi.duration + 0.5 { s1 + off } else { fb }, plain: c.screen_like(n) })
+            };
+            let (face, main) = (shown.and_then(|_| lay(s.cam, s0, s1)), s.main.and_then(|n| lay(n, s0, s1)));
             if face.is_none() { seg.layout = Layout::ScreenOnly; }
-            let previous = if i > 0 && !s.after_cut { placed.last().map(|x| x.layout) } else { None }.filter(|&l| l != seg.layout);
-            shots.push(Shot { out: cursor, len, path: c.path.clone(), at: s0, seg: seg.clone(), previous, face, blank: blank_hex(&c.path), plain: false });
+            if main.is_none() { seg.main = None; }
+            // 더 띄우는 작은 화면들. 그림이 없는 것은 빼고, 채울 소스에 그림이 없어 영상 자신이 대신 채우면 영상 자신을 작게 또 얹지 않는다.
+            let mut panes: Vec<Pane> = wins.iter().filter_map(|w| Some(Pane { src: w.src, face: match w.src { Some(n) => Some(lay(n, s0, s1)?), None if seg.main.is_none() && seg.layout != Layout::FaceFull => return None, None => None }, inset: w.inset(), from: None })).collect();
+            let before = if i > 0 && !s.after_cut { placed.last() } else { None };
+            let previous = before.filter(|x| seg.transition.is_none() && x.same_sources(&seg) && (x.layout != seg.layout || x.inset != seg.inset || x.windows != seg.windows)).cloned();
+            if previous.is_some() { let was = others(&segs[i - 1], &p.settings); for q in &mut panes { q.from = was.iter().find(|w| w.src == q.src).map(|w| w.inset()); } }
+            // 그림째로 넘어가는 곳: 앞 조각을 그 끝(이 조각이 시작하는 자리)에서부터 제 빠르기로 더 이어 간다. 얼굴과 채운 소스도 같은 규칙으로 놓는다.
+            // 빠르기 때문에 나뉜 한 구간 안에서는 넘어가지 않는다. 앞 조각과 빠르기와 소스가 같으면 이 조각이 놓은 것을 그대로 쓴다(맥 엔진은 같은 트랙을 함께 쓴다).
+            let from = before.filter(|_| !segs[i - 1].same_look(s)).and_then(|x| Some((x, turn(x, &seg, &p.settings)?))).map(|(x, (effect, d))| {
+                let s1 = s0 + d * x.speed;
+                key += &format!("turn {effect}|{d}\n");
+                let same = x.speed == s.speed;
+                let of = if x.layout == Layout::ScreenOnly { None } else { face.clone().filter(|_| same && x.cam == s.cam).or_else(|| lay(x.cam, s0, s1)) };
+                let om = x.main.and_then(|n| main.clone().filter(|_| same && s.main == Some(n)).or_else(|| lay(n, s0, s1)));
+                let ow = others(&segs[i - 1], &p.settings).iter().filter_map(|w| Some(Pane { src: w.src, face: match w.src { Some(n) => Some(panes.iter().find(|q| same && q.src == w.src).and_then(|q| q.face.clone()).or_else(|| lay(n, s0, s1))?), None if x.main.is_none() && x.layout != Layout::FaceFull => return None, None => None }, inset: w.inset(), from: None })).collect();
+                let shot = Shot { out: cursor, len: d, path: c.path.clone(), at: s0, seg: x.clone(), previous: None, from: None, face: of, main: om, panes: ow, blank: blank_hex(&c.path), plain: false };
+                Box::new(Leaving { shot, len: d, effect, last: (m.duration - 0.001).max(0.0) })
+            });
+            shots.push(Shot { out: cursor, len, path: c.path.clone(), at: s0, seg: seg.clone(), previous, from, face, main, panes, blank: blank_hex(&c.path), plain: false });
             placed.push(seg);
             cursor += len;
         }
@@ -284,7 +329,7 @@ mod tests {
         p.proposals = vec![Proposal { layout: Some(Layout::FaceFull), ..Proposal::manual(Kind::Layout, 1.0, 2.0) }];
         let plan = Plan::new(&p, &fake, Some(540.0)).unwrap();
         assert_eq!(plan.size, (960, 540));
-        let l: Vec<(Layout, Option<Layout>)> = plan.shots.iter().map(|s| (s.seg.layout, s.previous)).collect();
+        let l: Vec<(Layout, Option<Layout>)> = plan.shots.iter().map(|s| (s.seg.layout, s.previous.as_ref().map(|x| x.layout))).collect();
         assert_eq!(l, vec![(Layout::Pip, None), (Layout::FaceFull, Some(Layout::Pip)), (Layout::Pip, Some(Layout::FaceFull))]);
         // 얼굴 영상은 3초에서 끝난다: 마지막 조각(2~10초)은 3초까지만 얼굴이 있다.
         let f = plan.shots[2].face.as_ref().unwrap();
@@ -301,17 +346,23 @@ mod tests {
     fn 고른_카메라를_얼굴_자리에_놓는다() {
         let fake = Fake::new().file("s.mp4", 10.0, (1920, 1080), 1).file("f.mp4", 10.0, (1280, 720), 0).file("c1.mp4", 10.0, (640, 360), 0).file("c2.mp4", 5.0, (640, 480), 0);
         let mut p = Project::new(&fake.path("s.mp4"), Some(&fake.path("f.mp4")), 10.0, 10.0);
-        let cam = |f: &str, offset: f64| duocut_core::Cam { path: fake.path(f), offset, name: None };
+        let cam = |f: &str, offset: f64| duocut_core::Cam::new(fake.path(f), offset, None);
         p.clips = Some(vec![Clip { cams: vec![cam("c1.mp4", 0.5), cam("c2.mp4", -1.0)], ..p.track().remove(0) }]);
         p.set_layout(2.0, 4.0, Layout::Pip, Some(1));
         p.set_layout(4.0, 9.0, Layout::FaceFull, Some(2));
         let plan = Plan::new(&p, &fake, None).unwrap();
-        let shown: Vec<_> = plan.shots.iter().map(|s| (s.at, s.seg.layout, s.seg.cam, s.previous, s.face.as_ref().map(|f| (f.path.clone(), f.at, f.lo, f.hi)))).collect();
+        let shown: Vec<_> = plan.shots.iter().map(|s| (s.at, s.seg.layout, s.seg.cam, s.previous.as_ref().map(|x| x.layout), s.face.as_ref().map(|f| (f.path.clone(), f.at, f.lo, f.hi)))).collect();
         assert_eq!(shown, [
             (0.0, Layout::Pip, 0, None, Some((fake.path("f.mp4"), 0.0, 0.0, 2.0))),
-            (2.0, Layout::Pip, 1, None, Some((fake.path("c1.mp4"), 2.5, 2.5, 4.5))),   // 구성이 같으면 카메라만 바로 바뀐다
-            (4.0, Layout::FaceFull, 2, Some(Layout::Pip), Some((fake.path("c2.mp4"), 3.0, 3.0, 5.0))),   // 5초짜리 카메라: 있는 데까지만 나온다
-            (9.0, Layout::Pip, 0, Some(Layout::FaceFull), Some((fake.path("f.mp4"), 9.0, 9.0, 10.0)))]);
+            (2.0, Layout::Pip, 1, None, Some((fake.path("c1.mp4"), 2.5, 2.5, 4.5))),   // 카메라가 바뀌는 곳은 작은 화면이 움직이지 않고 그림째로 넘어간다(아래의 from)
+            (4.0, Layout::FaceFull, 2, None, Some((fake.path("c2.mp4"), 3.0, 3.0, 5.0))),   // 5초짜리 카메라: 있는 데까지만 나온다
+            (9.0, Layout::Pip, 0, None, Some((fake.path("f.mp4"), 9.0, 9.0, 10.0)))]);
+        assert_eq!(plan.shots.iter().map(|s| s.from.as_ref().map(|f| (f.effect.as_str(), f.len, f.shot.seg.cam))).collect::<Vec<_>>(), [None, Some(("cross", 0.35, 0)), Some(("cross", 0.35, 1)), Some(("cross", 0.35, 2))]);
+        // 같은 카메라로 구성만 바꾸면 부드럽게 바뀐다.
+        let mut q = p.clone();
+        q.set_layout(2.0, 4.0, Layout::FaceFull, Some(1));
+        q.set_layout(4.0, 9.0, Layout::Pip, Some(1));
+        assert_eq!(Plan::new(&q, &fake, None).unwrap().shots.iter().map(|s| s.previous.as_ref().map(|x| x.layout)).collect::<Vec<_>>(), [None, None, Some(Layout::FaceFull), None]);
         // 카메라 파일이 그 시간을 덮지 못하면 얼굴이 없을 때처럼 화면만 나온다.
         p.set_layout(7.0, 9.0, Layout::Pip, Some(2));
         let plan = Plan::new(&p, &fake, None).unwrap();

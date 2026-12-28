@@ -7,6 +7,7 @@ const ACTS = {
     play: [tx('재생·멈춤'), ['Space'], () => toggle()], prev: [tx('한 프레임 뒤로'), ['ArrowLeft'], frame(-1), 'hold'], next: [tx('한 프레임 앞으로'), ['ArrowRight'], frame(1), 'hold'],
     back: [tx('정한 초만큼 뒤로'), ['Shift+ArrowLeft'], jump(-1), 'hold'], ahead: [tx('정한 초만큼 앞으로'), ['Shift+ArrowRight'], jump(1), 'hold'], up: [tx('이전 나뉜 곳으로'), ['ArrowUp'], () => step(-1), 'hold'], down: [tx('다음 나뉜 곳으로'), ['ArrowDown'], () => step(1), 'hold'],
     first: [tx('맨 앞으로'), ['Home'], () => seek(0)], last: [tx('맨 끝으로'), ['End'], () => seek(proj().duration)], bigger: [tx('타임라인 늘이기'), ['Mod+='], () => setZoom(zoom * 1.4), 'hold'], smaller: [tx('타임라인 줄이기'), ['Mod+-'], () => setZoom(zoom / 1.4), 'hold'],
+    viewin: [tx('미리보기 크게'), ['Shift+Mod+='], () => zoomEye(eye.k * 1.25), 'hold'], viewout: [tx('미리보기 작게'), ['Shift+Mod+-'], () => zoomEye(eye.k / 1.25), 'hold'], viewfit: [tx('미리보기를 자리에 맞춤'), ['Mod+0'], () => fitEye()],
   },
   '고르기': { markin: [tx('구간의 처음'), ['I'], () => setMark(now, mark[1])], markout: [tx('구간의 끝'), ['O'], () => setMark(mark[0], now)], all: [tx('전체 구간'), ['Mod+A'], () => selectAll()] },
   '고치기': {
@@ -14,6 +15,7 @@ const ACTS = {
     copy: [tx('복사'), ['Mod+C'], () => copySel()], paste: [tx('붙이기'), ['Mod+V'], () => canPaste() && pasteNow()], cutout: [tx('잘라내기'), ['Mod+X'], () => cutOut()], dup: [tx('복제'), ['Mod+D'], () => dupSel()],
     caption: [tx('자막 넣기'), ['Mod+T'], () => addText('caption')], title: [tx('제목 넣기'), ['Shift+Mod+T'], () => addText('title')],
   },
+  '장면': Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => ['scene' + n, [tx`장면 ${n} 넣기`, [String(n)], () => applyScene(n - 1, true)]])),
   '자동과 AI': { improve: [tx('자동 개선'), ['Mod+R'], () => run('auto_improve')], accept: [tx('제안 모두 승인'), ['Mod+Enter'], () => run('review_proposals', { action: 'accept' })], captions: [tx('자동 자막 만들기'), [], () => hear('auto_captions')], ask: [tx('AI에게 말하기'), ['Mod+K'], () => { go('chat'); setTimeout(() => sayBox.focus(), 0); }] },
   '파일': { export: [tx('내보내기'), ['Mod+E'], () => exportNow()], create: [tx('새 프로젝트'), ['Mod+N'], () => newBlank(), 'home'], open: [tx('열기'), ['Mod+O'], () => openPair(), 'home'], record: [tx('촬영 (열기 · 시작 · 마치기)'), ['Shift+Mod+R'], () => !lacks('capture') && openCapture(), 'home'], home: [tx('시작 화면으로'), ['Shift+Mod+0'], () => goHome()], settings: [tx('설정'), ['Mod+,'], () => settings(), 'home'] },
 };
@@ -41,6 +43,7 @@ addEventListener('keydown', e => {
   if ((e.key === ' ' || e.key === 'Enter') && !e.metaKey && !e.ctrlKey && e.target.closest?.('button,[role=tab]')) return;   // 자판으로 고른 단추는 그 단추를 누른다
   if (!hand && (e.target.matches('input[type=range]') && e.key.startsWith('Arrow') || e.target.matches('input[type=checkbox]') && e.key === ' ')) return;   // Tab으로 고른 막대와 스위치도 그렇다
   if (e.key === 'Escape') { if (st.open) { e.preventDefault(); pick = null; mark = [null, null]; select({}); drawLayouts(); } return; }   // 풀기는 바꾸지 못한다. 어디서나 빠져나오는 글쇠다
+  if (comboOf(e) === 'Space' && overStage && st.open) { e.preventDefault(); if (!e.repeat && !space) { space = { used: false }; stageBox.style.cursor = 'grab'; } return; }   // 미리보기 위에서는 떼는 순간에 재생한다. 누른 채 끌면 그림을 옮긴다
   const id = actOf(comboOf(e)), a = ACT[id];
   if (!a || !st.open && a[3] !== 'home') return;
   if (id === 'copy' && String(getSelection())) return;   // 글을 골라 두었으면 그 글을 복사한다
@@ -53,9 +56,9 @@ document.addEventListener('change', e => { if (hand && e.target.matches('input[t
 
 // 파일 끌어다 놓기: 영상 줄 위면 이어 붙이고, 미리보기 위면 그 자리에, 타임라인 위면 그 시간에 얹는다.
 // 자리는 맥에서는 화면의 점으로, 윈도우에서는 실제 화소로 온다.
-const spot = p => { const k = MAC ? 1 : devicePixelRatio, x = p.position.x / k, y = p.position.y / k, t = $('tlbox').getBoundingClientRect(), s = $('stage').getBoundingClientRect(), a = { paths: p.paths }; if (!st.open) return a;
+const spot = p => { const k = MAC ? 1 : devicePixelRatio, x = p.position.x / k, y = p.position.y / k, t = $('tlbox').getBoundingClientRect(), s = $('stage').getBoundingClientRect(), seen = stageSeen(), a = { paths: p.paths }; if (!st.open) return a;
   if (y >= t.top && x >= t.left + GUT) { a.time = clamp(T(x - t.left), 0, st.standalone ? 7200 : proj().duration); const r = rows().find(r => y - t.top + $('tlbox').scrollTop < r.y + r.h); a.main = ['clip', 'video'].includes(r?.k); if (a.main) a.time = [0, ...st.clips.map(c => c.end)].reduce((b, v) => Math.abs(v - a.time) < Math.abs(b - a.time) ? v : b); }
-  else if (x >= s.left && x <= s.right && y >= s.top && y <= s.bottom) { a.pos = [(x - s.left) / s.width, (y - s.top) / s.height]; a.time = now; } else a.time = now;
+  else if (x >= seen.left && x <= seen.right && y >= seen.top && y <= seen.bottom) { a.pos = [(x - s.left) / s.width, (y - s.top) / s.height]; a.time = now; } else a.time = now;
   return a; };
 listen('tauri://drag-enter', () => document.body.classList.add('dropping'));
 listen('tauri://drag-leave', () => document.body.classList.remove('dropping'));
@@ -67,7 +70,7 @@ listen('settings', () => { if (!$('modals').childElementCount) settings(); });  
 listen('seek', e => { now = sought = e.payload; wake(); tl(); nowWord(); });
 // 오른쪽에서 글을 쓰는 중이면 AI가 넣은 것으로 옮겨 가지 않는다. 쓰던 칸이 사라진다.
 listen('select', async e => { await refresh(); if (!($('right').contains(document.activeElement) && document.activeElement.matches('textarea,input:not([type=checkbox])'))) select(e.payload); });
-listen('export', e => { const b = $('export'); if (b) { b.disabled = true; b.textContent = tx`내보내는 중 ${Math.round(e.payload * 100)}%`; } });
+listen('export', e => { const b = $('export'); if (b) { b.disabled = true; b.textContent = outText({ progress: e.payload, label: st.export?.label }); } });
 let lastOut = null;
 listen('state', async () => {
   wake(); await refresh(); const x = st.export || {}, id = x.error || x.last ? x.seconds + (x.error || x.last) : null;

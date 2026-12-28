@@ -25,6 +25,7 @@ It does not have to be OBS. You can record the screen with another program and y
 - Files whose times are within 3 seconds of each other are treated as a pair. If there is no time, files in the same folder that differ only in the mark (`intro screen.mp4` and `intro face.mp4`) are a pair.
 - The words that mark a face are `face`, `facecam`, `cam`, `webcam`, `camera` and `selfie`. The screen file needs no mark: a file without a face mark counts as the screen. The Korean marks `화면` (screen) and `얼굴` (face) work too.
 - A file whose name ends in `cam2`, `cam3`… (Korean `카메라2`, `카메라3`…) is one more camera of the recording made at the same time in the same folder. DuoCut's own recording names its files this way; such files are attached as extra cameras when the recording is first opened and do not show as recordings of their own.
+- A file whose name ends in `screen2`, `screen3`… (Korean `화면2`, `화면3`…) and has the time of recording in its name is one more monitor of the recording made at the same time in the same folder. It is attached as a screen source in front of the extra cameras, and does not show as a recording of its own. A `screen2` file without a time in its name is treated as a recording of its own.
 - Whatever the names are, you can pick the two files yourself with `Screen and face recordings` on the start screen.
 
 DuoCut looks for recordings in your Movies folder (Videos on Windows) and the folders directly inside it. If you record somewhere else, change it in `Settings > General > Where recordings are found`.

@@ -4,6 +4,18 @@
 
 The Windows file is a trial version. Versions 0.8.0 to 0.10.0 were built for Windows without errors but have not been started on a Windows computer yet. From 0.2.1 to 0.7.0 the Windows file stayed at 0.2.0.
 
+## 0.12.0 (2026-12-28)
+
+- Record everything that is connected: several monitors and several cameras at once, each saved to its own file ("Select everything connected").
+- Scenes: named looks such as "Screen 1 + camera", "Screen 2", "Camera large". Switch with keys 1–9 while recording or while editing; any source can fill the frame, and each range can have its own inset corner and size.
+- Transitions between scenes: crossfade, dip to black, slide, or cut.
+- One timeline row per source: for any range choose Full, Window or Hidden for each source. Up to four windows at once, each dragged and resized in the preview.
+- After recording nothing is decided for you: the scene switches you made live wait as suggestions that one button applies.
+- Zoom the preview (25–800 %) to look closely; the exported video is not changed.
+- Fixed: the word "null" next to the layout buttons in a plain screen and face project.
+- Output set: choose formats before recording (wide, tall, square; live switching or one fixed scene) and they are made one after another when you finish. The originals are kept.
+- The automated tests use made-up sources only. Recording several monitors and the new scene switching have not been tried with real devices yet.
+
 ## 0.11.0 (2026-12-28)
 
 - Record inside the app on macOS: one screen, any number of cameras, a microphone and the computer's sound, each saved to its own file. Setups can be saved by name. The automated tests use made-up sources only; with a real camera, microphone and screen it was tried by hand on one Mac.

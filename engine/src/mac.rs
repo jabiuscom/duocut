@@ -7,7 +7,7 @@ extern "C" {
     fn duo_call(op: *const c_char, json: *const c_char, f: Option<Hook>, ctx: *mut c_void) -> *mut c_char;
     fn duo_free(p: *mut c_char);
     fn duo_capture_frame(id: *const c_char, after: u64, n: *mut u64, len: *mut usize) -> *mut c_void;
-    fn duo_stage_place(parent: *mut c_void, x: f64, y: f64, w: f64, h: f64);
+    fn duo_stage_place(parent: *mut c_void, x: f64, y: f64, w: f64, h: f64, vx: f64, vy: f64, vw: f64, vh: f64);
     fn duo_stage_load(json: *const c_char, at: f64);
     fn duo_stage_play(on: bool);
     fn duo_stage_seek(t: f64);
@@ -147,7 +147,7 @@ fn say(text: &str, voice: &str, speed: f64, path: &str, limit: std::time::Durati
 #[derive(Default)]
 pub struct MacStage;
 impl Stage for MacStage {
-    fn place(&self, parent: *mut c_void, x: f64, y: f64, w: f64, h: f64) { unsafe { duo_stage_place(parent, x, y, w, h) } }
+    fn place(&self, parent: *mut c_void, [x, y, w, h]: [f64; 4], [vx, vy, vw, vh]: [f64; 4]) { unsafe { duo_stage_place(parent, x, y, w, h, vx, vy, vw, vh) } }
     fn load(&self, p: Option<&Project>, at: f64) {
         let j = p.map_or("{}".into(), |p| full(p).to_string());
         if let Ok(j) = CString::new(j) { unsafe { duo_stage_load(j.as_ptr(), at) } }

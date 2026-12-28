@@ -44,8 +44,8 @@ I take code, too: a one-letter typo fix is fine, and English is welcome. See [CO
 
 **Edit**
 
-- **Screen and face together.** Lines up the two recordings by sound, and switches between screen only, screen with face, and full face. On macOS it also removes the background behind the face.
-- **Record inside the app (macOS; new, please report problems).** Pick a screen, any number of cameras, a microphone and the computer's sound, watch them live and press record. Every source is saved to its own file, and the recording opens in the editor with the cameras already in sync, so you can switch cameras range by range.
+- **Screen and face together.** Lines up the two recordings by sound, and switches between screen only, screen with face, and full face. On macOS it also removes the background behind the face. With more cameras or monitors, any source can fill the frame or sit on top, range by range, and named scenes on the keys `1`–`9` switch between them.
+- **Record inside the app (macOS; new, tested only with made-up sources, please report problems).** Records every monitor and camera you tick at once, with a microphone and the computer's sound, each source to its own file. Switch scenes with `1`–`9` while recording; the recording opens in the editor in sync with those switches as editable ranges, and the videos you listed (for example wide as switched, and face only) are exported afterwards while the originals stay.
 - **Automatic clean-up.** Finds silences and cuts them. You reject the cuts you do not like.
 - **Edit by text.** Makes a transcript. Delete words and the video is cut to match; bring them back and the video returns.
 - **Captions** made from the transcript, in nine styles.

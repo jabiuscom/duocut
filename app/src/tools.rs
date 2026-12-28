@@ -2,7 +2,7 @@
 use crate::{asks::{self, Keep, Who}, clips, connect, make, projects, social, state::*, talk, tell, voices};
 use base64::Engine as _;
 use duocut_ai::{ToolDef, ToolOut, Tools};
-use duocut_core::{analysis, voice, model::{ACCENTS, CUTS, LOOKS, SPEED}, captions::Heard, transcript::Picked, Effect, Kind, Layout, Place, Project, Proposal, Settings, Shape, Status};
+use duocut_core::{analysis, voice, model::{ACCENTS, CUTS, INSET, LOOKS, SCENES, SPEED, TURN, TURNS, WINDOWS}, captions::Heard, transcript::Picked, Effect, Inset, Kind, Layout, Place, Project, Proposal, Scene, Settings, Shape, Show, Status, Window};
 use duocut_engine::Engine;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Map, Value};
@@ -11,25 +11,27 @@ use std::{future::Future, path::Path, pin::Pin, sync::Arc, time::Instant};
 /// 앱이 시작한 Claude Code가 바깥 도구를 쓰기 전에 부르는 문
 pub const GATE: &str = "approve_tool";
 /// 바꾼 뒤의 상태를 덧붙이지 않는 도구들.
-pub const READS: [&str; 11] = ["get_state", "check_post", "get_chapters", "list_recordings", "list_projects", "list_assets", "get_transcript", "snapshot", "wait_job", GATE, "play"];
+pub const READS: [&str; 12] = ["list_scenes", "get_state", "check_post", "get_chapters", "list_recordings", "list_projects", "list_assets", "get_transcript", "snapshot", "wait_job", GATE, "play"];
 
 pub fn list() -> Vec<ToolDef> {
     let t = |name: &str, description: &str, props: Value, required: &[&str]| ToolDef { name: name.into(), description: description.into(), schema: json!({ "type": "object", "properties": props, "required": required }) };
     let (num, s) = (json!({ "type": "number" }), json!({ "type": "string" }));
     let layout = json!({ "type": "string", "enum": ["screenOnly", "pip", "faceFull"], "description": "screenOnly=screen only, pip=screen + small face, faceFull=large face" });
+    let turn = json!({ "type": "string", "enum": TURNS, "description": "How the picture changes into this range or scene, used when fade (or the project's layoutTransition) is above 0. cross=crossfade, dip=through black, slide=pushed in from the right, cut=no effect. Omitted: a change of source crossfades, and a change of only position or size is animated" });
     let place = json!({ "type": "string", "enum": ["top", "center", "bottom", "topLeft", "topRight", "bottomLeft", "bottomRight"] });
     let effect = json!({ "type": "string", "enum": ["zoom", "mono", "vivid", "warm", "blur"], "description": "zoom=enlarge the screen, mono=black and white, vivid=vivid, warm=warmer, blur=blurred" });
     let shape = json!({ "type": "string", "enum": ["wide", "square", "tall"], "description": "wide=16:9, square=1:1, tall=9:16" });
     let style = json!({ "type": "string", "enum": LOOKS, "description": "Text look. box=box (dark plate), plain=shadow, outline=outline, color=colored text, bar=bright box, neon=neon, karaoke=fills in along with the speech, word=the word being spoken, pop=one word at a time" });
     let (int, bool) = (json!({ "type": "integer" }), json!({ "type": "boolean" }));
     let cam = json!({ "type": "integer", "minimum": 0 });
+    let windows = json!({ "type": "array", "maxItems": WINDOWS, "description": "More small pictures besides cam, drawn in order (later on top); the list replaces the one before. src is the source number (null or omitted=the video itself). Without place or x,y each takes the next free corner (bottom right, bottom left, top right, top left), and without scale the size of the first small picture", "items": { "type": "object", "properties": { "src": { "type": ["integer", "null"], "minimum": 0 }, "place": place, "scale": num, "x": num, "y": num } } });
     let put = json!({ "type": "string", "enum": ["layer", "clip", "none"], "description": "layer=place over the timeline (default), clip=join on as main video (a picture becomes a scene of seconds seconds), none=library only. Clips are joined at the very end in the order they finish, so when making several scenes, see with wait_job that the previous one is finished before starting the next" });
     let color = json!({ "type": "string", "description": "#RRGGBB" });
     let reader = json!({ "type": "string", "enum": ["system", "gemini", "elevenlabs"] });
     let site = json!({ "type": "string", "enum": social::PLACES.iter().map(|p| p.id).collect::<Vec<_>>() });
     let ranges = json!({ "type": "array", "description": "[[first number, last number], …] The last number is included. For one word, [5,5]", "items": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 } });
     vec![
-        t("get_state", "Shows the state of the edit that is open now (length, settings, videos, proposals and layers, playback position, export progress). project.proposals is in time order; one without status is applied, and one without origin was put in by hand. segments are the parts that stay in the result: [start, end, start in the finished video], with the speed added as a fourth value where it is not 1, and the camera shown as a fifth value (after the speed) where it is not 0. For a long edit only the first part comes out, and more says how many are left. Give start, end (seconds) to see only what is between them, and kind to see only that kind.",
+        t("get_state", "Shows the state of the edit that is open now (length, settings, videos, proposals and layers, playback position, export progress). project.proposals is in time order; one without status is applied, and one without origin was put in by hand. segments are the parts that stay in the result: [start, end, start in the finished video], with the speed added as a fourth value where it is not 1, and the camera shown as a fifth value (after the speed) where it is not 0, and the source that fills the frame as a sixth value where a layout chose one (main). Where a range shows more small pictures, the seventh value is their list (windows; the sixth is then null if the video itself fills the frame). Layout proposals with origin live are the scenes switched during recording: one that is pending is a suggestion and does not show until it is accepted with review_proposals. Each clip lists its extra sources in cameras (number, name, label, path, offset, screen=true for a recording of another monitor); project.scenes are the saved scenes. For a long edit only the first part comes out, and more says how many are left. Give start, end (seconds) to see only what is between them, and kind to see only that kind.",
             json!({ "start": num, "end": num, "kind": { "type": "string", "enum": ["sync", "cut", "layout", "caption", "text", "effect", "image", "sound", "speed"] } }), &[]),
         t("list_recordings", "Lists the screen and face video pairs in the recordings folder, newest first. With find, only those whose name contains that text.", json!({ "find": s }), &[]),
         t("open_recording", "Opens a recording. The edit that was open is already saved. If there is an earlier edit of this recording, it is opened to continue. face is the face video shot together with it (if omitted, its pair is looked for in the recordings folder; if an empty string, none is newly attached; giving a different face to an earlier edit replaces the attached one).", json!({ "screen": s, "face": s }), &["screen"]),
@@ -41,9 +43,16 @@ pub fn list() -> Vec<ToolDef> {
         t("restore_words", "Brings deleted words back together with their video.", json!({ "ranges": ranges }), &["ranges"]),
         t("fix_word", "Corrects the text of a word that was misheard. The video stays as it is.", json!({ "index": { "type": "integer" }, "text": s }), &["index", "text"]),
         t("add_cut", "Cuts out a range.", json!({ "start": num, "end": num }), &["start", "end"]),
-        t("set_layout", "Sets the screen layout of a range. It takes priority over automatic proposals. cam is the camera shown where the face goes, for videos shot with several cameras (number in cameras of the clip in get_state; 0=the face video, and so is omitting it). Where the video has no such camera, the face video is shown.", json!({ "start": num, "end": num, "layout": layout, "cam": cam }), &["start", "end", "layout"]),
+        t("set_layout", "Sets the screen layout of a range. It takes priority over automatic proposals. If start is omitted it starts at the playback position; if end is omitted it runs to the next layout range set by hand, or to the end of that video. A video can have several sources shot together (cameras of the clip in get_state): 0=the face video, 1 or more=the extra cameras and monitors. main is the source that fills the frame instead of the video itself (for screenOnly and pip; omit it for the video itself). cam is the source shown small (pip) or large (faceFull); 0 or omitted is the face video. Where the video has no such source, the usual one is shown. place (a corner), scale (height of the small picture as a ratio of the frame, 0.1~0.9) and x,y (its center, ratios 0~1; they win over place) move the small picture for this range only; without them the project settings apply. fade is the seconds the change into this range takes (0=hard cut, up to 2; omitted=the project setting; never more than half of the shorter of the two ranges). transition is how it looks; without it a change of source crossfades and a change of only position or size is animated. Right after a cut in the video there is no transition; cutStyle applies there. windows adds more small pictures (up to 4 in all). To change just one source and keep the others, use set_source.", json!({ "start": num, "end": num, "layout": layout, "windows": windows, "main": cam, "cam": cam, "place": place, "scale": num, "x": num, "y": num, "fade": num, "transition": turn }), &["layout"]),
+        t("set_source", "Chooses how one source is shown in a range and leaves the others as they are: full=it fills the frame (what filled it before is hidden), window=a small picture (up to 4 at once), hidden=not shown. src is the source number (0=the face video, 1 or more=cameras of the clip; null or omitted=the video itself). Exactly one source always fills the frame: hiding or shrinking the one that fills it puts the video itself there, or for the video itself the first small picture. place, scale, x and y are for window. If start is omitted it starts at the playback position; if end is omitted it runs to the next layout range set by hand, or to the end of that video.", json!({ "start": num, "end": num, "src": { "type": ["integer", "null"], "minimum": 0 }, "show": { "type": "string", "enum": ["full", "window", "hidden"] }, "place": place, "scale": num, "x": num, "y": num }), &["show"]),
+        t("list_scenes", "Lists the scenes of this project. A scene is a named layout (layout, main, cam, windows, place, scale, x, y, fade, transition as in set_layout) that can be applied to any range; the first nine are on the number keys 1~9.", json!({}), &[]),
+        t("save_scene", "Saves a scene. With id it changes that scene (only the values given, and clear lists the values to take away); without id it adds a new one, which needs name and layout. number moves it to that place in the list (1=first).", json!({ "id": s, "name": s, "layout": layout, "windows": windows, "main": cam, "cam": cam, "place": place, "scale": num, "x": num, "y": num, "fade": num, "transition": turn, "number": int, "clear": { "type": "array", "items": { "type": "string", "enum": ["main", "cam", "place", "scale", "position", "fade", "transition", "windows"] } } }), &[]),
+        t("remove_scene", "Removes a scene from the list. Ranges it was applied to stay as they are.", json!({ "id": s }), &["id"]),
+        t("apply_scene", "Applies a scene (by id, or by name) to a range, as set_layout would. If start is omitted it starts at the playback position; if end is omitted it runs to the next layout range set by hand, or to the end of that video.", json!({ "id": s, "name": s, "start": num, "end": num }), &[]),
+        t("default_scenes", "Adds the usual scenes for the sources of this video where they are missing: the first screen with the first camera small, each screen alone, the other screen and camera pairs, each camera large.", json!({}), &[]),
+        t("edit_camera", "Renames one extra source of a video (cam 1 or more) or says whether it is a recording of a screen (screen=true: another monitor; its background is never removed and it is never mirrored) or a camera. clip is the id of the video (if omitted, the one at the playback position).", json!({ "clip": s, "cam": cam, "name": s, "screen": bool }), &["cam"]),
         t("add_text", "Adds text. caption=caption at the bottom, title=large title. Words wrapped in *asterisks* get the accent color. A title without style is white text with only a shadow, so it is hard to read on a bright screen.", json!({ "kind": { "type": "string", "enum": ["caption", "title"] }, "text": s, "start": num, "end": num, "place": place, "scale": num, "style": style }), &["text", "start", "end"]),
-        t("update_layer", "Changes one layer, such as a caption or title. Only the values given change. x,y are screen ratios 0~1. fade is the seconds it takes to appear and disappear (0~3; 0 means it appears at once).", json!({ "id": s, "text": s, "start": num, "end": num, "place": place, "x": num, "y": num, "scale": num, "style": style, "volume": num, "fade": num, "effect": effect, "resetPosition": bool, "cam": { "type": "integer", "minimum": 0, "description": "Only for a layout item: the camera to show" } }), &["id"]),
+        t("update_layer", "Changes one layer, such as a caption or title. Only the values given change. x,y are screen ratios 0~1. fade is the seconds it takes to appear and disappear (0~3; 0 means it appears at once). A layout item takes main, cam, windows, place, scale, x, y, fade and transition as set_layout does.", json!({ "id": s, "text": s, "start": num, "end": num, "place": place, "x": num, "y": num, "scale": num, "style": style, "volume": num, "fade": num, "effect": effect, "resetPosition": bool, "cam": { "type": "integer", "minimum": 0, "description": "Only for a layout item: the camera to show" }, "main": { "type": "integer", "minimum": 0, "description": "Only for a layout item: the source that fills the frame" }, "layout": layout, "windows": windows, "transition": turn, "clear": { "type": "array", "items": { "type": "string", "enum": ["main", "cam", "place", "scale", "position", "fade", "transition", "windows"] }, "description": "Only for a layout item: values to take away, so that the project settings apply again" } }), &["id"]),
         t("remove_proposal", "Deletes one proposal or layer.", json!({ "id": s }), &["id"]),
         t("set_speed", "Plays a range faster or slower (0.25~8). 1 puts it back to normal. Voices keep their pitch, and captions, face video and layers follow along; added sounds and music keep their own speed. mute=true turns off the sound of the video in the range, which suits 4 and above. All times in every tool stay the times before speeding up.", json!({ "start": num, "end": num, "speed": num, "mute": { "type": "boolean" } }), &["start", "end", "speed"]),
         t("review_proposals", "Accepts or rejects proposals, or puts them back to pending. If ids is omitted, all pending proposals.", json!({ "action": { "type": "string", "enum": ["accept", "reject", "pending"] }, "kind": { "type": "string", "enum": ["sync", "cut", "layout"] }, "ids": { "type": "array", "items": s } }), &["action"]),
@@ -125,6 +134,44 @@ fn span(a: &Value, p: &Project) -> Res<(f64, f64)> {
 }
 /// 카메라 번호. 0보다 작거나 정수가 아니면 받지 않는다.
 fn cam_of(a: &Value) -> Res<Option<usize>> { if a["cam"].is_null() { Ok(None) } else { a["cam"].as_u64().map(|n| Some(n as usize)).ok_or("cam은 0 이상의 정수여야 합니다 (0은 얼굴 영상)".into()) } }
+/// 소스 번호(main). cam과 같은 번호를 쓴다.
+fn src_of(a: &Value, k: &str) -> Res<Option<usize>> { if a[k].is_null() { Ok(None) } else { a[k].as_u64().map(|n| Some(n as usize)).ok_or(format!("{k}은 0 이상의 정수여야 합니다 (0은 얼굴 영상)")) } }
+/// 더 띄울 작은 화면들. 같은 소스를 두 번 적거나 넷을 넘기면 받지 않는다.
+fn windows_of(a: &Value) -> Res<Option<Vec<Window>>> {
+    if a["windows"].is_null() { return Ok(None); }
+    let mut out: Vec<Window> = vec![];
+    for v in a["windows"].as_array().ok_or("windows 값이 없거나 올바르지 않습니다")? {
+        let mut w = Window { src: src_of(v, "src")?, place: opt(v, "place")?, ..Window::default() };
+        put_num(&mut w.scale, v, "scale", INSET.0, INSET.1)?; put_num(&mut w.x, v, "x", 0.0, 1.0)?; put_num(&mut w.y, v, "y", 0.0, 1.0)?;
+        if out.iter().any(|x| x.src == w.src) { return Err("작은 화면 하나에는 서로 다른 소스를 적어 주세요".into()); }
+        out.push(w);
+    }
+    if out.len() > WINDOWS { return Err(format!("작은 화면은 한 번에 {WINDOWS}개까지 띄울 수 있습니다")); }
+    Ok(Some(out))
+}
+/// 적어 준 작은 화면들의 소스가 그 구간에 있는가
+fn check_windows(p: &Project, s: f64, e: f64, l: &[Window]) -> Res<()> { match l.iter().filter_map(|w| w.src).find(|n| !has_source(p, s, e, *n)) { Some(n) => Err(format!("그 구간의 영상에 {n}번 소스가 없습니다")), None => Ok(()) } }
+/// 구간에 걸친 영상 가운데 n번 소스를 가진 것이 있는가
+fn has_source(p: &Project, s: f64, e: f64, n: usize) -> bool { p.track().iter().zip(p.clip_starts()).any(|(k, at)| at < e && at + k.length() > s && k.cam_path(n).is_some()) }
+/// 시작과 끝을 주지 않은 구간: 재생 위치부터, 직접 정한 다음 화면 구성이나 그 영상의 끝까지.
+fn span_here(c: &Core, a: &Value, p: &Project) -> Res<(f64, f64)> {
+    let s = opt::<f64>(a, "start")?.unwrap_or_else(|| lock(&c.at).0).clamp(0.0, p.duration);
+    let e = match opt::<f64>(a, "end")? { Some(e) => e.clamp(0.0, p.duration), None => p.scene_span(s).1 };
+    if e - s < 0.05 { return Err("구간이 너무 짧거나 영상 밖입니다".into()); }
+    Ok((s, e))
+}
+/// 장면과 화면 구성이 함께 쓰는 값들(main, cam, 작은 화면의 자리와 크기, 바뀌는 시간과 모습)을 받아 적는다. clear에 적은 것은 지운다.
+#[allow(clippy::type_complexity)]
+fn look_of(a: &Value, main: &mut Option<usize>, cam: &mut Option<usize>, place: &mut Option<Place>, scale: &mut Option<f64>, x: &mut Option<f64>, y: &mut Option<f64>, fade: &mut Option<f64>, transition: &mut Option<String>, windows: &mut Vec<Window>) -> Res<()> {
+    for k in opt::<Vec<String>>(a, "clear")?.unwrap_or_default() { match k.as_str() { "main" => *main = None, "cam" => *cam = None, "place" => *place = None, "scale" => *scale = None, "position" => { *x = None; *y = None; } "fade" => *fade = None, "transition" => *transition = None, "windows" => windows.clear(), k => return Err(format!("clear에 그런 이름은 없습니다: {k} (쓸 수 있는 이름: main, cam, place, scale, position, fade, transition, windows)")) } }
+    if let Some(n) = src_of(a, "main")? { *main = Some(n); }
+    if let Some(n) = cam_of(a)? { *cam = Some(n).filter(|n| *n > 0); }
+    if let Some(v) = opt::<Place>(a, "place")? { *place = Some(v); *x = None; *y = None; }
+    put_num(scale, a, "scale", INSET.0, INSET.1)?; put_num(x, a, "x", 0.0, 1.0)?; put_num(y, a, "y", 0.0, 1.0)?; put_num(fade, a, "fade", 0.0, TURN)?;
+    if let Some(v) = opt::<String>(a, "transition")? { if !TURNS.contains(&v.as_str()) { return Err(format!("바뀌는 모습에 그런 이름은 없습니다: {v} (쓸 수 있는 이름: {})", TURNS.join(", "))); } *transition = Some(v); }
+    if let Some(l) = windows_of(a)? { *windows = l; }
+    Ok(())
+}
 fn put_num(slot: &mut Option<f64>, a: &Value, k: &str, lo: f64, hi: f64) -> Res<()> { if let Some(v) = opt::<f64>(a, k)? { *slot = Some(v.clamp(lo, hi)); } Ok(()) }
 
 /// 녹화의 싱크를 새로 정하면, 그 녹화의 영상에 따로 적어 둔 값을 지운다. 남아 있으면 그 영상은 새 싱크를 따르지 않는다.
@@ -432,11 +479,70 @@ fn act(c: &Arc<Core>, who: Who, name: &str, a: &Value) -> Res<String> {
         }
         "set_layout" => {
             let p = c.need()?;
-            let ((s, e), l, cam) = (span(a, &p)?, get::<Layout>(a, "layout")?, cam_of(a)?);
+            let ((s, e), mut sc) = (span_here(c, a, &p)?, Scene::new("", get::<Layout>(a, "layout")?, None, None));
+            look_of(&json!({ "main": a["main"], "cam": a["cam"], "place": a["place"], "scale": a["scale"], "x": a["x"], "y": a["y"], "fade": a["fade"], "transition": a["transition"], "windows": a["windows"] }), &mut sc.main, &mut sc.cam, &mut sc.place, &mut sc.scale, &mut sc.x, &mut sc.y, &mut sc.fade, &mut sc.transition, &mut sc.windows)?;
             // 구간에 걸친 어느 영상에도 없는 카메라면, 바꾼 척하지 않고 알려 준다.
-            if let Some(n) = cam.filter(|n| !p.track().iter().zip(p.clip_starts()).any(|(k, at)| at < e && at + k.length() > s && k.cam_path(*n).is_some())) { return Err(format!("그 구간의 영상에 {n}번 카메라가 없습니다")); }
-            c.edit(|p| p.set_layout(s, e, l, cam))?;
+            if let Some(n) = sc.cam.filter(|n| !has_source(&p, s, e, *n)) { return Err(format!("그 구간의 영상에 {n}번 카메라가 없습니다")); }
+            if let Some(n) = sc.main.filter(|n| !has_source(&p, s, e, *n)) { return Err(format!("그 구간의 영상에 {n}번 소스가 없습니다")); }
+            check_windows(&p, s, e, &sc.windows)?;
+            c.edit(|p| { p.apply_scene(&sc, s, e); })?;
             "화면 구성을 바꿨습니다".into()
+        }
+        "set_source" => {
+            let p = c.need()?;
+            let ((s, e), src, show) = (span_here(c, a, &p)?, src_of(a, "src")?, get::<Show>(a, "show").map_err(|_| "show는 full, window, hidden 중 하나입니다".to_string())?);
+            if let Some(n) = src.filter(|n| !has_source(&p, s, e, *n)) { return Err(format!("그 구간의 영상에 {n}번 소스가 없습니다")); }
+            if !p.track().iter().zip(p.clip_starts()).any(|(k, at)| at < e && at + k.length() > s && k.first_cam().is_some()) { return Err("그 구간의 영상에는 소스가 하나뿐이라 바꿀 것이 없습니다".into()); }
+            let mut at = Inset { place: opt(a, "place")?, ..Inset::default() };
+            put_num(&mut at.scale, a, "scale", INSET.0, INSET.1)?; put_num(&mut at.x, a, "x", 0.0, 1.0)?; put_num(&mut at.y, a, "y", 0.0, 1.0)?;
+            // 먼저 베낀 것에 해 본다. 넷을 넘으면 아무것도 바꾸지 않는다.
+            if !p.clone().set_source(s, e, src, show, &at)? { return Ok("이미 그렇게 되어 있습니다".into()); }
+            c.edit(|p| { let _ = p.set_source(s, e, src, show, &at); })?;
+            "소스를 바꿨습니다".into()
+        }
+        "list_scenes" => json!(c.need()?.scenes.iter().enumerate().map(|(i, s)| { let mut v = json!(s); v["number"] = json!(i + 1); v }).collect::<Vec<_>>()).to_string(),
+        "save_scene" => {
+            let p = c.need()?;
+            let id = opt::<String>(a, "id")?;
+            let mut sc = match &id { Some(id) => p.scenes.iter().find(|s| s.id == *id).cloned().ok_or("그런 장면이 없습니다")?, None => Scene::new("", get::<Layout>(a, "layout")?, None, None) };
+            if let Some(n) = opt::<String>(a, "name")? { sc.name = n; }
+            if let Some(l) = opt::<Layout>(a, "layout")? { sc.layout = l; }
+            look_of(a, &mut sc.main, &mut sc.cam, &mut sc.place, &mut sc.scale, &mut sc.x, &mut sc.y, &mut sc.fade, &mut sc.transition, &mut sc.windows)?;
+            sc.tidy();
+            if sc.name.is_empty() { return Err("장면의 이름을 적어 주세요".into()); }
+            if id.is_none() && p.scenes.len() >= SCENES { return Err(format!("장면은 {SCENES}개까지 둘 수 있습니다")); }
+            let (to, sid) = (opt::<usize>(a, "number")?, sc.id.clone());
+            c.edit(|p| {
+                let at = p.scenes.iter().position(|s| s.id == sc.id);
+                if let Some(i) = at { p.scenes.remove(i); }
+                let i = to.map(|n| n.saturating_sub(1)).or(at).unwrap_or(p.scenes.len()).min(p.scenes.len());
+                p.scenes.insert(i, sc);
+            })?;
+            format!("장면을 저장했습니다 (id {sid})")
+        }
+        "remove_scene" => { let id: String = get(a, "id")?; if c.edit(|p| p.scenes.retain(|s| s.id != id))? { "장면을 지웠습니다".into() } else { return Err("그런 장면이 없습니다".into()) } }
+        "apply_scene" => {
+            let p = c.need()?;
+            let (id, name) = (opt::<String>(a, "id")?, opt::<String>(a, "name")?);
+            if id.is_none() && name.is_none() { return Err("id나 name으로 장면을 골라 주세요".into()); }
+            let sc = p.scenes.iter().find(|s| id.as_ref().is_some_and(|i| s.id == *i)).or_else(|| p.scenes.iter().find(|s| name.as_ref().is_some_and(|n| s.name == n.trim()))).cloned().ok_or("그런 장면이 없습니다")?;
+            let (s, e) = span_here(c, a, &p).map_err(|_| "여기에는 장면을 넣을 자리가 없습니다".to_string())?;
+            let mut lid = String::new();
+            c.edit(|p| lid = p.apply_scene(&sc, s, e))?;
+            format!("장면을 넣었습니다: {} ({s:.2}~{e:.2}초, id {lid})", sc.name)
+        }
+        "default_scenes" => {
+            let p = c.need()?;
+            let new: Vec<Scene> = clips::starter_scenes(&p).into_iter().filter(|d| !p.scenes.iter().any(|s| s.name == d.name)).take(SCENES.saturating_sub(p.scenes.len())).collect();
+            if new.is_empty() { return Err("더 만들 기본 장면이 없습니다. 소스가 둘 이상인 영상에서 만듭니다".into()); }
+            let n = new.len();
+            c.edit(|p| p.scenes.extend(new))?;
+            format!("기본 장면 {n}개를 만들었습니다")
+        }
+        "edit_camera" => {
+            let n = cam_of(a)?.ok_or("cam 값이 없거나 올바르지 않습니다")?;
+            clips::edit_camera(c, opt::<String>(a, "clip")?.as_deref(), n, opt::<String>(a, "name")?.as_deref(), opt(a, "screen")?)?;
+            "고쳤습니다".into()
         }
         "add_camera" => {
             let _b = c.busy("카메라 붙이는 중…")?;
@@ -465,26 +571,32 @@ fn act(c: &Arc<Core>, who: Who, name: &str, a: &Value) -> Res<String> {
             let (p, id) = (c.need()?, get::<String>(a, "id")?);
             let mut q = p.proposals.iter().find(|q| q.id == id).cloned().ok_or("그런 레이어가 없습니다")?;
             if let Some(t) = opt::<String>(a, "text")? { q.text = Some(p.rewrite(&q, &t)); }
-            if q.kind.reviewable() && ["text", "place", "x", "y", "scale", "style", "fade"].iter().any(|k| !a[*k].is_null()) { return Err("글자나 그림에만 쓸 수 있는 값입니다".into()); }
+            if q.kind.reviewable() && ["text", "place", "x", "y", "scale", "style", "fade"].iter().any(|k| !a[*k].is_null() && !(q.kind == Kind::Layout && *k != "text" && *k != "style")) { return Err("글자나 그림에만 쓸 수 있는 값입니다".into()); }
             if q.kind == Kind::Speed && ["text", "place", "x", "y", "style", "fade", "effect", "path"].iter().any(|k| !a[*k].is_null()) { return Err("속도에는 쓸 수 없는 값입니다".into()); }
             if q.kind == Kind::Sound && !a["fade"].is_null() { return Err("소리에는 쓸 수 없는 값입니다: fade".into()); }
-            if let Some(n) = cam_of(a)? {
-                if q.kind != Kind::Layout { return Err("화면 구성에만 쓸 수 있는 값입니다: cam".into()); }
-                if !p.track().iter().zip(p.clip_starts()).any(|(k, at)| at < q.end && at + k.length() > q.start && k.cam_path(n).is_some()) { return Err(format!("그 구간의 영상에 {n}번 카메라가 없습니다")); }
-                q.cam = Some(n).filter(|n| *n > 0);
+            if q.kind != Kind::Layout { if let Some(k) = ["cam", "main", "clear", "layout", "transition", "windows"].iter().find(|k| !a[**k].is_null()) { return Err(format!("화면 구성에만 쓸 수 있는 값입니다: {k}")); } }
+            if q.kind == Kind::Layout {
+                if let Some(n) = cam_of(a)?.filter(|n| !has_source(&p, q.start, q.end, *n)) { return Err(format!("그 구간의 영상에 {n}번 카메라가 없습니다")); }
+                if let Some(n) = src_of(a, "main")?.filter(|n| !has_source(&p, q.start, q.end, *n)) { return Err(format!("그 구간의 영상에 {n}번 소스가 없습니다")); }
+                if let Some(l) = opt::<Layout>(a, "layout")? { q.layout = Some(l); }
+                look_of(a, &mut q.main, &mut q.cam, &mut q.place, &mut q.scale, &mut q.x, &mut q.y, &mut q.fade, &mut q.transition, &mut q.windows)?;
+                if !a["windows"].is_null() { check_windows(&p, q.start, q.end, &q.windows)?; }
             }
             let (s0, e0) = (opt::<f64>(a, "start")?, opt::<f64>(a, "end")?);
             if s0.is_some() || e0.is_some() {
                 q.start = s0.unwrap_or(q.start).max(0.0);
                 q.end = e0.unwrap_or(q.end).max(q.start + 0.1);
-                if !p.standalone() || q.kind == Kind::Speed { q.end = q.end.min(p.duration); q.start = q.start.min((q.end - 0.1).max(0.0)); }
+                if !p.standalone() || q.kind == Kind::Speed || q.kind.reviewable() { q.end = q.end.min(p.duration); q.start = q.start.min((q.end - 0.1).max(0.0)); }
             }
             if let Some(x) = opt::<Effect>(a, "effect")? { q.effect = Some(x); if x != Effect::Zoom { q.scale = None; } else if q.scale.is_none() { q.scale = Some(1.3); } }
             if opt::<bool>(a, "resetPosition")? == Some(true) { q.x = None; q.y = None; }
             if let Some(x) = opt::<String>(a, "path")? { if !(is_image(&x) || is_video(&x) || is_sound(&x)) { return Err("쓸 수 없는 파일입니다".into()); } q.path = Some(x); }
-            if let Some(x) = opt::<Place>(a, "place")? { q.place = Some(x); q.x = None; q.y = None; }
+            if q.kind != Kind::Layout {
+                if let Some(x) = opt::<Place>(a, "place")? { q.place = Some(x); q.x = None; q.y = None; }
+                put_num(&mut q.x, a, "x", 0.0, 1.0)?; put_num(&mut q.y, a, "y", 0.0, 1.0)?; { let (lo, hi) = if q.kind == Kind::Speed { SPEED } else { (0.05, 5.0) }; put_num(&mut q.scale, a, "scale", lo, hi)? } put_num(&mut q.fade, a, "fade", 0.0, 3.0)?;
+            }
             if let Some(x) = look(a)? { q.style = Some(x).filter(|x| !x.is_empty()); }
-            put_num(&mut q.x, a, "x", 0.0, 1.0)?; put_num(&mut q.y, a, "y", 0.0, 1.0)?; { let (lo, hi) = if q.kind == Kind::Speed { SPEED } else { (0.05, 5.0) }; put_num(&mut q.scale, a, "scale", lo, hi)? } put_num(&mut q.volume, a, "volume", 0.0, 2.0)?; put_num(&mut q.fade, a, "fade", 0.0, 3.0)?;
+            put_num(&mut q.volume, a, "volume", 0.0, 2.0)?;
             c.edit_grow(q.end, |p| if let Some(old) = p.proposals.iter_mut().find(|x| x.id == id) { *old = q })?;
             "고쳤습니다".into()
         }
@@ -494,7 +606,7 @@ fn act(c: &Arc<Core>, who: Who, name: &str, a: &Value) -> Res<String> {
             let ids: Option<Vec<String>> = opt(a, "ids")?;
             let kind: Option<Kind> = opt(a, "kind")?;
             let mut n = 0;
-            c.edit(|p| for q in p.proposals.iter_mut().filter(|q| q.kind.reviewable() && kind.is_none_or(|k| k == q.kind) && match &ids { Some(i) => i.contains(&q.id), None => q.status == Status::Pending }) { q.status = st; n += 1; })?;
+            c.edit(|p| n = p.review(st, |q| q.kind.reviewable() && kind.is_none_or(|k| k == q.kind) && match &ids { Some(i) => i.contains(&q.id), None => q.status == Status::Pending }))?;
             format!("제안 {n}개를 {}", match st { Status::Accepted => "승인했습니다", Status::Rejected => "거절했습니다", _ => "대기로 되돌렸습니다" })
         }
         "update_settings" => {
@@ -564,7 +676,7 @@ fn generate(c: &Arc<Core>, who: Who, name: &str, a: &Value) -> Res<String> {
 /// 뒤에서 내보낸다. 같은 이름이 있으면 번호를 붙여 예전 결과를 지우지 않는다. to는 다 되면 영상을 보낼 메신저 방.
 /// 시작한 뒤에는 멈출 수 없다(엔진에 멈추는 길이 없다).
 /// 완성된 영상을 둘 자리. 예전에 만들다 만 것이 남아 있으면 치운다. 10분 안에 바뀐 것은 함께 켜 둔 다른 DuoCut이 쓰는 중일 수 있고, 열리는 것은 이름만 붙이지 못한 완성본이라(settle) 둔다.
-fn export_path(c: &Core, name: &str) -> Res<String> {
+fn export_path(c: &Core, name: &str, tail: &str) -> Res<String> {
     let dir = &c.exports();
     std::fs::create_dir_all(dir).map_err(|e| format!("폴더를 만들지 못했습니다: {e}"))?;
     for f in entries(dir).1.iter().filter(|f| file_name(&f.path().to_string_lossy()).ends_with(".만드는중.mp4")) {
@@ -572,7 +684,6 @@ fn export_path(c: &Core, name: &str) -> Res<String> {
         if old && c.engine.probe(&f.path().to_string_lossy()).is_err() { let _ = std::fs::remove_file(f.path()); }
     }
     let base: String = name.chars().map(|c| if r#"/\:*?"<>|"#.contains(c) || c.is_control() { '-' } else { c }).collect();
-    let tail = c.tail();
     Ok((1..).map(|n| dir.join(if n == 1 { format!("{base}{tail}.mp4") } else { format!("{base}{tail}{n}.mp4") })).find(|f| !f.exists() && !f.with_extension("만드는중.mp4").exists()).unwrap().to_string_lossy().to_string())
 }
 /// 다 만든 영상에 제 이름을 붙이고 그 자리를 준다. 백신이나 동기화 프로그램이 쥐고 있거나 네트워크 폴더가 받아 주지 않아 이름을 바꾸지 못하면 베낀다.
@@ -595,23 +706,40 @@ pub fn export(c: &Arc<Core>, to: Option<crate::remote::Room>) -> Res<String> {
         std::mem::replace(&mut *e, Export { progress: Some(0.0), to: to.clone(), ..Default::default() })
     };
     // 폴더를 만지는 동안에는 자물쇠를 쥐지 않는다. 끊긴 네트워크 드라이브에서는 오래 걸려서, 그동안 창도 닫히지 않는다.
-    let path = export_path(c, &name(&p)).inspect_err(|_| *lock(&c.export) = was)?;
+    let path = export_path(c, &name(&p), &c.tail()).inspect_err(|_| *lock(&c.export) = was)?;
     let (c, file) = (c.clone(), path.clone());
     std::thread::spawn(move || {
         let start = Instant::now();
-        let _awake = crate::awake::Awake::hold();
-        // 다 될 때까지는 다른 이름으로 둔다. 도중에 앱이 꺼지면 열리지 않는 파일이 완성본처럼 남는다.
-        let part = std::path::Path::new(&file).with_extension("만드는중.mp4").to_string_lossy().to_string();
-        lock(&c.export).part = Some(part.clone());
-        let r = match c.engine.export(&p, &part, &|v| { lock(&c.export).progress = Some(v); (c.emit)("export", json!(v)); }) {
-            Ok(_) => Ok(settle(&c, part, file)),
-            Err(e) => { let _ = std::fs::remove_file(&part); log(&format!("내보내기 실패: {e}")); Err(e) }
-        };
+        let r = write_out(&c, &p, file);
         *lock(&c.export) = Export { last: r.clone().ok(), error: r.clone().err(), seconds: start.elapsed().as_secs_f64(), ..Default::default() };
         c.changed();
         crate::remote::exported(&c, to, r);
     });
     Ok(format!("내보내기를 시작했습니다: {path}"))
+}
+/// 편집 하나를 file로 쓴다. 다 될 때까지는 다른 이름으로 둔다. 도중에 앱이 꺼지면 열리지 않는 파일이 완성본처럼 남는다.
+fn write_out(c: &Arc<Core>, p: &Project, file: String) -> Res<String> {
+    let _awake = crate::awake::Awake::hold();
+    let part = std::path::Path::new(&file).with_extension("만드는중.mp4").to_string_lossy().to_string();
+    lock(&c.export).part = Some(part.clone());
+    match c.engine.export(p, &part, &|v| { lock(&c.export).progress = Some(v); (c.emit)("export", json!(v)); }) {
+        Ok(_) => Ok(settle(c, part, file)),
+        Err(e) => { let _ = std::fs::remove_file(&part); log(&format!("내보내기 실패: {e}")); Err(e) }
+    }
+}
+/// 촬영을 마친 뒤 만들어 두는 영상 하나를 내보내고 끝날 때까지 기다린다. 다른 내보내기가 돌고 있으면 그것이 끝난 뒤에 한다(한 번에 하나만 내보낸다).
+/// 결과는 보통의 내보내기처럼 화면에 알린다. 안 된 것은 까닭 앞에 그 영상의 이름(label)을 적는다.
+pub fn export_wait(c: &Arc<Core>, p: Res<Project>, base: &str, label: &str) -> Res<String> {
+    loop {
+        { let mut e = lock(&c.export); if e.progress.is_none() { *e = Export { progress: Some(0.0), label: Some(label.into()), ..Default::default() }; break; } }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    c.changed();
+    let start = Instant::now();
+    let r = p.and_then(|p| write_out(c, &p, export_path(c, base, "")?));
+    *lock(&c.export) = Export { last: r.clone().ok(), error: r.clone().err().map(|e| format!("{label}: {}", crate::lang::told(&e))), seconds: start.elapsed().as_secs_f64(), ..Default::default() };
+    c.changed();
+    r
 }
 
 /// 이 컴퓨터의 보통 경로처럼 생겼는지 글자만 본다. 윈도우는 다른 컴퓨터를 가리키는 모양(\\서버, //서버, /\서버, \??\…)을 들여다보기만 해도 로그인 정보를 그 서버에 보낸다.

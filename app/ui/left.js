@@ -58,9 +58,10 @@ const PANELS = {
     const list = PANELS.fix.only ? wait : ps, one = (f, t) => btn(t, () => f === 'cap' ? hear('auto_captions') : run('auto_improve', { features: [f] }));
     return [section(tx('자동 개선'), el('button', { className: 'main wide', textContent: tx('한 번에 다듬기'), onclick: () => run('auto_improve') }), el('div', { className: 'two' }, one('sync', tx('싱크')), one('silence', tx('무음 자르기')), one('layout', tx('화면 구성')), one('cap', tx('자막'))), hint(tx('싱크를 맞추고, 말 없는 곳을 자르고, 화면 구성을 제안합니다.')), toggleBox(tx('화면이 움직이면 남기기'), conf().keepActiveSilence, v => setConf('keepActiveSilence', v))),
       section(tx`제안 ${ps.length}개` + (wait.length ? tx` (대기 ${wait.length}개)` : ''), ps.length ? toggleBox(tx('대기만 보기'), !!PANELS.fix.only, v => { PANELS.fix.only = v; go('fix'); }) : hint(tx('아직 제안이 없습니다.')),
-        ...list.map(p => el('div', { className: 'prop ' + p.status + (p.id === sel.item ? ' on' : ''), onclick: () => { select({ item: p.id }); if (p.kind !== 'sync') seek(Math.max(0, p.start - 1)); drawLeft(); } }, el('i', { className: 'dot ' + p.status }), el('div', {}, el('span', { textContent: p.kind === 'sync' ? tx('싱크 ') + (p.offset >= 0 ? '+' : '') + (p.offset || 0).toFixed(3) + tx('초') : `${mmss(p.start)} ~ ${mmss(p.end)} ${p.kind === 'layout' ? LAYOUT[p.layout] : tx('자르기')}` }), el('small', { textContent: told(p.note) })),
+        takeLive('main wide'), liveWait().length ? hint(tx('촬영 중에 바꾼 장면은 승인해야 미리보기와 결과에 나옵니다.')) : null,
+        ...list.map(p => el('div', { className: 'prop ' + p.status + (p.id === sel.item ? ' on' : ''), onclick: () => { select({ item: p.id }); if (p.kind !== 'sync') seek(Math.max(0, p.start - 1)); drawLeft(); } }, el('i', { className: 'dot ' + p.status }), el('div', {}, el('span', { textContent: p.kind === 'sync' ? tx('싱크 ') + (p.offset >= 0 ? '+' : '') + (p.offset || 0).toFixed(3) + tx('초') : `${mmss(p.start)} ~ ${mmss(p.end)} ${p.origin === 'live' && p.note ? p.note : p.kind === 'layout' ? LAYOUT[p.layout] : tx('자르기')}` }), el('small', { textContent: p.origin === 'live' ? p.status === 'accepted' && !p.start ? tx('촬영에서 온 장면') : tx('촬영 중에 바꾼 장면') : told(p.note) })),
           p.status !== 'accepted' ? tool('check', tx('승인'), e => { e.stopPropagation(); run('review_proposals', { action: 'accept', ids: [p.id] }, true); }) : null, p.status !== 'rejected' ? tool('close', tx('거절'), e => { e.stopPropagation(); run('review_proposals', { action: 'reject', ids: [p.id] }, true); }) : null)),
-        ps.length ? hint(tx('대기 중인 제안도 미리보기에 보입니다. 거절한 것만 빠집니다.')) : null, wait.length ? el('div', { className: 'two' }, btn(tx('모두 거절'), () => run('review_proposals', { action: 'reject' })), btn(tx('모두 승인'), () => run('review_proposals', { action: 'accept' }), 'main')) : null)];
+        wait.some(p => p.origin !== 'live') ? hint(tx('대기 중인 제안도 미리보기에 보입니다. 거절한 것만 빠집니다.')) : null, wait.length ? el('div', { className: 'two' }, btn(tx('모두 거절'), () => run('review_proposals', { action: 'reject' })), btn(tx('모두 승인'), () => run('review_proposals', { action: 'accept' }), 'main')) : null)];
   },
   text() {
     const t = (name, text, o) => el('button', { className: 'preset ' + (o.cls || ''), onclick: async () => after(idOf(await run('add_text', { kind: 'title', text, ...span(), ...o.a }, true))) }, name);
@@ -90,7 +91,7 @@ const PANELS = {
   },
   trans() {
     const s = conf();
-    return [section(tx('화면 구성이 바뀔 때'), slider(tx('움직이는 시간'), s.layoutTransition, 0, 1.5, .05, v => setConf('layoutTransition', v), v => v ? v.toFixed(2) + tx('초') : tx('바로')), hint(tx('얼굴이 커지고 작아질 때 미끄러지듯 움직입니다.'))), section(tx('자른 곳'), chips({ none: tx('그대로'), fade: tx('겹치기'), punch: tx('살짝 확대') }, s.cutStyle, v => setConf('cutStyle', v)), hint(tx('살짝 확대는 자른 곳마다 화면 크기를 번갈아 바꿔 끊긴 느낌을 줄입니다.')))];
+    return [section(tx('화면 구성이 바뀔 때'), slider(tx('움직이는 시간'), s.layoutTransition, 0, 1.5, .05, v => setConf('layoutTransition', v), v => v ? v.toFixed(2) + tx('초') : tx('바로')), hint(tx('얼굴이 커지고 작아질 때는 미끄러지듯 움직이고, 보여 줄 소스가 바뀔 때는 겹치며 넘어갑니다.'))), section(tx('자른 곳'), chips({ none: tx('그대로'), fade: tx('겹치기'), punch: tx('살짝 확대') }, s.cutStyle, v => setConf('cutStyle', v)), hint(tx('살짝 확대는 자른 곳마다 화면 크기를 번갈아 바꿔 끊긴 느낌을 줄입니다.')))];
   },
   audio() {
     const s = conf(), vol = (n, k, hi) => slider(n, s[k], 0, hi, .05, v => setConf(k, v));

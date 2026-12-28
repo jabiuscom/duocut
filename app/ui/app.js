@@ -60,7 +60,7 @@ const section = (title, ...kids) => el('div', { className: 'sec' }, title ? el('
 /** 상자의 내용을 새로 그린다. Tab으로 옮겨 다니던 자리는 그대로 둔다 */
 function swap(box, ...kids) {
   const all = () => [...box.querySelectorAll('button,input,select,textarea')], i = hand ? -1 : all().indexOf(document.activeElement);
-  box.replaceChildren(...kids); if (i >= 0) all()[i]?.focus();
+  box.replaceChildren(...kids.filter(k => k != null && k !== false)); if (i >= 0) all()[i]?.focus();   // 빈 값은 건너뛴다(그대로 넣으면 'null'이라는 글자가 찍힌다)
 }
 /** 여러 번 불러도 한 번에 하나씩, 밀린 것은 마지막 것만 보낸다 */
 function pump(f) { let busy = false, next; return async v => { next = { v }; if (busy) return; busy = true; while (next) { const n = next; next = null; try { await f(n.v); } catch (e) { toast(String(e)); } } busy = false; }; }
@@ -114,7 +114,7 @@ function tell() {
   const m = marked(), o = {}, c = clip(), q = item();
   if (q) o[tx('고른 항목')] = { id: q.id, 종류: KIND[q.kind], 시작: q.start, 끝: q.end, 글자: q.text };
   if (c) o[tx('고른 영상')] = { id: c.id, 차례: c.index, 시작: c.start, 끝: c.end };
-  if (sel.lane) o[tx('고른 줄')] = LANES[sel.lane]?.name;
+  if (sel.lane) o[tx('고른 줄')] = laneOf(sel.lane)?.name;
   if (m) o[tx('표시한 구간')] = m;
   if (pick) o[tx('고른 대본 번호')] = [Math.min(...pick), Math.max(...pick)];
   const what = Object.keys(o).length ? o : null, s = JSON.stringify(what);
@@ -154,18 +154,20 @@ function draw() {
   if (st.open) { loadMedia(); drawLeft(); drawRight(); drawTools(); drawTransport(); place(); tl(); if (tab === 'asset') PANELS.asset.load?.(); }
   else place();
 }
+/** 내보내는 중에 단추에 적을 글. 촬영 뒤에 만들어 두는 영상이면 그 이름도 적는다 */
+const outText = x => tx`내보내는 중 ${Math.round(x.progress * 100)}%` + (x.label ? ' · ' + x.label : '');
 function drawTop() {
   const x = st.export || {}, going = x.progress != null;
   const title = st.open ? el('input', { type: 'text', id: 'title', value: st.name, title: tx('눌러서 이름 바꾸기'), of: proj().screenPath, oninput: (send => e => { if (e.target.of === proj()?.screenPath) send(e.target.value); })(pump(name => invoke('tool', { name: 'set_project', args: { name } }))), onblur: () => setTimeout(() => calm(drawTop), 0), onkeydown: e => { if (e.key === 'Enter' && !e.isComposing) e.target.blur(); } }) : el('b', { textContent: 'DuoCut' });
   if (document.activeElement?.id === 'title' && document.activeElement.of === proj()?.screenPath) {   // 이름을 고치는 중이면 그 칸은 두고 나머지만 고친다. 그 사이에 다른 편집이 열렸으면 새로 그린다
     $('busy').textContent = told(st.busy) || ''; $('export').disabled = going || !st.outputDuration;
-    return void ($('export').textContent = going ? tx`내보내는 중 ${Math.round(x.progress * 100)}%` : tx('내보내기'));
+    return void ($('export').textContent = going ? outText(x) : tx('내보내기'));
   }
   swap($('top'), ...[
     st.open && tool('home', withKey(tx('시작 화면으로'), 'home'), goHome), title, st.unsaved && Object.assign(btn(tx('저장 안 됨 · 다시 저장'), () => run('save_project'), 'bad'), { title: told(st.unsaved) }), el('span', { id: 'busy', textContent: told(st.busy) || '' }), el('span', { className: 'gap' }),
     st.open && tool('undo', withKey(tx('되돌리기'), 'undo'), () => run('undo', {}, true), { off: !st.canUndo }), st.open && tool('redo', withKey(tx('다시 하기'), 'redo'), () => run('redo', {}, true), { off: !st.canRedo }),
     btn(tx('설정'), () => settings()), st.open && btn(tx('자동 개선'), () => run('auto_improve'), '', !!st.busy),
-    st.open && el('button', { id: 'export', className: 'main', disabled: going || !st.outputDuration, textContent: going ? tx`내보내는 중 ${Math.round(x.progress * 100)}%` : tx('내보내기'), title: keyName('export'), onclick: exportNow })].filter(Boolean));
+    st.open && el('button', { id: 'export', className: 'main', disabled: going || !st.outputDuration, textContent: going ? outText(x) : tx('내보내기'), title: keyName('export'), onclick: exportNow })].filter(Boolean));
 }
 
 // ── 창: 영상이 웹 화면보다 위에 있어서, 창이 뜨면 미리보기를 잠깐 감춘다 ──
@@ -206,7 +208,7 @@ function menu(x, y, items) {
   document.body.append(m);
   let l = clamp(x, 4, innerWidth - m.offsetWidth - 4), t = clamp(y, 4, innerHeight - m.offsetHeight - 4);
   // 영상은 웹 화면보다 위에 그려진다. 메뉴가 그 밑에 깔리지 않게 옆으로 비킨다.
-  const s = $('stage').getBoundingClientRect();
+  const s = stageSeen();
   if (st.open && s.width && l < s.right && l + m.offsetWidth > s.left && t < s.bottom && t + m.offsetHeight > s.top) { if (s.left - m.offsetWidth - 4 >= 4) l = s.left - m.offsetWidth - 4; else if (s.bottom + 4 + m.offsetHeight <= innerHeight) t = s.bottom + 4; }
   m.style.left = l + 'px'; m.style.top = t + 'px';
   const shut = e => { if (!m.isConnected) return removeEventListener('pointerdown', shut, true); if (!m.contains(e.target)) { m.remove(); removeEventListener('pointerdown', shut, true); } };

@@ -53,10 +53,23 @@ pub struct Display { pub id: String, pub name: String, pub width: f64, pub heigh
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Device { pub id: String, pub name: String }
-/// 촬영 구성: 화면 하나(없어도 된다), 카메라 여러 대(차례가 카메라 번호), 마이크 하나, 컴퓨터 소리. height는 파일의 가장 큰 높이(1080, 2160).
+/// 촬영 구성: 화면 여러 개(없어도 된다. 첫 화면이 중심 영상), 카메라 여러 대(차례가 카메라 번호), 마이크 하나, 컴퓨터 소리. height는 파일의 가장 큰 높이(1080, 2160).
+/// scenes는 찍으면서 바꿔 볼 장면들이고(번호는 편집에서 보일 소스 번호), outputs는 다 찍은 뒤 앱이 만들어 둘 영상들이다. 둘 다 엔진은 보지 않는다.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(from = "OldSetup")]
+pub struct Setup { pub screens: Vec<ScreenPick>, pub cameras: Vec<Device>, pub mic: Option<String>, pub system_audio: bool, pub height: Option<u32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")] pub scenes: Vec<duocut_core::Scene>, #[serde(skip_serializing_if = "Vec::is_empty")] pub outputs: Vec<Output> }
+/// 0.11.0이 저장한 구성에는 화면이 하나(screen)로 적혀 있다.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct OldSetup { screen: Option<ScreenPick>, screens: Vec<ScreenPick>, cameras: Vec<Device>, mic: Option<String>, system_audio: bool, height: Option<u32>, scenes: Vec<duocut_core::Scene>, outputs: Vec<Output> }
+impl From<OldSetup> for Setup {
+    fn from(o: OldSetup) -> Setup { Setup { screens: if o.screens.is_empty() { o.screen.into_iter().collect() } else { o.screens }, cameras: o.cameras, mic: o.mic, system_audio: o.system_audio, height: o.height, scenes: o.scenes, outputs: o.outputs } }
+}
+/// 다 찍은 뒤 만들어 둘 영상 하나. shape: wide, tall, square, original. quality: 1080, 2160(없으면 모양대로). scene: 처음부터 끝까지 보여 줄 장면의 id(없으면 찍으면서 바꾼 대로).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Setup { pub screen: Option<ScreenPick>, pub cameras: Vec<Device>, pub mic: Option<String>, pub system_audio: bool, pub height: Option<u32> }
+pub struct Output { pub name: String, pub shape: String, pub quality: Option<u32>, pub scene: Option<String> }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ScreenPick { pub id: String, pub fps: u32, pub cursor: bool }
@@ -65,14 +78,16 @@ impl Default for ScreenPick { fn default() -> Self { ScreenPick { id: String::ne
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Problem { pub id: String, pub kind: String, pub why: String, pub text: String }
-/// live: 영상이 오는 것들의 id. 화면이 먼저고 카메라는 고른 차례다. 쓸 파일은 이 차례대로 준다.
+/// live: 영상이 오는 것들의 id. 화면들이 먼저고(고른 차례) 카메라는 그 뒤에 고른 차례다. 쓸 파일은 이 차례대로 준다.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Opened { pub problems: Vec<Problem>, pub live: Vec<String> }
-/// level: 마이크 소리 크기(0~1), dropped: 버린 장면의 수, error: 쓰다가 난 문제(없으면 빈 글자)
+/// level: 마이크 소리 크기(0~1), dropped: 버린 장면의 수(모두 합쳐), error: 쓰다가 난 문제(없으면 빈 글자)
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct CaptureState { pub recording: bool, pub seconds: f64, pub level: f64, pub dropped: u64, pub error: String }
+pub struct CaptureState { pub recording: bool, pub seconds: f64, pub level: f64, pub dropped: u64, pub error: String,
+    /// 장면을 버린 것들: 그 id와 버린 수
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")] pub drops: std::collections::BTreeMap<String, u64> }
 /// start: 이 파일의 첫 장면이 중심 영상의 첫 장면보다 늦은 시간(초). 같은 시계로 잰 것이라 정확하다.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -122,7 +137,7 @@ pub trait Engine: Send + Sync {
     fn capture_close(&self) {}
     /// 장치 하나의 가장 새 미리보기 장면(JPEG, 높이 360까지, 1초에 열 장까지). after번보다 새것이 없으면 None.
     fn capture_frame(&self, _id: &str, _after: u64) -> Option<(u64, Vec<u8>)> { None }
-    /// 쓰기 시작한다. files는 capture_open이 준 live의 차례대로다. 첫 파일이 중심 영상이고 마이크(1번 트랙)와 컴퓨터 소리(2번 트랙)가 들어간다. 나머지에는 마이크만 들어간다.
+    /// 쓰기 시작한다. files는 capture_open이 준 live의 차례대로다. 첫 파일이 중심 영상이고 마이크(1번 트랙)와 컴퓨터 소리(2번 트랙)가 들어간다. 나머지(다른 화면과 카메라)에는 마이크만 들어간다.
     fn capture_start(&self, _files: &[String]) -> Res<()> { Err(NO_CAPTURE.into()) }
     fn capture_state(&self) -> CaptureState { CaptureState::default() }
     fn capture_stop(&self) -> Res<Taken> { Err("촬영하고 있지 않습니다".into()) }
@@ -160,8 +175,8 @@ pub struct Mark { pub id: String, pub kind: String, pub x: f64, pub y: f64, pub 
 
 /// 창 안의 미리보기. 화면 줄기(main)에서만 부른다. 주고받는 시간은 모두 타임라인 초다.
 pub trait Stage {
-    /// parent: 맥은 NSView, 윈도우는 HWND.
-    fn place(&self, parent: *mut std::ffi::c_void, x: f64, y: f64, w: f64, h: f64);
+    /// parent: 맥은 NSView, 윈도우는 HWND. pic은 그림이 놓일 자리(x, y, w, h)고, 보기를 키우면 view(보이는 자리)보다 크다. 넘치는 곳은 잘라 낸다.
+    fn place(&self, parent: *mut std::ffi::c_void, pic: [f64; 4], view: [f64; 4]);
     /// None이면 비운다.
     fn load(&self, p: Option<&Project>, time: f64);
     /// 고른 것의 테두리를 영상 위에 그린다.
@@ -194,7 +209,7 @@ fn stage() -> &'static (dyn Stage + Sync) {
 #[cfg(windows)]
 fn stage() -> &'static (dyn Stage + Sync) { crate::windows::stage() }
 impl Stage for NativeStage {
-    fn place(&self, parent: *mut std::ffi::c_void, x: f64, y: f64, w: f64, h: f64) { stage().place(parent, x, y, w, h) }
+    fn place(&self, parent: *mut std::ffi::c_void, pic: [f64; 4], view: [f64; 4]) { stage().place(parent, pic, view) }
     fn load(&self, p: Option<&Project>, time: f64) { stage().load(p, time) }
     fn mark(&self, m: Option<&Mark>) { stage().mark(m) }
     fn seek_out(&self, time: f64) { stage().seek_out(time) }

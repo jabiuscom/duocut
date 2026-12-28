@@ -168,6 +168,23 @@ mod tests {
         #[cfg(target_os = "macos")]
         assert_eq!((listed("(\n    \"ko-KR\",\n    en\n)\n"), listed("")), (vec!["ko-KR".to_string(), "en".into()], vec![]));
     }
+    /// 화면의 파일들은 한 쪽에서 함께 읽히므로, 맨 바깥에서 같은 이름을 두 번 만들면 뒤 파일이 통째로 안 읽힌다(파일마다 하는 문법 검사로는 안 잡힌다).
+    #[test]
+    fn 화면_파일들이_같은_이름을_두_번_만들지_않는다() {
+        let (dir, mut seen, mut bad) = (std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui"), std::collections::HashMap::new(), vec![]);
+        let page = std::fs::read_to_string(dir.join("index.html")).unwrap();
+        let files: Vec<&str> = page.split("<script src=\"").skip(1).filter_map(|x| x.split('"').next()).collect();
+        assert!(files.len() > 10, "index.html에서 스크립트를 찾지 못했습니다");
+        for f in files {
+            for line in std::fs::read_to_string(dir.join(f)).unwrap().lines() {
+                let Some(rest) = ["const ", "let ", "function ", "async function ", "class "].iter().find_map(|k| line.strip_prefix(k)) else { continue };
+                let name: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$').collect();
+                if name.is_empty() { continue; }
+                if let Some(first) = seen.insert(name.clone(), f) { bad.push(format!("{name}: {first}와 {f}")); }
+            }
+        }
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
     /// 화면의 글(tx)이 모두 en.js에 있고, 끼워 넣는 자리가 서로 같은지 본다. 글을 고치면 en.js도 함께 고쳐야 한다.
     #[test]
     fn 화면의_글은_모두_영어로도_있다() {

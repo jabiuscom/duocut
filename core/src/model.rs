@@ -69,11 +69,18 @@ pub struct Proposal {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub voice: Option<Voiced>,
     /// 화면 구성에서 보여 줄 카메라. 없으면 0번(얼굴 영상)이다.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub cam: Option<usize>,
+    /// 화면 구성에서 화면을 꽉 채울 소스(카메라와 같은 번호). 없으면 그 영상 자신이다.
+    /// 화면 구성에서는 place·scale·x·y가 작은 화면의 자리와 크기고(없으면 전체 설정), fade는 이 구간으로 바뀌는 데 걸리는 초다(없으면 전체 설정, 0이면 바로).
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub main: Option<usize>,
+    /// 화면 구성에서 이 구간으로 바뀌는 모습(TURNS의 이름). 바뀌는 시간이 0이 아닐 때만 쓴다. 없으면 소스가 바뀌는 곳은 겹치며 바뀌고, 자리만 바뀌는 곳은 움직인다.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub transition: Option<String>,
+    /// 화면 구성에서 함께 띄울 작은 화면들. cam(작은 화면 하나)이 먼저고 이것들이 그 위에 차례로 놓인다.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub windows: Vec<Window>,
 }
 impl Proposal {
     pub fn new(kind: Kind, start: f64, end: f64) -> Self {
         Proposal { id: new_id(), kind, status: Status::Pending, origin: "auto".into(), start, end, layout: None, offset: None, note: String::new(),
-            text: None, effect: None, path: None, place: None, scale: None, style: None, x: None, y: None, volume: None, trim: None, fade: None, voice: None, cam: None }
+            text: None, effect: None, path: None, place: None, scale: None, style: None, x: None, y: None, volume: None, trim: None, fade: None, voice: None, cam: None, main: None, transition: None, windows: vec![] }
     }
     pub fn manual(kind: Kind, start: f64, end: f64) -> Self {
         Proposal { status: Status::Accepted, origin: "manual".into(), ..Self::new(kind, start, end) }
@@ -83,9 +90,18 @@ impl Proposal {
     pub fn sound(&self) -> Option<&String> { self.voice.as_ref().map(|v| &v.path).filter(|f| std::path::Path::new(f).is_file()).or(self.path.as_ref()) }
     /// 말하는 소리인가. 앱이 만들거나 녹음한 음성은 이름으로 안다.
     pub fn speaks(&self) -> bool { self.kind == Kind::Sound && (self.voice.is_some() || self.path.as_deref().and_then(|p| p.rsplit(['/', '\\']).next()).is_some_and(|n| ["음성_", "녹음_", "Voice_", "Recording_"].iter().any(|k| n.starts_with(k)))) }
-    /// 거절된 것만 결과에서 빠진다.
-    pub fn active(&self) -> bool { self.status != Status::Rejected }
+    /// 거절된 것만 결과에서 빠진다. 촬영 중에 바꾼 장면(LIVE)은 거꾸로, 승인해야 들어간다.
+    pub fn active(&self) -> bool { self.status == Status::Accepted || self.status == Status::Pending && self.origin != LIVE }
+    /// 사람이 정한 화면 구성인가(직접 넣은 것과, 촬영한 장면을 승인한 것)
+    pub fn placed(&self) -> bool { self.kind == Kind::Layout && self.active() && (self.origin == "manual" || self.origin == LIVE) }
+    /// 장면의 값들을 가진 화면 구성
+    pub fn scene(s: &Scene, origin: &str, status: Status, a: f64, b: f64) -> Self {
+        Proposal { origin: origin.into(), status, layout: Some(s.layout), main: s.main, cam: s.cam, place: s.place, scale: s.scale, x: s.x, y: s.y, fade: s.fade, transition: s.transition.clone(), windows: s.windows.clone(), ..Self::new(Kind::Layout, a, b) }
+    }
 }
+
+/// 촬영에서 온 화면 구성의 origin: 처음 장면(승인된 채 전체에 깔린다)과, 찍으면서 바꾼 장면들(대기로 들어와 승인하면 쓰인다)
+pub const LIVE: &str = "live";
 
 /// 다듬거나 바꾼 목소리: 만들어 둔 파일(시간은 원래 파일과 같다)과 그렇게 만든 방법. track은 원래 파일에서 몇 번째 소리 트랙이었는지다.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -101,6 +117,10 @@ pub struct Post { pub title: String, pub text: String, pub tags: String }
 pub const LOOKS: [&str; 9] = ["box", "plain", "outline", "color", "bar", "neon", "karaoke", "word", "pop"];
 pub const ACCENTS: [&str; 6] = ["yellow", "teal", "pink", "green", "orange", "white"];
 pub const CUTS: [&str; 3] = ["none", "fade", "punch"];
+/// 화면 구성이 바뀌는 모습: 겹치기, 검게 닫았다 열기, 옆에서 밀기, 끊기
+pub const TURNS: [&str; 4] = ["cross", "dip", "slide", "cut"];
+/// 아는 이름만 남긴다
+pub fn turn_of(v: Option<String>) -> Option<String> { v.filter(|x| TURNS.contains(&x.as_str())) }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -171,12 +191,19 @@ impl Clip {
     pub fn cam_path(&self, n: usize) -> Option<&str> { if n == 0 { self.face.as_deref() } else { self.cams.get(n - 1).map(|c| c.path.as_str()) } }
     /// 얼굴로 쓰는 카메라. 얼굴 영상이 없으면 첫 카메라다.
     pub fn first_cam(&self) -> Option<usize> { if self.face.is_some() { Some(0) } else if self.cams.is_empty() { None } else { Some(1) } }
+    /// n번 소스가 화면을 찍은 영상인가
+    pub fn screen_like(&self, n: usize) -> bool { n > 0 && self.cams.get(n - 1).is_some_and(|c| c.screen) }
+    /// 있는 소스의 번호들
+    pub fn sources(&self) -> Vec<usize> { (0..=self.cams.len()).filter(|&n| self.cam_path(n).is_some()).collect() }
 }
 
-/// 함께 찍은 카메라 하나. offset은 카메라 시간 − 화면 시간(얼굴의 싱크와 같은 뜻)이고, name은 화면에 보이는 이름이다.
+/// 함께 찍은 소스 하나(카메라나 다른 모니터). offset은 카메라 시간 − 화면 시간(얼굴의 싱크와 같은 뜻)이고, name은 화면에 보이는 이름이다.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Cam { pub path: String, #[serde(default)] pub offset: f64, #[serde(default, skip_serializing_if = "Option::is_none")] pub name: Option<String> }
+pub struct Cam { pub path: String, #[serde(default)] pub offset: f64, #[serde(default, skip_serializing_if = "Option::is_none")] pub name: Option<String>,
+    /// 카메라가 아니라 화면을 찍은 영상(둘째 모니터)인가. 이름과 기본 장면을 정할 때 보고, 배경 지우기와 좌우 반전은 걸지 않는다.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")] pub screen: bool }
+impl Cam { pub fn new(path: impl Into<String>, offset: f64, name: Option<String>) -> Cam { Cam { path: path.into(), offset, name, screen: false } } }
 /// 영상 하나에 붙일 수 있는 카메라의 수(얼굴 영상은 빼고)
 pub const CAMS: usize = 8;
 
@@ -195,10 +222,164 @@ pub struct Segment {
     pub speed: f64, pub mute: bool,
     /// 얼굴 자리에 보여 줄 카메라
     pub cam: usize,
+    /// 화면을 꽉 채울 소스. 없으면 그 영상 자신이다
+    #[serde(skip_serializing_if = "Option::is_none")] pub main: Option<usize>,
+    /// 작은 화면의 자리와 크기. 없는 값은 전체 설정을 따른다
+    #[serde(flatten)] pub inset: Inset,
+    /// 앞 조각에서 이 조각의 구성으로 바뀌는 데 걸리는 초. 없으면 전체 설정을 따른다
+    #[serde(skip_serializing_if = "Option::is_none")] pub fade: Option<f64>,
+    /// 바뀌는 모습(TURNS의 이름). 없으면 소스가 바뀌는 곳은 겹치며 바뀌고, 자리만 바뀌는 곳은 움직인다
+    #[serde(skip_serializing_if = "Option::is_none")] pub transition: Option<String>,
+    /// cam 말고 더 띄울 작은 화면들(그 영상에 있는 소스만). 그릴 때는 windows_at으로 모두를 한 목록으로 읽는다
+    #[serde(skip_serializing_if = "Vec::is_empty")] pub windows: Vec<Window>,
 }
+/// 작은 화면(얼굴)의 자리와 크기: 구석, 높이(화면 높이에 대한 비율), 가운데 자리(0~1). x, y가 place보다 먼저다.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct Inset {
+    #[serde(skip_serializing_if = "Option::is_none")] pub place: Option<Place>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub scale: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub x: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub y: Option<f64>,
+}
+/// 작은 화면의 높이와 구성이 바뀌는 시간으로 쓸 수 있는 범위. 맥 엔진(Model.swift)과 같다.
+pub const INSET: (f64, f64) = (0.1, 0.9);
+pub const TURN: f64 = 2.0;
+impl Inset {
+    /// 쓸 수 있는 범위로 맞춘 값
+    pub fn of(place: Option<Place>, scale: Option<f64>, x: Option<f64>, y: Option<f64>) -> Inset { Inset { place, scale: scale.map(|v| v.clamp(INSET.0, INSET.1)), x: x.map(|v| v.clamp(0.0, 1.0)), y: y.map(|v| v.clamp(0.0, 1.0)) } }
+}
+
+/// 작은 화면 하나. src는 소스 번호고(없으면 그 영상 자신), 없는 값은 windows_of가 채운다.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Window {
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub src: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub place: Option<Place>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub scale: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub x: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub y: Option<f64>,
+}
+/// 한 구간에 띄울 수 있는 작은 화면의 수(cam의 것까지)
+pub const WINDOWS: usize = 4;
+impl Window {
+    pub fn of(src: Option<usize>, i: Inset) -> Window { Window { src, place: i.place, scale: i.scale, x: i.x, y: i.y } }
+    pub fn inset(&self) -> Inset { Inset::of(self.place, self.scale, self.x, self.y) }
+    /// 숫자를 쓸 수 있는 범위로 맞추고, 같은 소스가 둘이면 앞의 것만 남긴다.
+    pub fn tidy(l: &mut Vec<Window>) {
+        let mut seen: Vec<Option<usize>> = vec![];
+        l.retain_mut(|w| { *w = Window::of(w.src.map(|n| n.min(CAMS)), w.inset()); let new = !seen.contains(&w.src); seen.push(w.src); new });
+        l.truncate(WINDOWS);
+    }
+}
+/// 화면 구성에서 작은 화면으로 보이는 것 모두: 예전부터 있던 하나(cam)가 먼저고 그 뒤가 windows다. 뒤의 것이 위에 놓인다. 두 엔진이 이 목록대로 그린다(맥은 Model.swift의 windowsOf).
+/// cam의 것은 값을 그대로 둔다(없는 값은 전체 설정을 따른다). 나머지는 빈 구석(오른쪽 아래, 왼쪽 아래, 오른쪽 위, 왼쪽 위의 차례)과 첫 작은 화면의 크기로 채운다. 화면을 채운 소스는 작게 또 띄우지 않는다.
+pub fn windows_of(layout: Layout, cam: usize, main: Option<usize>, inset: &Inset, more: &[Window], st: &Settings) -> Vec<Window> {
+    let full = if layout == Layout::FaceFull { Some(cam) } else { main };
+    let mut l: Vec<Window> = (layout == Layout::Pip && full != Some(cam)).then(|| Window::of(Some(cam), *inset)).into_iter().collect();
+    let old = l.len();
+    for w in more { if l.len() < WINDOWS && w.src != full && l.iter().all(|x| x.src != w.src) { l.push(*w); } }
+    // 이 작은 화면이 차지한 구석. 끌어 놓은 자리면 가까운 구석이고, 가운데 줄에 놓은 것은 구석을 차지하지 않는다.
+    let corner = |i: usize, w: &Window| -> Option<Place> {
+        let (x, y) = if i < old && w.place.is_none() { (w.x.or(st.pip_x), w.y.or(st.pip_y)) } else { (w.x, w.y) };
+        let (left, top) = match w.place { Some(Place::TopLeft) => (true, true), Some(Place::TopRight) => (false, true), Some(Place::BottomLeft) => (true, false), Some(Place::BottomRight) => (false, false),
+            _ if x.is_some() && y.is_some() => (false, false), Some(_) => return None, None if i < old => (st.pip_left, false), None => return None };
+        Some(match (x.map_or(left, |x| x < 0.5), y.map_or(top, |y| y < 0.5)) { (false, false) => Place::BottomRight, (true, false) => Place::BottomLeft, (false, true) => Place::TopRight, (true, true) => Place::TopLeft })
+    };
+    let mut used: Vec<Place> = l.iter().enumerate().filter_map(|(i, w)| corner(i, w)).collect();
+    let size = l.first().and_then(|w| w.scale).unwrap_or(st.pip_scale);
+    for w in l.iter_mut().skip(old) {
+        w.scale = w.scale.or(Some(size));
+        if w.place.is_none() && (w.x.is_none() || w.y.is_none()) {
+            let p = [Place::BottomRight, Place::BottomLeft, Place::TopRight, Place::TopLeft].into_iter().find(|p| !used.contains(p)).unwrap_or(Place::BottomRight);
+            used.push(p); w.place = Some(p);
+        }
+    }
+    l
+}
+
+/// 소스 하나를 어떻게 보일지: 화면을 채우거나, 작은 화면으로 띄우거나, 숨긴다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Show { Full, Window, Hidden }
+
+/// 이름을 붙여 둔 화면 구성. 구간에 그대로 적용한다(화면 구성 제안의 값들과 같다).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Scene {
+    pub id: String,
+    pub name: String,
+    pub layout: Layout,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub main: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub cam: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub place: Option<Place>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub scale: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub x: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub y: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub fade: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub transition: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub windows: Vec<Window>,
+}
+impl Scene {
+    pub fn new(name: impl Into<String>, layout: Layout, main: Option<usize>, cam: Option<usize>) -> Scene { Scene { id: new_id(), name: name.into(), layout, main, cam, place: None, scale: None, x: None, y: None, fade: None, transition: None, windows: vec![] } }
+    /// 숫자를 쓸 수 있는 범위로 맞춘다. 0번 카메라는 적지 않는다(없는 것과 같다).
+    pub fn tidy(&mut self) {
+        let i = Inset::of(self.place, self.scale, self.x, self.y);
+        (self.scale, self.x, self.y, self.fade) = (i.scale, i.x, i.y, self.fade.map(|v| v.clamp(0.0, TURN)));
+        (self.main, self.cam) = (self.main.map(|n| n.min(CAMS)), self.cam.map(|n| n.min(CAMS)).filter(|&n| n > 0));
+        self.name = self.name.trim().chars().take(40).collect();
+        self.transition = turn_of(self.transition.take());
+        Window::tidy(&mut self.windows);
+    }
+    /// 화면을 채운 소스. 없으면 그 영상 자신이다
+    fn full(&self) -> Option<usize> { if self.layout == Layout::FaceFull { Some(self.cam.unwrap_or(0)) } else { self.main } }
+    /// 이 소스가 어떻게 보이는가
+    fn seen(&self, src: Option<usize>, st: &Settings) -> Show {
+        if self.full() == src { Show::Full } else if windows_of(self.layout, self.cam.unwrap_or(0), self.main, &Inset::default(), &self.windows, st).iter().any(|w| w.src == src) { Show::Window } else { Show::Hidden }
+    }
+    /// 소스 하나의 모습만 바꾼 구성. 화면을 채우는 소스는 늘 꼭 하나다: 채우던 것을 숨기거나 작게 하면 영상 자신이, 영상 자신을 그렇게 하면 처음 보이는 작은 화면(없으면 첫 소스)이 대신 채운다.
+    /// self의 cam은 그 영상에 있는 번호로 정해져 있어야 한다(Project::looks).
+    fn with(&self, k: &Clip, src: Option<usize>, show: Show, at: &Inset, st: &Settings) -> Result<Scene, String> {
+        let (full, cam) = (self.full(), self.cam.unwrap_or(0));
+        let mut l = windows_of(self.layout, cam, self.main, &Inset::of(self.place, self.scale, self.x, self.y), &self.windows, st);
+        let instead = |l: &[Window]| if src.is_some() { None } else { l.first().and_then(|w| w.src).or(k.first_cam()) };
+        let next = match show { Show::Full => src, _ if full == src => instead(&l), _ => full };
+        l.retain(|w| w.src != next && (w.src != src || show == Show::Window));
+        if show == Show::Window {
+            let i = l.iter().position(|w| w.src == src).unwrap_or(l.len());
+            if i >= WINDOWS { return Err(format!("작은 화면은 한 번에 {WINDOWS}개까지 띄울 수 있습니다")); }
+            if i == l.len() { l.push(Window { src, ..Window::default() }); }
+            let w = &mut l[i];
+            if let Some(p) = at.place { (w.place, w.x, w.y) = (Some(p), None, None); }
+            (w.scale, w.x, w.y) = (at.scale.or(w.scale), at.x.or(w.x), at.y.or(w.y));
+        }
+        // 카메라로 채울 때는 "얼굴 크게"로, 화면을 찍은 것으로 채울 때는 main으로 적는다. 채우던 것이 그대로면 적던 방식도 그대로 둔다.
+        let face = next.is_some() && if next == full { self.layout == Layout::FaceFull } else { !next.is_some_and(|n| k.screen_like(n)) };
+        // 다른 것이 바뀌어도 제자리에 있게, 비어 있던 자리와 크기를 적어 둔다. 전체 설정을 따르던 첫 작은 화면은 그대로 첫째일 때만 계속 따르게 둔다.
+        let mut l = if !face && self.layout == Layout::Pip && l.first().is_some_and(|w| w.src == Some(cam)) { windows_of(Layout::Pip, cam, next, &l[0].inset(), &l[1..], st) } else {
+            for w in l.iter_mut().filter(|w| self.layout == Layout::Pip && w.src == Some(cam) && w.place.is_none()) {
+                (w.x, w.y, w.scale) = (w.x.or(st.pip_x), w.y.or(st.pip_y), w.scale.or(Some(st.pip_scale)));
+                if w.x.is_none() || w.y.is_none() { w.place = Some(if st.pip_left { Place::BottomLeft } else { Place::BottomRight }); }
+            }
+            windows_of(Layout::ScreenOnly, cam, next, &Inset::default(), &l, st)
+        };
+        let mut s = Scene { layout: Layout::ScreenOnly, main: next, place: None, scale: None, x: None, y: None, windows: vec![], ..self.clone() };
+        if face { (s.layout, s.cam, s.main) = (Layout::FaceFull, next, self.main.filter(|m| Some(*m) != next)); }
+        else if let Some(n) = l.first().and_then(|w| w.src) { let w = l.remove(0); (s.layout, s.cam, s.place, s.scale, s.x, s.y) = (Layout::Pip, Some(n), w.place, w.scale, w.x, w.y); }
+        s.windows = l;
+        Ok(s)
+    }
+}
+/// 프로젝트 하나에 둘 수 있는 장면의 수. 숫자 글쇠로는 앞의 아홉 개를 고른다.
+pub const SCENES: usize = 30;
 impl Segment {
     /// 결과 영상에서의 길이와 끝나는 자리
     pub fn out_len(&self) -> f64 { (self.end - self.start) / self.speed }
+    /// 화면 구성과 바뀌는 모습까지 모두 같은가. 그러면 빠르기 때문에 나뉘었을 뿐 한 구간이라 사이에 전환을 두지 않는다. 맥 엔진(Segment.sameLook)과 같다.
+    pub fn same_look(&self, o: &Segment) -> bool { self.layout == o.layout && self.cam == o.cam && self.main == o.main && self.inset == o.inset && self.windows == o.windows && self.fade == o.fade && self.transition == o.transition }
+    /// 보여 주는 소스가 모두 같은가(자리와 크기, 구성은 보지 않는다). 같으면 작은 화면들이 움직이고, 다르면 그림째로 넘어간다. 맥 엔진(sameSources)과 같다.
+    pub fn same_sources(&self, o: &Segment) -> bool { self.main == o.main && self.cam == o.cam && self.windows.len() == o.windows.len() && self.windows.iter().all(|w| o.windows.iter().any(|x| x.src == w.src)) }
+    /// 이 조각에 띄울 작은 화면 모두(windows_of)
+    pub fn windows_at(&self, st: &Settings) -> Vec<Window> { windows_of(self.layout, self.cam, self.main, &self.inset, &self.windows, st) }
     pub fn out_end(&self) -> f64 { self.out_start + self.out_len() }
 }
 /// 구간을 돌릴 수 있는 빠르기. 맥 엔진(Model.swift)과 같다.
@@ -235,6 +416,8 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub post: Option<BTreeMap<String, Post>>,
     /// 순위 쇼츠를 만든 방법. 다시 고쳐 만들 때 쓴다
     #[serde(default, skip_serializing_if = "Option::is_none")] pub rank: Option<crate::rank::Rank>,
+    /// 이름을 붙여 둔 화면 구성들. 숫자 글쇠로 바꿔 가며 쓴다
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub scenes: Vec<Scene>,
 }
 
 /// 고를 수 있는 해상도(짧은 쪽)
@@ -246,7 +429,7 @@ pub const DAY: f64 = 86400.0;
 impl Project {
     pub fn new(screen: &str, face: Option<&str>, duration: f64, face_duration: f64) -> Self {
         Project { screen_path: screen.into(), face_path: face.map(Into::into), duration, face_duration, settings: Settings::default(), proposals: vec![],
-            clips: None, title: None, canvas: None, quality: None, background: None, words: None, screen_duration: None, speech: None, script: None, post: None, rank: None }
+            clips: None, title: None, canvas: None, quality: None, background: None, words: None, screen_duration: None, speech: None, script: None, post: None, rank: None, scenes: vec![] }
     }
 
     /// 하나가 깨졌다고 편집 전체를 버리지 않게, 항목마다 따로 읽는다.
@@ -271,7 +454,7 @@ impl Project {
             settings, proposals, clips: Some(clips), title: s("title"), canvas, quality: o.get("quality").and_then(Value::as_i64).filter(|q| QUALITY.contains(q)), background: s("background"), words,
             screen_duration: o.get("screenDuration").and_then(Value::as_f64).map(|x| x.clamp(0.0, DAY)),
             speech: o.get("speech").and_then(|x| serde_json::from_value(x.clone()).ok()), script: o.get("script").and_then(|x| x.as_str()).map(String::from), post: o.get("post").and_then(|x| serde_json::from_value(x.clone()).ok()),
-            rank: o.get("rank").and_then(|x| serde_json::from_value(x.clone()).ok()),
+            rank: o.get("rank").and_then(|x| serde_json::from_value(x.clone()).ok()), scenes: each(o.remove("scenes")),
         };
         p.tidy();
         // 영상이 있으면 길이는 다시 셀 수 있다. 없으면 적힌 길이 말고는 알 길이 없다.
@@ -304,8 +487,13 @@ impl Project {
             opt(&mut p.offset, -DAY, DAY); opt(&mut p.trim, 0.0, DAY); opt(&mut p.volume, 0.0, 2.0); opt(&mut p.fade, 0.0, 10.0);
             opt(&mut p.scale, 0.01, 10.0); opt(&mut p.x, -1.0, 2.0); opt(&mut p.y, -1.0, 2.0);
             if let Some(n) = &mut p.cam { *n = (*n).min(CAMS); }
+            if let Some(n) = &mut p.main { *n = (*n).min(CAMS); }
+            p.transition = turn_of(p.transition.take());
+            Window::tidy(&mut p.windows);
             p.kind == Kind::Sync || p.start < p.end   // 싱크는 시간이 없는 제안이다
         });
+        self.scenes.truncate(SCENES);
+        for s in &mut self.scenes { s.tidy(); }
         let s = &mut self.settings;
         fit(&mut s.silence_min, 0.05, 3600.0); fit(&mut s.silence_pad, 0.0, 60.0); opt(&mut s.silence_threshold_db, -200.0, 100.0);
         fit(&mut s.pip_scale, 0.01, 2.0); opt(&mut s.pip_x, -1.0, 2.0); opt(&mut s.pip_y, -1.0, 2.0);
@@ -320,7 +508,8 @@ impl Project {
         let s = &self.settings;
         let some = [s.silence_threshold_db, s.pip_x, s.pip_y].into_iter()
             .chain(self.clips.iter().flatten().flat_map(|c| [Some(c.start), Some(c.end), c.offset, c.volume])).chain(self.clips.iter().flatten().flat_map(|c| &c.cams).map(|k| Some(k.offset)))
-            .chain(self.proposals.iter().flat_map(|p| [Some(p.start), Some(p.end), p.offset, p.scale, p.x, p.y, p.volume, p.trim, p.fade])).flatten();
+            .chain(self.proposals.iter().flat_map(|p| [Some(p.start), Some(p.end), p.offset, p.scale, p.x, p.y, p.volume, p.trim, p.fade])).chain(self.scenes.iter().flat_map(|s| [s.scale, s.x, s.y, s.fade]))
+            .chain(self.proposals.iter().flat_map(|p| &p.windows).chain(self.scenes.iter().flat_map(|s| &s.windows)).flat_map(|w| [w.scale, w.x, w.y])).flatten();
         [self.duration, self.face_duration, s.silence_min, s.silence_pad, s.pip_scale, s.layout_transition, s.caption_size, s.music_volume, s.mic_volume, s.system_volume, s.fill].into_iter()
             .chain(some).chain(self.words.iter().flat_map(|m| m.values()).flatten().flat_map(|w| [w.s, w.e])).any(|x| !x.is_finite())
     }
@@ -407,20 +596,11 @@ impl Project {
             cursor = cursor.max(c.1);
         }
         if cursor < self.duration { keeps.push((cursor, self.duration)); }
-        let layouts: Vec<&Proposal> = self.proposals.iter().filter(|p| p.kind == Kind::Layout && p.active()).collect();
+        let looks = Looks::new(self);
         let paces: Vec<&Proposal> = self.proposals.iter().filter(|p| p.kind == Kind::Speed && p.active()).collect();
         // 겹치면 나중에 넣은 것을 따른다.
         let pace_at = |t: f64| paces.iter().rev().find(|p| t >= p.start && t < p.end).map_or((1.0, false), |p| (p.scale.unwrap_or(1.0).clamp(SPEED.0, SPEED.1), p.volume.is_some_and(|v| v <= 0.0)));
-        let marks: Vec<f64> = layouts.iter().chain(&paces).flat_map(|p| [p.start, p.end]).chain(starts.iter().copied()).collect();
-        let clip_at = |t: f64| starts.iter().rposition(|&a| a <= t + 0.0005).unwrap_or(0);
-        // 구성과 카메라는 같은 제안이 정한다. 그 영상에 없는 카메라면 얼굴 영상을, 얼굴 영상도 없으면 첫 카메라를 쓴다.
-        let layout_at = |t: f64| {
-            let Some((c, first)) = track.get(clip_at(t)).and_then(|c| Some((c, c.first_cam()?))) else { return (Layout::ScreenOnly, 0) };
-            // 자동 제안 위에 직접 지시가 덮어쓴다.
-            let hit = |manual: bool| layouts.iter().rev().find(|p| (p.origin == "manual") == manual && t >= p.start && t < p.end && p.layout.is_some());
-            let p = hit(true).or_else(|| hit(false));
-            (p.and_then(|p| p.layout).unwrap_or(self.settings.default_layout), p.and_then(|p| p.cam).filter(|&n| c.cam_path(n).is_some()).unwrap_or(first))
-        };
+        let marks: Vec<f64> = looks.layouts.iter().chain(&paces).flat_map(|p| [p.start, p.end]).chain(starts.iter().copied()).collect();
         let mut out: Vec<Segment> = vec![];
         let (mut out_cursor, mut run) = (0.0, 0);
         for (n, k) in keeps.iter().enumerate() {
@@ -431,11 +611,11 @@ impl Project {
             for w in pts.windows(2) {
                 let (a, b) = (w[0], w[1]);
                 if b - a < 0.05 { continue; }
-                let ((l, cam), c, (speed, mute)) = (layout_at((a + b) / 2.0), clip_at((a + b) / 2.0), pace_at((a + b) / 2.0));
+                let (q, c, (speed, mute)) = (looks.at((a + b) / 2.0), looks.clip((a + b) / 2.0), pace_at((a + b) / 2.0));
+                let mut seg = Segment { start: a, end: b, layout: q.layout, out_start: out_cursor, after_cut: false, before_cut: false, clip: c, run, speed, mute, cam: q.cam.unwrap_or(0), main: q.main, inset: Inset::of(q.place, q.scale, q.x, q.y), fade: q.fade, transition: q.transition, windows: q.windows };
                 match out.last_mut() {
-                    Some(last) if last.layout == l && last.cam == cam && last.clip == c && last.speed == speed && last.mute == mute && (last.end - a).abs() < 0.0005 => last.end = b,
+                    Some(last) if last.same_look(&seg) && last.clip == c && last.speed == speed && last.mute == mute && (last.end - a).abs() < 0.0005 => last.end = b,
                     _ => {
-                        let mut seg = Segment { start: a, end: b, layout: l, out_start: out_cursor, after_cut: false, before_cut: false, clip: c, run, speed, mute, cam };
                         if out.len() > first {
                             let last = out.last_mut().unwrap();
                             if last.clip != c {
@@ -457,6 +637,30 @@ impl Project {
             }
         }
         out
+    }
+
+    /// 이 조각에 띄울 작은 화면 모두: 예전부터 있던 하나가 먼저고 나머지가 그 위에 차례로 놓인다.
+    pub fn windows_at(&self, s: &Segment) -> Vec<Window> { s.windows_at(&self.settings) }
+    /// 구간에서 소스 하나를 어떻게 보일지 정한다. 나머지 소스는 그대로 둔다. 구성이 여러 번 바뀌는 구간이면 저마다의 구성 위에서 바꾼다. 그 소스가 없는 영상은 건너뛴다.
+    /// 바뀐 곳에는 직접 지시를 넣고, 이미 그런 곳은 건드리지 않는다. 바꾼 곳이 있는지를 준다.
+    pub fn set_source(&mut self, a: f64, b: f64, src: Option<usize>, show: Show, at: &Inset) -> Result<bool, String> {
+        let mut new: Vec<(f64, f64, Scene)> = vec![];
+        {
+            let looks = Looks::new(self);
+            let mut pts: Vec<f64> = [a, b].into_iter().chain(looks.layouts.iter().flat_map(|p| [p.start, p.end]).chain(looks.starts.iter().copied()).filter(|&t| t > a && t < b)).collect();
+            pts.sort_by(f64::total_cmp);
+            for w in pts.windows(2).filter(|w| w[1] - w[0] > 0.0005) {
+                let t = (w[0] + w[1]) / 2.0;
+                let (Some(k), was) = (looks.track.get(looks.clip(t)), looks.at(t)) else { continue };
+                if k.first_cam().is_none() || src.is_some_and(|n| k.cam_path(n).is_none()) { continue; }
+                if show != Show::Window && was.seen(src, &self.settings) == show { continue; }
+                let s = was.with(k, src, show, at, &self.settings)?;
+                match new.last_mut() { Some(l) if (l.1 - w[0]).abs() < 0.0005 && l.2 == s => l.1 = w[1], _ => new.push((w[0], w[1], s)) }
+            }
+        }
+        new.retain(|x| x.1 - x.0 >= 0.05);
+        for (a, b, s) in &new { self.apply_scene(s, *a, *b); }
+        Ok(!new.is_empty())
     }
 
     pub fn pieces(&self, times: &[f64]) -> Vec<Piece> {
@@ -537,17 +741,72 @@ impl Project {
     }
 
     /// 겹치는 부분에서 새 구성이 이기도록 직접 지시를 넣는다.
-    pub fn set_layout(&mut self, a: f64, b: f64, l: Layout, cam: Option<usize>) {
+    pub fn set_layout(&mut self, a: f64, b: f64, l: Layout, cam: Option<usize>) { self.apply_scene(&Scene::new("", l, None, cam), a, b); }
+    /// 장면을 구간에 적용한다: 그 값들을 가진 직접 지시를 넣는다. 넣은 것의 id를 준다.
+    pub fn apply_scene(&mut self, s: &Scene, a: f64, b: f64) -> String {
+        let mut s = s.clone();
+        s.tidy();
         let mut out = vec![];
         for q in self.proposals.drain(..) {
             if q.kind != Kind::Layout || q.origin != "manual" || q.end <= a || q.start >= b { out.push(q); continue; }
             if a - q.start >= 0.05 { let mut x = q.clone(); x.end = a; out.push(x); }
             if q.end - b >= 0.05 { let mut x = q.clone(); x.id = new_id(); x.start = b; out.push(x); }
         }
-        let mut p = Proposal::manual(Kind::Layout, a, b).note("직접 지정");
-        (p.layout, p.cam) = (Some(l), cam.filter(|&n| n > 0));
+        let p = Proposal::scene(&s, "manual", Status::Accepted, a, b).note("직접 지정");
+        let id = p.id.clone();
         out.push(p);
         self.proposals = out;
+        id
+    }
+    /// 촬영 중에 바꾼 장면들 가운데 아직 고르지 않은 것을 모두 넣는다. 그 수를 준다.
+    pub fn take_live(&mut self) -> usize {
+        let ids: Vec<String> = self.proposals.iter().filter(|q| q.origin == LIVE && q.status == Status::Pending).map(|q| q.id.clone()).collect();
+        self.review(Status::Accepted, |q| ids.contains(&q.id))
+    }
+    /// 고른 제안들의 상태를 바꾼다. 승인한 촬영의 장면은 맨 뒤로 옮겨, 그 전에 있던 자동 제안을 덮게 한다. 바꾼 수를 준다.
+    pub fn review(&mut self, status: Status, pick: impl Fn(&Proposal) -> bool) -> usize {
+        let (mut n, mut rest, mut last) = (0, vec![], vec![]);
+        for mut q in self.proposals.drain(..) {
+            let hit = pick(&q);
+            if hit { n += 1; }
+            let up = hit && status == Status::Accepted && q.origin == LIVE && q.status != Status::Accepted;
+            if hit { q.status = status; }
+            if up { last.push(q) } else { rest.push(q) }
+        }
+        rest.extend(last);
+        self.proposals = rest;
+        n
+    }
+    /// "여기부터" 적용할 구간: t부터, 그 뒤에 처음 나오는 직접 지시 앞까지. 없으면 그 영상의 끝까지다.
+    pub fn scene_span(&self, t: f64) -> (f64, f64) {
+        let (t, starts) = (t.clamp(0.0, self.duration), self.clip_starts());
+        let i = starts.iter().rposition(|&a| a <= t + 0.0005).unwrap_or(0);
+        let end = self.track().get(i).map_or(self.duration, |c| starts[i] + c.length());
+        (t, self.proposals.iter().filter(|p| p.placed() && p.start > t + 0.05).map(|p| p.start).fold(end, f64::min))
+    }
+    /// 소스의 이름: 붙여 둔 이름, 없으면 "화면 N"(영상 자신이 1)이나 "카메라 N"(얼굴 영상이 1). n이 None이면 영상 자신이다.
+    pub fn source_name(c: &Clip, n: Option<usize>) -> String {
+        let Some(n) = n else { return "화면 1".into() };
+        if let Some(name) = n.checked_sub(1).and_then(|i| c.cams.get(i)).and_then(|k| k.name.clone()) { return name; }
+        if c.screen_like(n) { format!("화면 {}", 2 + c.cams[..n - 1].iter().filter(|k| k.screen).count()) } else { format!("카메라 {}", n + 1 - c.cams[..n.saturating_sub(1).min(c.cams.len())].iter().filter(|k| k.screen).count()) }
+    }
+    /// 소스가 둘 이상인 영상에서 만드는 기본 장면: 첫 "화면 + 카메라", 화면마다 "화면만", 나머지 "화면 + 카메라", 카메라마다 "카메라 크게". 아홉 개까지.
+    /// 화면과 얼굴을 함께 찍은 녹화는 화면 + 얼굴로 여는 것이 보통이라, 그 장면이 맨 앞(1번)이다.
+    pub fn default_scenes(&self) -> Vec<Scene> {
+        let track = self.track();
+        let Some(c) = track.iter().find(|c| c.first_cam().is_some()) else { return vec![] };
+        let (name, all) = (|n| Self::source_name(c, n), c.sources());
+        let screens: Vec<Option<usize>> = std::iter::once(None).chain(all.iter().copied().filter(|&n| c.screen_like(n)).map(Some)).collect();
+        let cams: Vec<usize> = all.iter().copied().filter(|&n| !c.screen_like(n)).collect();
+        let mut both = vec![];
+        for &m in &screens { for &k in &cams { both.push(Scene::new(format!("{} + {}", name(m), name(Some(k))), Layout::Pip, m, Some(k).filter(|&k| k > 0))); } }
+        let mut rest = both.split_off(both.len().min(1));
+        let mut out = both;
+        out.extend(screens.iter().map(|&m| Scene::new(name(m), Layout::ScreenOnly, m, None)));
+        out.append(&mut rest);
+        out.extend(cams.iter().map(|&k| Scene::new(format!("{} 크게", name(Some(k))), Layout::FaceFull, None, Some(k).filter(|&k| k > 0))));
+        out.truncate(9);
+        out
     }
 
     /// 구간의 빠르기를 정한다. 겹치는 부분에서는 새 것이 이기고, 1이면 원래대로 돌린다. 넣은 것의 id를 준다.
@@ -622,6 +881,31 @@ impl Project {
         if let Some(t) = self.title.as_ref().filter(|t| !t.is_empty()) { return t.clone(); }
         if self.standalone() { return "새 프로젝트".into(); }
         self.screen_path.rsplit(['/', '\\']).next().unwrap_or("").chars().take(19).collect()
+    }
+}
+
+/// 타임라인의 시간마다 어떤 구성인지 찾는 것. 영상과 제안을 한 번만 모아 둔다.
+struct Looks<'a> { track: Vec<Clip>, starts: Vec<f64>, layouts: Vec<&'a Proposal>, base: Layout }
+impl<'a> Looks<'a> {
+    fn new(p: &'a Project) -> Looks<'a> { Looks { track: p.track(), starts: p.clip_starts(), layouts: p.proposals.iter().filter(|q| q.kind == Kind::Layout && q.active()).collect(), base: p.settings.default_layout } }
+    fn clip(&self, t: f64) -> usize { self.starts.iter().rposition(|&a| a <= t + 0.0005).unwrap_or(0) }
+    /// 구성과 카메라는 같은 제안이 정한다. 그 영상에 없는 카메라면 얼굴 영상을, 얼굴 영상도 없으면 첫 카메라를 쓴다(cam은 늘 채워 준다).
+    /// 화면을 채울 소스도 그 영상에 없으면 영상 자신을 쓴다. 채운 소스를 작게 또 얹으라고 하면 그 소스만 보여 준다. 없는 소스의 작은 화면은 뺀다.
+    fn at(&self, t: f64) -> Scene {
+        let none = Scene { id: String::new(), name: String::new(), layout: Layout::ScreenOnly, main: None, cam: None, place: None, scale: None, x: None, y: None, fade: None, transition: None, windows: vec![] };
+        let Some((c, first)) = self.track.get(self.clip(t)).and_then(|c| Some((c, c.first_cam()?))) else { return none };
+        // 자동 제안 위에 직접 지시가 덮어쓴다.
+        let hit = |manual: bool| self.layouts.iter().rev().find(|p| (p.origin == "manual") == manual && t >= p.start && t < p.end && p.layout.is_some());
+        let Some(p) = hit(true).or_else(|| hit(false)) else { return Scene { layout: self.base, cam: Some(first), ..none } };
+        let (l, cam, main) = (p.layout.unwrap_or(self.base), p.cam.filter(|&n| c.cam_path(n).is_some()).unwrap_or(first), p.main.filter(|&n| c.cam_path(n).is_some()));
+        let i = Inset::of(p.place, p.scale, p.x, p.y);
+        let layout = if l == Layout::Pip && main == Some(cam) { Layout::ScreenOnly } else { l };
+        let full = if layout == Layout::FaceFull { Some(cam) } else { main };
+        let mut windows = p.windows.clone();
+        Window::tidy(&mut windows);
+        windows.retain(|w| w.src != full && !(layout == Layout::Pip && w.src == Some(cam)) && w.src.is_none_or(|n| c.cam_path(n).is_some()));
+        windows.truncate(WINDOWS - (layout == Layout::Pip) as usize);
+        Scene { layout, main, cam: Some(cam), place: i.place, scale: i.scale, x: i.x, y: i.y, fade: p.fade.map(|v| v.clamp(0.0, TURN)), transition: turn_of(p.transition.clone()), windows, ..none }
     }
 }
 
@@ -730,7 +1014,7 @@ mod tests {
         p.settings.fill = v(0.0, 1.0);
         p.rank = Some(crate::rank::Rank { title: "제목".into(), items: vec![crate::rank::Ranked { path: "/a/둘.mp4".into(), name: "둘".into(), start: Some(1.5), ..Default::default() }], ..Default::default() });
         p.screen_duration = Some(3600.25);
-        (p.clips.as_mut().unwrap()[0].cams, p.proposals[1].cam) = (vec![Cam { path: "/a/옆.mov".into(), offset: v(-10.0, 10.0), name: lo.then(|| "옆".into()) }], Some(1));
+        (p.clips.as_mut().unwrap()[0].cams, p.proposals[1].cam) = (vec![Cam { path: "/a/옆.mov".into(), offset: v(-10.0, 10.0), name: lo.then(|| "옆".into()), screen: !lo }], Some(1));
         p.words = Some([("/a/화면.mov".to_string(), vec![Spoken { s: -0.02, e: 0.4, t: "안녕".into() }, Spoken { s: 0.4, e: 0.4, t: "네".into() }])].into());
         p
     }
@@ -790,7 +1074,7 @@ mod tests {
     }
     #[test]
     fn 구성마다_카메라를_고른다() {
-        let cam = |n: usize| Cam { path: format!("/a/카메라{n}.mov"), offset: n as f64 / 10.0, name: None };
+        let cam = |n: usize| Cam::new(format!("/a/카메라{n}.mov"), n as f64 / 10.0, None);
         let clip = |id: &str, face: Option<&str>, cams: Vec<Cam>| Clip { id: id.into(), path: format!("/a/{id}.mp4"), face: face.map(Into::into), start: 0.0, end: 10.0, offset: None, volume: None, voice: None, cams };
         let mut p = Project::new("/a/a.mp4", Some("/a/f.mp4"), 30.0, 30.0);
         p.clips = Some(vec![clip("a", Some("/a/f.mp4"), vec![cam(1), cam(2)]), clip("b", None, vec![cam(3)]), clip("c", None, vec![])]);
@@ -820,6 +1104,8 @@ mod tests {
         assert_eq!((&now["clips"], &now["proposals"]), (&was["clips"], &was["proposals"]));
         assert_eq!(p.segments().iter().map(|s| (s.layout, s.cam)).collect::<Vec<_>>(), [(Layout::Pip, 0), (Layout::FaceFull, 0), (Layout::Pip, 0)]);
         assert!(!serde_json::to_string(&Project::new("/a/b.mov", Some("/a/f.mov"), 3.0, 3.0).track()).unwrap().contains("cams"));
+        assert!(!now.as_object().unwrap().contains_key("scenes") && p.segments().iter().all(|s| s.main.is_none() && s.inset == Inset::default() && s.fade.is_none()));
+        assert_eq!(serde_json::to_string(&p.segments()[0]).unwrap(), r#"{"start":0.0,"end":1.0,"layout":"pip","outStart":0.0,"afterCut":false,"beforeCut":false,"clip":0,"run":0,"speed":1.0,"mute":false,"cam":0}"#, "조각도 예전 그대로 적힌다");
         // 손으로 고친 파일: 카메라는 여덟 개까지, 싱크와 번호는 범위 안으로.
         let mut v = was.clone();
         v["clips"][0]["cams"] = (0..12).map(|i| serde_json::json!({ "path": format!("/a/{i}.mov"), "offset": -1e200 })).collect();
@@ -827,6 +1113,242 @@ mod tests {
         let p = Project::load(&serde_json::to_vec(&v).unwrap()).unwrap();
         assert_eq!((p.track()[0].cams.len(), p.track()[0].cams[7].offset, p.proposals[0].cam), (CAMS, -DAY, Some(CAMS)));
         assert!(!p.broken() && Project::load(&serde_json::to_vec(&p).unwrap()) == Some(p));
+    }
+    fn many() -> Project {
+        let mut p = Project::new("/a/a.mp4", Some("/a/f.mp4"), 30.0, 30.0);
+        let clip = |id: &str, face: Option<&str>, cams: Vec<Cam>| Clip { id: id.into(), path: format!("/a/{id}.mp4"), face: face.map(Into::into), start: 0.0, end: 10.0, offset: None, volume: None, voice: None, cams };
+        // a: 얼굴, 둘째 모니터(1번), 휴대폰(2번). b: 카메라 하나(1번). c: 아무것도 없다.
+        p.clips = Some(vec![clip("a", Some("/a/f.mp4"), vec![Cam { screen: true, ..Cam::new("/a/모니터.mov", 0.25, None) }, Cam::new("/a/폰.mov", -0.5, Some("휴대폰".into()))]), clip("b", None, vec![Cam::new("/a/옆.mov", 0.0, None)]), clip("c", None, vec![])]);
+        p
+    }
+    #[test]
+    fn 화면을_채울_소스와_작은_화면의_자리를_구간마다_정한다() {
+        let mut p = many();
+        let scene = |l, main, cam| Scene::new("", l, main, cam);
+        p.apply_scene(&scene(Layout::Pip, Some(1), Some(2)), 1.0, 2.0);
+        p.apply_scene(&Scene { place: Some(Place::TopLeft), scale: Some(5.0), x: Some(-3.0), fade: Some(9.0), ..scene(Layout::Pip, Some(1), Some(2)) }, 2.0, 3.0);   // 소스는 같고 자리만 다르다
+        p.apply_scene(&scene(Layout::Pip, Some(2), Some(2)), 3.0, 4.0);        // 채운 소스를 작게 또 얹으면 그 소스만 보여 준다
+        p.apply_scene(&scene(Layout::ScreenOnly, Some(7), Some(0)), 4.0, 5.0);   // 없는 소스: 영상 자신
+        p.apply_scene(&scene(Layout::FaceFull, Some(0), Some(1)), 5.0, 6.0);
+        p.apply_scene(&scene(Layout::ScreenOnly, Some(1), None), 8.0, 22.0);   // 둘째 영상의 1번은 카메라고, 셋째 영상에는 없다
+        let got: Vec<_> = p.segments().iter().map(|s| (s.start, s.end, s.layout, s.cam, s.main)).collect();
+        assert_eq!(got, [(0.0, 1.0, Layout::Pip, 0, None), (1.0, 2.0, Layout::Pip, 2, Some(1)), (2.0, 3.0, Layout::Pip, 2, Some(1)), (3.0, 4.0, Layout::ScreenOnly, 2, Some(2)), (4.0, 5.0, Layout::ScreenOnly, 0, None),
+            (5.0, 6.0, Layout::FaceFull, 1, Some(0)), (6.0, 8.0, Layout::Pip, 0, None), (8.0, 10.0, Layout::ScreenOnly, 0, Some(1)), (10.0, 20.0, Layout::ScreenOnly, 1, Some(1)), (20.0, 30.0, Layout::ScreenOnly, 0, None)]);
+        let s = p.segments();
+        assert_eq!((s[1].inset, s[1].fade), (Inset::default(), None));
+        assert_eq!((s[2].inset, s[2].fade), (Inset { place: Some(Place::TopLeft), scale: Some(0.9), x: Some(0.0), y: None }, Some(2.0)), "쓸 수 있는 범위로 맞춘다");
+        let v = serde_json::to_value(&s).unwrap();
+        assert_eq!((v[0].get("main"), v[0].get("place"), v[0].get("fade"), &v[2]["main"], &v[2]["place"], &v[2]["scale"], &v[2]["fade"]), (None, None, None, &serde_json::json!(1), &serde_json::json!("topLeft"), &serde_json::json!(0.9), &serde_json::json!(2.0)));
+        // 0번 카메라는 적지 않고, 나머지 값은 그대로 제안에 적힌다. 영상을 옮기고 복사해도 따라간다.
+        let q = p.proposals.iter().find(|q| q.start == 5.0).unwrap();
+        assert_eq!((q.main, q.cam, q.origin.as_str(), q.status), (Some(0), Some(1), "manual", Status::Accepted));
+        let board = p.copy_range(1.0, 3.0);
+        assert_eq!(board.items.iter().map(|q| (q.main, q.cam, q.place)).collect::<Vec<_>>(), [(Some(1), Some(2), None), (Some(1), Some(2), Some(Place::TopLeft))]);
+        // 자동 제안의 값도 쓰이고, 직접 지시가 그 위를 덮는다.
+        let mut auto = Proposal::new(Kind::Layout, 6.0, 8.0); (auto.layout, auto.main) = (Some(Layout::ScreenOnly), Some(2));
+        p.proposals.push(auto);
+        assert_eq!(p.segments().iter().find(|s| s.start == 6.0).map(|s| (s.layout, s.main)), Some((Layout::ScreenOnly, Some(2))));
+    }
+    #[test]
+    fn 장면을_여기부터_적용한다() {
+        let mut p = many();
+        assert_eq!((p.scene_span(3.0), p.scene_span(12.0), p.scene_span(-5.0), p.scene_span(99.0)), ((3.0, 10.0), (12.0, 20.0), (0.0, 10.0), (30.0, 30.0)), "그 영상의 끝까지");
+        p.set_layout(6.0, 8.0, Layout::FaceFull, None);
+        let mut auto = Proposal::new(Kind::Layout, 4.0, 5.0); auto.layout = Some(Layout::ScreenOnly);
+        let mut no = Proposal::manual(Kind::Layout, 4.5, 5.0); (no.layout, no.status) = (Some(Layout::ScreenOnly), Status::Rejected);
+        p.proposals.extend([auto, no]);
+        assert_eq!((p.scene_span(3.0), p.scene_span(6.0), p.scene_span(7.0), p.scene_span(5.97)), ((3.0, 6.0), (6.0, 10.0), (7.0, 10.0), (5.97, 10.0)), "다음 직접 지시 앞까지. 자동 제안과 거절한 것은 세지 않는다");
+        // 구간 안에서 적용하면 그 구간의 앞은 남고 뒤는 새 장면이 된다(재생하면서 바꾸기).
+        let scene = Scene { fade: Some(0.0), ..Scene::new("폰 크게", Layout::FaceFull, None, Some(2)) };
+        let (a, b) = p.scene_span(7.0);
+        let id = p.apply_scene(&scene, a, b);
+        let manual: Vec<_> = p.proposals.iter().filter(|q| q.origin == "manual" && q.active()).map(|q| (q.start, q.end, q.cam, q.fade)).collect();
+        assert_eq!(manual, [(6.0, 7.0, None, None), (7.0, 10.0, Some(2), Some(0.0))]);
+        assert!(p.proposals.iter().any(|q| q.id == id && q.note == "직접 지정"));
+        // 한가운데에 넣으면 앞뒤가 나뉜다.
+        p.apply_scene(&Scene::new("", Layout::Pip, Some(1), None), 8.0, 9.0);
+        assert_eq!(p.segments().iter().filter(|s| s.start >= 6.0 && s.end <= 10.0).map(|s| (s.start, s.layout, s.cam, s.main, s.fade)).collect::<Vec<_>>(), [(6.0, Layout::FaceFull, 0, None, None), (7.0, Layout::FaceFull, 2, None, Some(0.0)), (8.0, Layout::Pip, 0, Some(1), None), (9.0, Layout::FaceFull, 2, None, Some(0.0))]);
+    }
+    #[test]
+    fn 소스가_여럿이면_기본_장면을_만든다() {
+        let p = many();
+        let got: Vec<_> = p.default_scenes().iter().map(|s| (s.name.clone(), s.layout, s.main, s.cam)).collect();
+        assert_eq!(got, [("화면 1 + 카메라 1".to_string(), Layout::Pip, None, None), ("화면 1".into(), Layout::ScreenOnly, None, None), ("화면 2".into(), Layout::ScreenOnly, Some(1), None), ("화면 1 + 휴대폰".into(), Layout::Pip, None, Some(2)),
+            ("화면 2 + 카메라 1".into(), Layout::Pip, Some(1), None), ("화면 2 + 휴대폰".into(), Layout::Pip, Some(1), Some(2)), ("카메라 1 크게".into(), Layout::FaceFull, None, None), ("휴대폰 크게".into(), Layout::FaceFull, None, Some(2))]);
+        assert!(p.default_scenes().iter().all(|s| s.id.len() == 8 && s.place.is_none() && s.fade.is_none()));
+        // 화면과 카메라를 함께 보여 주는 첫 장면이 맨 앞이다. 얼굴만 있는 녹화는 셋, 소스가 하나뿐이면 없다. 많으면 아홉 개까지만 만든다.
+        assert_eq!(Project::new("/a/s.mp4", Some("/a/f.mp4"), 5.0, 5.0).default_scenes().iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["화면 1 + 카메라 1", "화면 1", "카메라 1 크게"]);
+        assert!(Project::new("/a/s.mp4", None, 5.0, 0.0).default_scenes().is_empty() && Project::new("project-a", None, 0.0, 0.0).default_scenes().is_empty());
+        let mut big = many();
+        big.clips.as_mut().unwrap()[0].cams = (0..8).map(|i| Cam { screen: i < 3, ..Cam::new(format!("/a/{i}.mov"), 0.0, None) }).collect();
+        let names: Vec<_> = big.default_scenes().into_iter().map(|s| s.name).collect();
+        assert_eq!(names, ["화면 1 + 카메라 1", "화면 1", "화면 2", "화면 3", "화면 4", "화면 1 + 카메라 2", "화면 1 + 카메라 3", "화면 1 + 카메라 4", "화면 1 + 카메라 5"]);
+        assert_eq!(Project::source_name(&big.track()[0], Some(8)), "카메라 6");
+    }
+    #[test]
+    fn 장면은_저장되고_없으면_적지_않는다() {
+        let mut p = full(true);
+        assert!(!serde_json::to_string(&p).unwrap().contains("scenes"));
+        p.scenes = vec![Scene::new("화면만", Layout::ScreenOnly, Some(1), None), Scene { place: Some(Place::TopLeft), scale: Some(0.3), x: Some(0.2), y: Some(0.8), fade: Some(0.5), ..Scene::new("둘", Layout::Pip, None, Some(1)) }];
+        (p.proposals[1].main, p.proposals[1].place, p.proposals[1].fade) = (Some(1), Some(Place::TopLeft), Some(0.0));
+        let v = serde_json::to_value(&p).unwrap();
+        assert_eq!((v["scenes"][0].as_object().unwrap().len(), v["scenes"][1].as_object().unwrap().len(), &v["clips"][0]["cams"][0]["screen"], &v["proposals"][1]["main"]), (4, 9, &Value::Null, &serde_json::json!(1)));
+        assert_eq!(Project::load(&serde_json::to_vec(&p).unwrap()), Some(p.clone()));
+        // 손으로 고친 파일: 범위 밖의 숫자와 너무 많은 장면, 깨진 장면.
+        let mut v = v;
+        v["scenes"] = (0..40).map(|i| serde_json::json!({ "id": format!("s{i}"), "name": format!(" {} ", "가".repeat(60)), "layout": "pip", "main": 99, "cam": if i == 0 { 0 } else { 99 }, "scale": 1e9, "x": -4, "y": 7, "fade": 1e9 })).chain([serde_json::json!({ "id": 3 })]).collect();
+        v["proposals"][1]["main"] = 999.into();
+        let q = Project::load(&serde_json::to_vec(&v).unwrap()).unwrap();
+        let s = &q.scenes[0];
+        assert_eq!((q.scenes.len(), s.name.chars().count(), s.main, s.cam, q.scenes[1].cam, s.scale, s.x, s.y, s.fade, q.proposals[1].main), (SCENES, 40, Some(CAMS), None, Some(CAMS), Some(0.9), Some(0.0), Some(1.0), Some(TURN), Some(CAMS)));
+        assert!(!q.broken() && Project::load(&serde_json::to_vec(&q).unwrap()) == Some(q));
+        p.scenes[0].scale = Some(f64::NAN);
+        assert!(p.broken());
+    }
+    #[test]
+    fn 바뀌는_모습은_아는_이름만_받는다() {
+        let mut p = many();
+        assert!(!serde_json::to_string(&p).unwrap().contains("transition") && !serde_json::to_string(&p.segments()).unwrap().contains("transition"), "정하지 않으면 적지 않는다");
+        for (i, name) in TURNS.iter().enumerate() { p.apply_scene(&Scene { fade: Some(0.5), transition: Some(name.to_string()), ..Scene::new("", Layout::ScreenOnly, None, None) }, i as f64, i as f64 + 1.0); }
+        p.scenes = vec![Scene { transition: Some("dip".into()), ..Scene::new("검게", Layout::Pip, None, None) }];
+        let s = p.segments();
+        assert_eq!(s[..4].iter().map(|s| s.transition.as_deref()).collect::<Vec<_>>(), [Some("cross"), Some("dip"), Some("slide"), Some("cut")], "구성이 같아도 바뀌는 모습이 다르면 조각이 나뉜다");
+        let v = serde_json::to_value(&p).unwrap();
+        assert_eq!((&v["proposals"][1]["transition"], &v["scenes"][0]["transition"], &serde_json::to_value(&s).unwrap()[2]["transition"]), (&serde_json::json!("dip"), &serde_json::json!("dip"), &serde_json::json!("slide")));
+        assert_eq!(Project::load(&serde_json::to_vec(&p).unwrap()), Some(p.clone()));
+        // 손으로 고친 파일의 모르는 이름은 없는 것으로 읽는다. 그 구간과 장면은 그대로 남는다.
+        let mut v = v;
+        (v["proposals"][0]["transition"], v["scenes"][0]["transition"]) = ("wipe".into(), "".into());
+        let q = Project::load(&serde_json::to_vec(&v).unwrap()).unwrap();
+        assert_eq!((q.proposals.len(), q.proposals[0].transition.clone(), q.proposals[1].transition.as_deref(), q.scenes[0].transition.clone()), (p.proposals.len(), None, Some("dip"), None));
+        // 저장하지 않고 넣은 값도 조각에는 아는 이름만 나온다.
+        p.proposals[0].transition = Some("wipe".into());
+        assert_eq!(p.segments()[0].transition, None);
+    }
+    fn win(src: Option<usize>, place: Option<Place>) -> Window { Window { src, place, ..Window::default() } }
+    #[test]
+    fn 작은_화면_여럿을_한_목록으로_읽는다() {
+        let mut p = many();
+        // 예전의 작은 화면 하나는 값을 채우지 않고 그대로다. 조각도 예전처럼 적힌다.
+        assert_eq!(p.windows_at(&p.segments()[0]), [win(Some(0), None)]);
+        assert!(!serde_json::to_string(&(&p, p.segments())).unwrap().contains("windows"));
+        let more = vec![win(Some(2), None), win(None, None), win(Some(0), None), win(Some(2), Some(Place::Top)), win(Some(9), None)];
+        p.apply_scene(&Scene { windows: more.clone(), ..Scene::new("", Layout::Pip, Some(1), None) }, 1.0, 2.0);
+        p.apply_scene(&Scene { windows: more[..1].to_vec(), ..Scene::new("", Layout::Pip, Some(1), None) }, 2.0, 3.0);
+        p.apply_scene(&Scene { windows: vec![win(Some(1), None), win(Some(2), None)], ..Scene::new("", Layout::FaceFull, None, Some(2)) }, 3.0, 4.0);
+        p.apply_scene(&Scene { windows: vec![win(Some(1), None)], ..Scene::new("", Layout::ScreenOnly, None, None) }, 9.0, 22.0);
+        let s = p.segments();
+        assert_eq!(s.iter().map(|g| (g.start, g.windows.iter().map(|w| w.src).collect::<Vec<_>>())).collect::<Vec<_>>(), [(0.0, vec![]), (1.0, vec![Some(2), None]), (2.0, vec![Some(2)]), (3.0, vec![Some(1)]), (4.0, vec![]), (9.0, vec![Some(1)]), (10.0, vec![Some(1)]), (20.0, vec![])],
+            "겹치는 것, 그 영상에 없는 것, 화면을 채운 것은 빠지고, 작은 화면이 바뀌는 곳에서 조각이 나뉜다");
+        // 없는 값은 빈 구석과 첫째의 크기로 채운다.
+        let sized = |src, place| Window { scale: Some(0.36), ..win(src, Some(place)) };
+        assert_eq!(p.windows_at(&s[1]), [win(Some(0), None), sized(Some(2), Place::BottomLeft), sized(None, Place::TopRight)]);
+        assert_eq!(p.windows_at(&s[3]), [sized(Some(1), Place::BottomRight)]);
+        // 첫째가 왼쪽 위에 끌려 가 있으면 오른쪽 아래부터, 정해 둔 구석은 비켜서 놓는다.
+        (p.settings.pip_x, p.settings.pip_y) = (Some(0.2), Some(0.2));
+        assert_eq!(p.windows_at(&s[1])[1..].iter().map(|w| w.place).collect::<Vec<_>>(), [Some(Place::BottomRight), Some(Place::BottomLeft)]);
+        let l = windows_of(Layout::Pip, 0, None, &Inset { scale: Some(0.2), ..Inset::default() }, &[win(Some(1), None), win(Some(2), Some(Place::BottomRight)), Window { x: Some(0.9), y: Some(0.1), ..win(Some(3), None) }, win(Some(4), None)], &Settings::default());
+        assert_eq!(l.iter().map(|w| (w.src, w.place, w.scale)).collect::<Vec<_>>(), [(Some(0), None, Some(0.2)), (Some(1), Some(Place::BottomLeft), Some(0.2)), (Some(2), Some(Place::BottomRight), Some(0.2)), (Some(3), None, Some(0.2))], "네 개까지");
+        // 저장하고 읽어도 같다. 너무 많거나 범위 밖이면 다듬고, 숫자가 아닌 값은 저장하지 않는다.
+        p.scenes = vec![Scene { windows: more[..2].to_vec(), ..Scene::new("여럿", Layout::Pip, None, None) }];
+        assert_eq!(Project::load(&serde_json::to_vec(&p).unwrap()), Some(p.clone()).map(|mut p| { for q in &mut p.proposals { Window::tidy(&mut q.windows); } p }));
+        let mut v = serde_json::to_value(&p).unwrap();
+        v["scenes"][0]["windows"] = (0..9).map(|i| serde_json::json!({ "src": i, "scale": 99, "x": -4 })).collect();
+        let q = Project::load(&serde_json::to_vec(&v).unwrap()).unwrap();
+        assert_eq!((q.scenes[0].windows.len(), q.scenes[0].windows[0]), (WINDOWS, Window { src: Some(0), scale: Some(0.9), x: Some(0.0), ..Window::default() }));
+        p.scenes[0].windows[0].x = Some(f64::NAN);
+        assert!(p.broken());
+        // 영상을 옮기고 복사해도 따라간다.
+        assert_eq!(q.copy_range(1.0, 2.0).items[0].windows.len(), q.proposals[0].windows.len());
+    }
+    #[test]
+    fn 작은_화면이_없는_예전_파일은_한_글자도_바뀌지_않는다() {
+        let mut p = full(true);
+        p.scenes = vec![Scene { place: Some(Place::TopLeft), ..Scene::new("둘", Layout::Pip, None, Some(1)) }];
+        let text = serde_json::to_string(&p).unwrap();
+        assert!(!text.contains("windows"));
+        assert_eq!(serde_json::to_string(&Project::load(text.as_bytes()).unwrap()).unwrap(), text);
+    }
+    #[test]
+    fn 소스마다_가득과_작은_창과_숨김을_고른다() {
+        let shown = |p: &Project, t: f64| { let s = p.segments(); let g = s.iter().find(|g| t >= g.start && t < g.end).unwrap().clone(); (if g.layout == Layout::FaceFull { Some(g.cam) } else { g.main }, p.windows_at(&g).iter().map(|w| w.src).collect::<Vec<_>>()) };
+        let none = Inset::default();
+        let mut p = many();
+        let set = |p: &mut Project, src, show| p.set_source(1.0, 5.0, src, show, &none).unwrap();
+        assert_eq!(shown(&p, 2.0), (None, vec![Some(0)]));
+        // 이미 그런 곳은 건드리지 않는다.
+        assert!(!set(&mut p, None, Show::Full) && !set(&mut p, Some(1), Show::Hidden) && p.proposals.is_empty());
+        // 둘째 모니터를 가득: 영상 자신은 숨고 얼굴은 그대로다. 구간 밖은 바뀌지 않는다.
+        assert!(set(&mut p, Some(1), Show::Full));
+        assert_eq!((shown(&p, 2.0), shown(&p, 6.0)), ((Some(1), vec![Some(0)]), (None, vec![Some(0)])));
+        assert_eq!((p.proposals.len(), p.proposals[0].place, p.proposals[0].scale), (1, None, None), "얼굴은 계속 전체 설정을 따른다");
+        // 창을 더한다. 영상 자신도 창이 될 수 있다.
+        set(&mut p, Some(2), Show::Window); set(&mut p, None, Show::Window);
+        assert_eq!(shown(&p, 2.0), (Some(1), vec![Some(0), Some(2), None]));
+        let at = |p: &Project| p.windows_at(&p.segments()[1]).iter().map(|w| (w.src, w.place)).collect::<Vec<_>>();
+        assert_eq!(at(&p), [(Some(0), None), (Some(2), Some(Place::BottomLeft)), (None, Some(Place::TopRight))]);
+        // 첫째를 숨겨도 나머지는 제자리다.
+        set(&mut p, Some(0), Show::Hidden);
+        assert_eq!(at(&p), [(Some(2), Some(Place::BottomLeft)), (None, Some(Place::TopRight))]);
+        // 가득인 것을 숨기면 영상 자신이 채운다. 영상 자신을 숨기면 보이던 작은 화면이, 그것도 없으면 첫 소스가 채운다.
+        set(&mut p, Some(1), Show::Hidden);
+        assert_eq!(shown(&p, 2.0), (None, vec![Some(2)]));
+        set(&mut p, None, Show::Hidden);
+        assert_eq!((shown(&p, 2.0), p.segments()[1].layout), ((Some(2), vec![]), Layout::FaceFull), "카메라가 채우면 얼굴 크게다");
+        set(&mut p, Some(2), Show::Hidden); set(&mut p, None, Show::Hidden);
+        assert_eq!(shown(&p, 2.0), (Some(0), vec![]));
+        // 가득인 것을 작은 창으로 바꾸면 영상 자신이 채운다.
+        set(&mut p, Some(0), Show::Window);
+        assert_eq!(shown(&p, 2.0), (None, vec![Some(0)]));
+        // 자리와 크기를 함께 정한다. 이미 창이면 그 값만 바뀐다.
+        p.set_source(1.0, 5.0, Some(0), Show::Window, &Inset { place: Some(Place::TopLeft), scale: Some(0.5), x: None, y: None }).unwrap();
+        p.set_source(1.0, 5.0, Some(0), Show::Window, &Inset { x: Some(0.3), ..none }).unwrap();
+        assert_eq!(p.windows_at(&p.segments()[1]), [Window { src: Some(0), place: Some(Place::TopLeft), scale: Some(0.5), x: Some(0.3), y: None }]);
+        // 얼굴 설정을 따르던 창이 다른 창 뒤로 가도 자리를 잃지 않는다.
+        let mut q = many();
+        (q.settings.pip_x, q.settings.pip_y) = (Some(0.3), Some(0.4));
+        q.set_source(0.0, 5.0, Some(2), Show::Full, &none).unwrap();
+        assert_eq!(q.windows_at(&q.segments()[0]), [Window { src: Some(0), place: None, scale: Some(0.36), x: Some(0.3), y: Some(0.4) }]);
+        // 구성이 바뀌는 구간이면 저마다의 구성 위에서 바꾸고, 그 소스가 없는 영상은 건너뛴다.
+        let mut q = many();
+        q.apply_scene(&Scene { fade: Some(1.0), ..Scene::new("", Layout::ScreenOnly, None, None) }, 2.0, 4.0);
+        q.set_source(1.0, 15.0, Some(2), Show::Window, &none).unwrap();
+        assert_eq!([1.5, 3.0, 5.0, 12.0].map(|t| shown(&q, t)), [(None, vec![Some(0), Some(2)]), (None, vec![Some(2)]), (None, vec![Some(0), Some(2)]), (None, vec![Some(1)])]);
+        assert_eq!(q.segments().iter().find(|s| s.start == 2.0).unwrap().fade, Some(1.0), "바뀌는 시간은 남는다");
+        assert!(q.proposals.iter().all(|x| x.end <= 10.0));
+        // 네 개까지 띄운다. 넘치면 아무것도 바꾸지 않는다.
+        let mut q = many();
+        q.clips.as_mut().unwrap()[0].cams = (0..6).map(|i| Cam::new(format!("/a/{i}.mov"), 0.0, None)).collect();
+        for n in 1..4 { q.set_source(0.0, 5.0, Some(n), Show::Window, &none).unwrap(); }
+        let was = q.clone();
+        assert!(q.set_source(0.0, 5.0, Some(4), Show::Window, &none).unwrap_err().contains("4개까지") && q == was);
+        assert!(q.set_source(0.0, 5.0, Some(4), Show::Full, &none).unwrap() && shown(&q, 1.0) == (Some(4), vec![Some(0), Some(1), Some(2), Some(3)]));
+        // 아무렇게나 눌러도 가득은 늘 하나고, 빈 화면이 되지 않는다.
+        let mut r = 7u64;
+        for _ in 0..500 {
+            r = r.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            let n = |k: u64, m: u64| ((r >> k) % m) as usize;
+            let (a, src, show) = (n(20, 80) as f64 / 10.0, [None, Some(0), Some(1), Some(2)][n(30, 4)], [Show::Full, Show::Window, Show::Hidden][n(40, 3)]);
+            p.set_source(a, a + 2.0, src, show, &none).unwrap();
+            let (full, wins) = shown(&p, a + 1.0);
+            let state = if full == src { Show::Full } else if wins.contains(&src) { Show::Window } else { Show::Hidden };
+            assert!(state == show && !wins.contains(&full), "{src:?} {show:?} {full:?} {wins:?}");
+        }
+    }
+    #[test]
+    fn 촬영_중에_바꾼_장면은_승인해야_들어간다() {
+        let mut p = many();
+        let scene = |l, cam| Scene::new("", l, None, cam);
+        p.proposals.push(Proposal::scene(&scene(Layout::ScreenOnly, None), LIVE, Status::Accepted, 0.0, 30.0));
+        p.proposals.push(Proposal::scene(&scene(Layout::FaceFull, Some(2)), LIVE, Status::Pending, 3.0, 6.0));
+        let mut auto = Proposal::new(Kind::Layout, 5.0, 8.0); auto.layout = Some(Layout::Pip);
+        p.proposals.push(auto);
+        let look = |p: &Project| p.segments().iter().take_while(|s| s.start < 10.0).map(|s| (s.start, s.layout)).collect::<Vec<_>>();
+        assert_eq!(look(&p), [(0.0, Layout::ScreenOnly), (5.0, Layout::Pip), (8.0, Layout::ScreenOnly)]);
+        assert_eq!((p.scene_span(1.0), p.take_live(), p.take_live(), p.scene_span(1.0)), ((1.0, 10.0), 1, 0, (1.0, 3.0)));
+        assert_eq!(look(&p), [(0.0, Layout::ScreenOnly), (3.0, Layout::FaceFull), (6.0, Layout::Pip), (8.0, Layout::ScreenOnly)]);
+        p.review(Status::Pending, |q| q.start == 3.0);
+        assert_eq!(look(&p).len(), 3, "다시 대기로 돌리면 빠진다");
     }
     #[test]
     fn 길이를_모르면_영상에서_다시_센다() {

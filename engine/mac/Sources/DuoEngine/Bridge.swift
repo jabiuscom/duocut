@@ -226,7 +226,8 @@ private func run(_ op: String, _ data: Data, _ hook: Hook) async throws -> Any {
         return out
     case "compare":   // Rust 계산이 이 엔진과 같은지 맞춰 볼 때만 쓴다
         let p = try project()
-        return ["segments": p.segments().map { ["start": $0.start, "end": $0.end, "layout": $0.layout.rawValue, "outStart": $0.outStart, "afterCut": $0.afterCut, "beforeCut": $0.beforeCut, "clip": $0.clip, "run": $0.run, "speed": $0.speed, "mute": $0.mute, "cam": $0.cam] as [String: Any] },
+        return ["segments": p.segments().map { ["start": $0.start, "end": $0.end, "layout": $0.layout.rawValue, "outStart": $0.outStart, "afterCut": $0.afterCut, "beforeCut": $0.beforeCut, "clip": $0.clip, "run": $0.run, "speed": $0.speed, "mute": $0.mute, "cam": $0.cam, "main": $0.main ?? NSNull() as Any, "place": $0.place?.rawValue ?? NSNull() as Any, "scale": $0.scale ?? NSNull() as Any, "x": $0.x ?? NSNull() as Any, "y": $0.y ?? NSNull() as Any, "fade": $0.fade ?? NSNull() as Any, "transition": $0.transition ?? NSNull() as Any, "windows": $0.windows.isEmpty ? NSNull() : plain($0.windows)] as [String: Any] },
+                "windows": p.segments().map { plain($0.windowsAt(p.settings)) },
                 "tokens": p.tokens().map { ["start": $0.start, "end": $0.end, "text": $0.text, "cut": $0.cut, "word": $0.word < 0 ? NSNull() : $0.word as Any, "clip": $0.clip] as [String: Any] },
                 "layers": plain(p.spokenLayers)]
     case "compareEdit":
@@ -300,15 +301,21 @@ private func source(_ segs: [Segment], _ o: Double) -> Double {
 /// 누르기는 아래 화면(웹)으로 넘기고 그림만 보여 준다.
 private final class StageView: AVPlayerView { override func hitTest(_ point: NSPoint) -> NSView? { nil } }
 
+/// 미리보기가 보이는 자리. 보기를 키우면 그림이 이보다 커지고, 넘치는 곳은 잘린다.
+private final class PortView: NSView { override var isFlipped: Bool { true }; override func hitTest(_ point: NSPoint) -> NSView? { nil } }
+
 /// 고른 것의 테두리와 안내선. 영상이 화면(웹)보다 위에 있어서 여기서 그린다.
 private final class MarkView: NSView {
     struct Mark: Decodable { var x = 0.0, y = 0.0, w = 0.0, h = 0.0; var handles = false; var guides: [String] = [] }
     var mark: Mark? { didSet { needsDisplay = true } }
+    /// 그림이 놓인 자리(이 뷰 안에서). 테두리는 그림 밖으로 나간 손잡이까지 그린다
+    var pic = NSRect.zero { didSet { if pic != oldValue { needsDisplay = true } } }
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func draw(_ dirty: NSRect) {
         guard let m = mark else { return }
-        let W = bounds.width, H = bounds.height, accent = NSColor(red: 0x21 / 255, green: 0xcc / 255, blue: 0xd6 / 255, alpha: 1)
+        let W = pic.width, H = pic.height, accent = NSColor(red: 0x21 / 255, green: 0xcc / 255, blue: 0xd6 / 255, alpha: 1)
+        let move = NSAffineTransform(); move.translateX(by: pic.minX, yBy: pic.minY); move.concat()
         accent.setStroke()
         for g in m.guides {
             let l = NSBezierPath(); l.lineWidth = 1
@@ -331,6 +338,7 @@ private final class MarkView: NSView {
     let player = AVPlayer()
     let view = StageView()
     let marks = MarkView()
+    let port = PortView()
     private var shown: Built?
     private var segments: [Segment] = []
     private var generation = 0
@@ -342,7 +350,7 @@ private final class MarkView: NSView {
     }
     var error = ""
 
-    init() { view.player = player; view.controlsStyle = .none; view.allowsVideoFrameAnalysis = false; marks.autoresizingMask = [.width, .height]; view.addSubview(marks) }
+    init() { view.player = player; view.controlsStyle = .none; view.allowsVideoFrameAnalysis = false; port.clipsToBounds = true; port.addSubview(view); port.addSubview(marks) }
 
     func seek(_ t: Double, out: Bool = false) { wanted = (t, out); player.seek(to: place, toleranceBefore: .zero, toleranceAfter: .zero) }
     var time: Double { let o = player.currentTime().seconds; return o.isFinite ? source(segments, o) : 0 }
@@ -400,17 +408,19 @@ private final class MarkView: NSView {
     }
 }
 
-/// 창(NSView) 위의 자리(왼쪽 위 기준)에 미리보기를 올린다. 크기가 0이면 감춘다.
-@_cdecl("duo_stage_place") public func duoStagePlace(_ parent: UnsafeMutableRawPointer, _ x: Double, _ y: Double, _ w: Double, _ h: Double) {
+/// 창(NSView) 위의 자리(왼쪽 위 기준)에 미리보기를 올린다. x, y, w, h는 그림의 자리고 v로 시작하는 것은 보이는 자리다. 크기가 0이면 감춘다.
+@_cdecl("duo_stage_place") public func duoStagePlace(_ parent: UnsafeMutableRawPointer, _ x: Double, _ y: Double, _ w: Double, _ h: Double, _ vx: Double, _ vy: Double, _ vw: Double, _ vh: Double) {
     let box = Unmanaged<NSView>.fromOpaque(parent).takeUnretainedValue()
     MainActor.assumeIsolated {
-        let v = Stage.shared.view
+        let s = Stage.shared, v = s.port
         if v.superview !== box { box.addSubview(v, positioned: .above, relativeTo: nil) }
-        v.isHidden = w < 1 || h < 1
+        v.isHidden = w < 1 || h < 1 || vw < 1 || vh < 1
         // 화면(웹)의 y는 제목줄 아래에서 시작한다. 창 전체를 기준으로 한 자리로 바꾼다.
         let bar = box.window.map { max(0, box.bounds.height - $0.contentLayoutRect.height) } ?? 0
-        v.frame = NSRect(x: x, y: box.isFlipped ? y + bar : box.bounds.height - bar - y - h, width: w, height: h)
-        Stage.shared.marks.frame = v.bounds
+        v.frame = NSRect(x: vx, y: box.isFlipped ? vy + bar : box.bounds.height - bar - vy - vh, width: vw, height: vh)
+        let pic = NSRect(x: x - vx, y: y - vy, width: w, height: h)
+        s.view.frame = pic
+        (s.marks.frame, s.marks.pic) = (v.bounds, pic)
     }
 }
 /// 고른 것의 테두리. 빈 값이면 지운다.

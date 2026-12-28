@@ -295,6 +295,160 @@ fn 얼굴을_고르고_바꾸고_뺀다() {
     assert!(t.contains("빠진 채로 보입니다: 얼굴 하나.mov") && !t.contains("되지 않습니다") && shot(&c).is_ok(), "{t}");
 }
 
+/// 소스가 여럿인 녹화: 기본 장면이 한 번 생기고, 장면을 만들어 넣고, 구간마다 화면을 채울 소스와 작은 화면의 자리·바뀌는 시간을 정한다.
+#[test]
+fn 소스와_장면을_도구로_다룬다() {
+    let (c, _said, dir) = begin("scenes");
+    let at = |f: &str| dir.join("recordings").join(f);
+    for f in ["강의 화면.mov", "강의 얼굴.mov", "모니터.mov", "옆.mov"] { video(&c, &at(f)); }
+    open(&c, &at("강의 화면.mov"));
+    let names = |c: &Arc<Core>| c.project().unwrap().scenes.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&c), ["화면 1 + 카메라 1", "화면 1", "카메라 1 크게"], "얼굴이 있는 새 편집에는 기본 장면이 생긴다");
+    // 장면이 있으면 소스를 더 붙여도 건드리지 않는다. 이름과 '화면 영상'은 붙여 둔 소스에만 정한다.
+    ok(&c, "add_camera", json!({ "path": at("모니터.mov"), "offset": 0 }));
+    ok(&c, "add_camera", json!({ "path": at("옆.mov"), "offset": 0, "name": "옆" }));
+    assert_eq!(names(&c).len(), 3);
+    ok(&c, "edit_camera", json!({ "cam": 1, "screen": true }));
+    let cams = |c: &Arc<Core>| c.view()["clips"][0]["cameras"].as_array().unwrap().iter().map(|x| format!("{} {} {}", x["number"], x["label"].as_str().unwrap(), x["screen"])).collect::<Vec<_>>();
+    assert_eq!(cams(&c), ["0 카메라 1 false", "1 화면 2 true", "2 옆 false"]);
+    ok(&c, "edit_camera", json!({ "cam": 1, "name": " 둘째 모니터 " }));
+    assert_eq!(cams(&c)[1], "1 둘째 모니터 true");
+    for (tool, a, why) in [("edit_camera", json!({ "cam": 0, "name": "나" }), "0번은 얼굴 영상"), ("edit_camera", json!({ "cam": 5, "screen": true }), "그런 카메라가 없습니다"), ("edit_camera", json!({ "name": "x" }), "cam"),
+        ("set_layout", json!({ "start": 1, "end": 2, "layout": "pip", "main": 7 }), "7번 소스가 없습니다"), ("set_layout", json!({ "start": 1, "end": 2, "layout": "pip", "main": -1 }), "0 이상의 정수"), ("set_layout", json!({ "start": 1, "end": 2, "layout": "pip", "place": "어디" }), "place"),
+        ("apply_scene", json!({}), "id나 name"), ("apply_scene", json!({ "name": "없는 장면" }), "그런 장면이 없습니다"), ("save_scene", json!({ "layout": "pip" }), "이름을 적어"), ("save_scene", json!({ "name": "x" }), "layout"), ("save_scene", json!({ "id": "x", "name": "y" }), "그런 장면이 없습니다"), ("remove_scene", json!({ "id": "x" }), "그런 장면이 없습니다")] { let e = err(&c, tool, a.clone()); assert!(e.contains(why), "{tool} {a}: {e}"); }
+    // 기본 장면은 없는 것만 더한다: 화면마다, 화면과 카메라마다, 카메라마다.
+    assert!(ok(&c, "default_scenes", json!({})).contains("5개"));
+    let all = names(&c);
+    assert!(all.len() == 8 && ["둘째 모니터", "화면 1 + 옆", "둘째 모니터 + 카메라 1", "둘째 모니터 + 옆", "옆 크게"].iter().all(|n| all.iter().any(|x| x == n)), "{all:?}");
+    assert!(err(&c, "default_scenes", json!({})).contains("더 만들 기본 장면이 없습니다"));
+    let listed: Value = serde_json::from_str(&ok(&c, "list_scenes", json!({}))).unwrap();
+    assert!(listed.as_array().unwrap().len() == 8 && listed[0]["number"] == 1 && listed[0]["name"] == "화면 1 + 카메라 1" && listed[0]["layout"] == "pip", "{listed}");
+    // 장면을 재생 위치부터 넣는다: 끝은 그 영상의 끝이거나, 직접 정해 둔 다음 구성의 앞이다. 넣어도 재생 위치는 그대로다.
+    c.seek(10.0);
+    assert!(ok(&c, "apply_scene", json!({ "name": "둘째 모니터 + 옆" })).contains("10.00~600.00초"));
+    ok(&c, "set_layout", json!({ "start": 100, "end": 200, "layout": "screenOnly" }));
+    c.seek(50.0);
+    let big = c.project().unwrap().scenes.iter().find(|s| s.name == "옆 크게").unwrap().id.clone();
+    assert!(ok(&c, "apply_scene", json!({ "id": big })).contains("50.00~100.00초"));
+    assert!(ok(&c, "apply_scene", json!({ "id": big, "start": 400, "end": 410 })).contains("400.00~410.00초"));
+    let segs = |c: &Arc<Core>| c.view()["segments"].as_array().unwrap().iter().map(|s| format!("{}~{} {} {} {}", s["start"], s["end"], s["layout"].as_str().unwrap(), s["main"], s["cam"])).collect::<Vec<_>>();
+    assert_eq!(segs(&c), ["0.0~10.0 pip null 0", "10.0~50.0 pip 1 2", "50.0~100.0 faceFull null 2", "100.0~200.0 screenOnly null 0", "200.0~400.0 pip 1 2", "400.0~410.0 faceFull null 2", "410.0~600.0 pip 1 2"]);
+    c.seek(600.0);
+    assert!(err(&c, "apply_scene", json!({ "id": big })).contains("넣을 자리가 없습니다"));
+    // 화면 구성에 직접 적는다. 범위를 넘는 값은 다듬고, 시작과 끝을 주지 않으면 재생 위치부터다.
+    c.seek(300.0);
+    ok(&c, "set_layout", json!({ "layout": "pip", "main": 1, "cam": 2, "place": "topLeft", "scale": 5, "fade": 9 }));
+    let item = |c: &Arc<Core>| c.project().unwrap().proposals.into_iter().find(|q| q.kind == Kind::Layout && q.start == 300.0).unwrap();
+    let q = item(&c);
+    assert_eq!((q.end, q.main, q.cam, q.place, q.scale, q.fade), (400.0, Some(1), Some(2), Some(duocut_core::Place::TopLeft), Some(0.9), Some(2.0)));
+    let seg = c.view()["segments"].as_array().unwrap().iter().find(|s| s["start"] == 300.0).cloned().unwrap();
+    assert!(seg["main"] == 1 && seg["place"] == "topLeft" && seg["scale"] == 0.9 && seg["fade"] == 2.0, "{seg}");
+    ok(&c, "update_layer", json!({ "id": q.id, "x": 0.3, "y": 2, "scale": 0.01, "main": 0, "fade": 0, "layout": "pip" }));
+    let q = item(&c);
+    assert_eq!((q.main, q.x, q.y, q.scale, q.fade, q.place.is_some()), (Some(0), Some(0.3), Some(1.0), Some(0.1), Some(0.0), true));
+    ok(&c, "update_layer", json!({ "id": q.id, "place": "bottom" }));
+    assert_eq!((item(&c).x, item(&c).y, item(&c).place), (None, None, Some(duocut_core::Place::Bottom)), "구석을 고르면 끌어 둔 자리는 지운다");
+    ok(&c, "update_layer", json!({ "id": q.id, "clear": ["main", "fade", "scale", "place", "position"], "layout": "screenOnly" }));
+    let q = item(&c);
+    assert_eq!((q.main, q.fade, q.scale, q.place, q.layout), (None, None, None, None, Some(duocut_core::Layout::ScreenOnly)));
+    assert!(err(&c, "update_layer", json!({ "id": q.id, "clear": ["모두"] })).contains("clear에 그런 이름은 없습니다") && err(&c, "update_layer", json!({ "id": q.id, "main": 6 })).contains("6번 소스가 없습니다"));
+    // 바뀌는 모습: 아는 이름만 받고, 상태에도 나온다. 비우면 정하지 않은 것이 된다.
+    ok(&c, "update_layer", json!({ "id": q.id, "transition": "dip", "fade": 1 }));
+    assert_eq!((item(&c).transition.as_deref(), item(&c).fade), (Some("dip"), Some(1.0)));
+    let v = c.view();
+    assert!(v["segments"].as_array().unwrap().iter().any(|s| s["start"] == 300.0 && s["transition"] == "dip") && v["project"]["proposals"].as_array().unwrap().iter().any(|x| x["id"] == json!(q.id) && x["transition"] == "dip"));
+    for (tool, a) in [("update_layer", json!({ "id": q.id, "transition": "wipe" })), ("set_layout", json!({ "layout": "pip", "transition": "wipe" })), ("save_scene", json!({ "name": "x", "layout": "pip", "transition": "" }))] { let e = err(&c, tool, a); assert!(e.contains("바뀌는 모습에 그런 이름은 없습니다") && e.contains("cross, dip, slide, cut"), "{tool}: {e}"); }
+    ok(&c, "update_layer", json!({ "id": q.id, "clear": ["transition", "fade"] }));
+    assert_eq!((item(&c).transition, item(&c).fade), (None, None));
+    let cap = ok(&c, "add_text", json!({ "text": "글", "start": 1, "end": 2 }));
+    let cap = cap.split("id ").nth(1).unwrap().trim_end_matches(')').to_string();
+    assert!(err(&c, "update_layer", json!({ "id": cap, "transition": "dip" })).contains("화면 구성에만 쓸 수 있는 값입니다: transition"));
+    assert!(err(&c, "update_layer", json!({ "id": cap, "main": 1 })).contains("화면 구성에만 쓸 수 있는 값입니다: main"));
+    // 장면을 만들고, 고치고, 차례를 바꾸고, 지운다.
+    let r = ok(&c, "save_scene", json!({ "name": " 내 장면 ", "layout": "pip", "main": 1, "cam": 2, "scale": 0.3, "x": 0.5, "y": 0.5, "fade": 0, "transition": "slide", "number": 1 }));
+    let mine = r.split("id ").nth(1).unwrap().trim_end_matches(')').to_string();
+    let sc = c.project().unwrap().scenes[0].clone();
+    assert_eq!((sc.id.as_str(), sc.name.as_str(), sc.main, sc.cam, sc.scale, sc.x, sc.fade, sc.transition.as_deref()), (mine.as_str(), "내 장면", Some(1), Some(2), Some(0.3), Some(0.5), Some(0.0), Some("slide")));
+    ok(&c, "save_scene", json!({ "id": mine, "name": "바꾼 장면", "clear": ["scale", "position", "transition"], "number": 3 }));
+    assert_eq!(c.project().unwrap().scenes[2].transition, None);
+    let sc = c.project().unwrap().scenes[2].clone();
+    assert_eq!((sc.name.as_str(), sc.main, sc.scale, sc.x, sc.y, c.project().unwrap().scenes.len()), ("바꾼 장면", Some(1), None, None, None, 9));
+    let told: Value = serde_json::from_str(&ok(&c, "get_state", json!({}))).unwrap();
+    assert!(told["project"]["scenes"][2]["name"] == "바꾼 장면" && told["clips"][0]["cameras"][1]["screen"] == true && told["segments"].as_array().unwrap().iter().any(|s| s[0] == 10.0 && s[4] == 2 && s[5] == 1), "{told}");
+    // 소스를 빼면 뒤 번호가 당겨진다: 구성과 장면에 적힌 main과 cam도 함께.
+    ok(&c, "remove_camera", json!({ "cam": 1 }));
+    let p = c.project().unwrap();
+    let first = p.proposals.iter().find(|q| q.kind == Kind::Layout && q.start == 10.0).unwrap();
+    assert_eq!((first.main, first.cam, p.scenes[2].main, p.scenes[2].cam), (None, Some(1), None, Some(1)));
+    ok(&c, "remove_scene", json!({ "id": mine }));
+    assert_eq!(c.project().unwrap().scenes.len(), 8);
+    // 껐다 켜도 장면은 그대로고, 다 지운 장면이 다시 열 때 되살아나지 않는다.
+    c.flush().unwrap();
+    let (c2, _) = again(&dir);
+    open(&c2, &at("강의 화면.mov"));
+    assert_eq!(c2.project().unwrap().scenes, c.project().unwrap().scenes);
+    for s in c2.project().unwrap().scenes { ok(&c2, "remove_scene", json!({ "id": s.id })); }
+    c2.flush().unwrap();
+    let (c3, _) = again(&dir);
+    open(&c3, &at("강의 화면.mov"));
+    assert!(c3.project().unwrap().scenes.is_empty() && !fs::read_to_string(c3.file(&text(&at("강의 화면.mov")))).unwrap().contains("\"scenes\""));
+}
+/// 소스마다 가득·작은 창·숨김을 고르고, 작은 화면을 여럿 띄운다. 화면을 채우는 것은 늘 하나다.
+#[test]
+fn 소스_하나의_모습만_도구로_바꾼다() {
+    let (c, _said, dir) = begin("sources");
+    let at = |f: &str| dir.join("recordings").join(f);
+    for f in ["강의 화면.mov", "강의 얼굴.mov", "모니터.mov", "옆.mov"] { video(&c, &at(f)); }
+    open(&c, &at("강의 화면.mov"));
+    ok(&c, "add_camera", json!({ "path": at("모니터.mov"), "offset": 0 }));
+    ok(&c, "add_camera", json!({ "path": at("옆.mov"), "offset": 0 }));
+    ok(&c, "edit_camera", json!({ "cam": 1, "screen": true }));
+    // 시간마다: 채우는 소스 | 작은 화면들. 0은 얼굴, x는 영상 자신이다.
+    let look = |c: &Arc<Core>, t: f64| { let p = c.project().unwrap(); let g = p.segments().into_iter().find(|g| t >= g.start && t < g.end).unwrap(); let n = |x: Option<usize>| x.map_or("x".into(), |n| n.to_string());
+        format!("{}|{}", n(if g.layout == duocut_core::Layout::FaceFull { Some(g.cam) } else { g.main }), p.windows_at(&g).iter().map(|w| n(w.src)).collect::<Vec<_>>().join(" ")) };
+    assert_eq!(look(&c, 5.0), "x|0");
+    assert!(ok(&c, "set_source", json!({ "start": 10, "end": 20, "src": 1, "show": "full" })).contains("소스를 바꿨습니다"));
+    assert_eq!((look(&c, 5.0), look(&c, 15.0), look(&c, 25.0)), ("x|0".into(), "1|0".into(), "x|0".into()));
+    ok(&c, "set_source", json!({ "start": 10, "end": 20, "src": 2, "show": "window", "place": "topLeft", "scale": 9 }));
+    ok(&c, "set_source", json!({ "start": 10, "end": 20, "show": "window" }));
+    assert_eq!(look(&c, 15.0), "1|0 2 x");
+    let g = c.view()["segments"].as_array().unwrap().iter().find(|s| s["start"] == 10.0).cloned().unwrap();
+    assert!(g["windows"].as_array().unwrap().len() == 2 && g["windows"][0]["src"] == 2 && g["windows"][0]["place"] == "topLeft" && g["windows"][0]["scale"] == 0.9 && g["windows"][1].get("src").is_none(), "{g}");
+    let told: Value = serde_json::from_str(&ok(&c, "get_state", json!({}))).unwrap();
+    assert!(told["segments"].as_array().unwrap().iter().any(|s| s[0] == 10.0 && s[5] == 1 && s[6].as_array().is_some_and(|l| l.len() == 2 && l[0]["src"] == 2)), "{told}");
+    // 채우던 것을 숨기면 영상 자신이 채운다. 이미 그런 것은 바꾸지 않는다.
+    ok(&c, "set_source", json!({ "start": 10, "end": 20, "src": 1, "show": "hidden" }));
+    assert_eq!(look(&c, 15.0), "x|0 2");
+    let was = c.project().unwrap();
+    assert!(ok(&c, "set_source", json!({ "start": 10, "end": 20, "src": 1, "show": "hidden" })).contains("이미 그렇게") && c.project().unwrap() == was);
+    for (a, why) in [(json!({ "start": 1, "end": 2, "src": 7, "show": "full" }), "7번 소스가 없습니다"), (json!({ "start": 1, "end": 2, "src": -1, "show": "full" }), "0 이상의 정수"), (json!({ "start": 1, "end": 2, "src": 1, "show": "크게" }), "show는 full, window, hidden"), (json!({ "start": 1, "end": 1, "src": 1, "show": "full" }), "구간이 너무 짧"), (json!({ "start": 1, "end": 2, "src": 1, "show": "window", "place": "어디" }), "place")] { let e = err(&c, "set_source", a.clone()); assert!(e.contains(why), "{a}: {e}"); }
+    // 시작과 끝을 주지 않으면 재생 위치부터 다음 구성 앞까지다.
+    c.seek(3.0);
+    ok(&c, "set_source", json!({ "src": 0, "show": "full" }));
+    assert_eq!((look(&c, 2.0), look(&c, 4.0), look(&c, 9.5), look(&c, 15.0)), ("x|0".into(), "0|".into(), "0|".into(), "x|0 2".into()));
+    // 여러 개를 한 번에 적는다. 장면에도 적고, clear로 비운다.
+    let many = json!([{ "src": 2 }, { "src": null, "x": 0.5, "y": 2 }]);
+    ok(&c, "set_layout", json!({ "start": 30, "end": 40, "layout": "pip", "main": 1, "windows": many }));
+    assert_eq!(look(&c, 35.0), "1|0 2 x");
+    let q = c.project().unwrap().proposals.into_iter().find(|q| q.kind == Kind::Layout && q.start == 30.0).unwrap();
+    assert_eq!(q.windows.iter().map(|w| (w.src, w.x, w.y)).collect::<Vec<_>>(), [(Some(2), None, None), (None, Some(0.5), Some(1.0))]);
+    ok(&c, "update_layer", json!({ "id": q.id, "windows": [{ "src": 2, "place": "top" }] }));
+    assert_eq!(look(&c, 35.0), "1|0 2");
+    ok(&c, "update_layer", json!({ "id": q.id, "clear": ["windows"] }));
+    assert_eq!(look(&c, 35.0), "1|0");
+    let sid = ok(&c, "save_scene", json!({ "name": "모두", "layout": "faceFull", "windows": many })).split("id ").nth(1).unwrap().trim_end_matches(')').to_string();
+    ok(&c, "apply_scene", json!({ "id": sid, "start": 50, "end": 60 }));
+    assert_eq!(look(&c, 55.0), "0|2 x");
+    for (a, why) in [(json!([{ "src": 9 }]), "9번 소스가 없습니다"), (json!([{ "src": 1 }, { "src": 1 }]), "서로 다른 소스"), (json!("x"), "windows"), (json!([{ "src": 0 }, { "src": 1 }, { "src": 2 }, { "src": 3 }, {}]), "4개까지")] { let e = err(&c, "set_layout", json!({ "start": 1, "end": 2, "layout": "pip", "windows": a })); assert!(e.contains(why), "{a}: {e}"); }
+    // 1번 소스를 빼면 작은 화면의 번호도 당겨진다.
+    ok(&c, "remove_camera", json!({ "cam": 1 }));
+    assert_eq!((look(&c, 15.0), look(&c, 55.0)), ("x|0 1".into(), "0|1 x".into()));
+    assert_eq!(c.project().unwrap().scenes.iter().find(|x| x.id == sid).unwrap().windows.iter().map(|w| w.src).collect::<Vec<_>>(), [Some(1), None]);
+    // 소스가 하나뿐인 영상에서는 바꿀 것이 없다.
+    video(&c, &at("혼자.mov"));
+    open(&c, &at("혼자.mov"));
+    assert!(err(&c, "set_source", json!({ "start": 1, "end": 2, "show": "full" })).contains("소스가 하나뿐"));
+}
 /// 카메라 여러 대로 찍은 녹화: 붙이고, 구간마다 고르고, 빼고, 파일이 없어지면 알리고 다시 잇는다.
 #[test]
 fn 카메라를_붙이고_고르고_뺀다() {

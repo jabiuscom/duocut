@@ -98,20 +98,27 @@ struct Proposal: Codable, Identifiable, Equatable {
     var fade: Double?            // 나타나고 사라지는 데 걸리는 초 (없으면 종류마다 정해 둔 값, 0이면 바로)
     var voice: Voiced?           // sound: 다듬거나 바꾼 목소리. 있으면 path 대신 낸다
     var cam: Int?                // layout: 보여 줄 카메라. 없으면 0번(얼굴 영상)
-    /// 거절된 것만 결과에서 빠진다. 대기 중인 제안은 미리보기에 반영된다.
-    var active: Bool { status != .rejected }
+    var main: Int?               // layout: 화면을 꽉 채울 소스(카메라와 같은 번호). 없으면 그 영상 자신. 구성에서는 place·scale·x·y가 작은 화면의 자리와 크기고, fade는 이 구간으로 바뀌는 시간이다
+    var transition: String?      // layout: 이 구간으로 바뀌는 모습(Turn의 이름). 없으면 소스가 바뀌는 곳은 겹치며 바뀌고, 자리만 바뀌는 곳은 움직인다
+    var windows: [Window]?       // layout: 함께 띄울 작은 화면들. cam의 것이 먼저고 이것들이 그 위에 차례로 놓인다
+    /// 거절된 것만 결과에서 빠진다. 대기 중인 제안은 미리보기에 반영된다. 촬영 중에 바꾼 장면(live)은 거꾸로, 승인해야 들어간다. Rust의 active와 같다.
+    var active: Bool { status == .accepted || status == .pending && origin != "live" }
 }
 
 extension Settings {
     var captionLook: CaptionStyle { CaptionStyle(rawValue: captionStyle ?? "") ?? (captionBox ? .box : .plain) }
 
     /// 작은 얼굴이 놓이는 자리 (화면에 대한 비율, 가운데 기준, y는 위에서부터).
-    func pipBox(faceAspect: Double, frameAspect: Double) -> (x: Double, y: Double, w: Double, h: Double) {
-        let h = pipScale, w = h * faceAspect / max(0.01, frameAspect)
-        let m = removeBackground ? 0.01 : 0.02
-        let dx = pipLeft ? m + w / 2 : 1 - m - w / 2
-        let dy = removeBackground ? 1 - h / 2 : 1 - 0.02 * frameAspect - h / 2
-        return (pipX ?? dx, pipY ?? dy, w, h)
+    /// g는 그 구간이 따로 정한 자리와 크기고(없는 값은 이 설정을 따른다), cut은 배경을 지워 사람만 놓는지다. 윈도우 엔진(soft/paint.rs의 pip_box)과 같은 식이다.
+    func pipBox(_ g: Window? = nil, faceAspect: Double, frameAspect: Double, cut: Bool) -> (x: Double, y: Double, w: Double, h: Double) {
+        let h = g?.scale ?? pipScale, w = h * faceAspect / max(0.01, frameAspect)
+        let m = cut ? 0.01 : 0.02
+        let left = m + w / 2, right = 1 - m - w / 2, top = 0.02 * frameAspect + h / 2, bottom = cut ? 1 - h / 2 : 1 - 0.02 * frameAspect - h / 2
+        guard let p = g?.place else { return (g?.x ?? pipX ?? (pipLeft ? left : right), g?.y ?? pipY ?? bottom, w, h) }
+        let dx: Double, dy: Double
+        switch p { case .topLeft, .bottomLeft: dx = left; case .topRight, .bottomRight: dx = right; default: dx = 0.5 }
+        switch p { case .top, .topLeft, .topRight: dy = top; case .center: dy = 0.5; default: dy = bottom }
+        return (g?.x ?? dx, g?.y ?? dy, w, h)
     }
 }
 
@@ -167,6 +174,55 @@ struct Segment: Equatable {
     var speed = 1.0          // 돌리는 빠르기
     var mute = false         // 그동안 영상의 소리를 끈다
     var cam = 0              // 얼굴 자리에 보여 줄 카메라
+    var main: Int?           // 화면을 꽉 채울 소스. 없으면 그 영상 자신
+    var place: Place?        // 작은 화면의 자리와 크기. 없는 값은 전체 설정을 따른다
+    var scale: Double?
+    var x: Double?
+    var y: Double?
+    var fade: Double?        // 앞 조각에서 이 조각의 구성으로 바뀌는 시간. 없으면 전체 설정
+    var transition: String?  // 바뀌는 모습(Turn의 이름). 아는 이름만 들어 있다
+    var windows: [Window] = []   // cam 말고 더 띄울 작은 화면들(그 영상에 있는 소스만). 그릴 때는 windowsAt으로 모두를 한 목록으로 읽는다
+    /// 작은 화면의 자리와 크기가 같은가
+    func sameInset(_ o: Segment) -> Bool { place == o.place && scale == o.scale && x == o.x && y == o.y }
+    /// 화면 구성과 바뀌는 모습까지 모두 같은가. 그러면 빠르기 때문에 나뉘었을 뿐 한 구간이라 사이에 전환을 두지 않는다. Rust의 same_look과 같다.
+    func sameLook(_ o: Segment) -> Bool { layout == o.layout && cam == o.cam && main == o.main && sameInset(o) && windows == o.windows && fade == o.fade && transition == o.transition }
+    /// 보여 주는 소스가 모두 같은가(자리와 크기, 구성은 보지 않는다). Rust의 same_sources와 같다.
+    func sameSources(_ o: Segment) -> Bool { main == o.main && cam == o.cam && windows.count == o.windows.count && windows.allSatisfy { w in o.windows.contains { $0.src == w.src } } }
+    /// 예전부터 있던 작은 화면 하나(cam)의 자리와 크기
+    var inset: Window { Window(src: cam, place: place, scale: scale, x: x, y: y) }
+    /// 이 조각에 작은 화면으로 보이는 것 모두: cam의 것이 먼저고 그 뒤가 windows다. 뒤의 것이 위에 놓인다. Rust의 windows_of와 같은 규칙이다.
+    /// cam의 것은 값을 그대로 둔다(없는 값은 전체 설정을 따른다). 나머지는 빈 구석(오른쪽 아래, 왼쪽 아래, 오른쪽 위, 왼쪽 위의 차례)과 첫 작은 화면의 크기로 채운다.
+    func windowsAt(_ st: Settings) -> [Window] {
+        let full = layout == .faceFull ? cam : main
+        var l = layout == .pip && full != cam ? [inset] : []
+        let old = l.count
+        for w in windows where l.count < Window.most && w.src != full && !l.contains(where: { $0.src == w.src }) { l.append(w) }
+        func corner(_ i: Int, _ w: Window) -> Place? {
+            let own = i < old && w.place == nil, x = own ? w.x ?? st.pipX : w.x, y = own ? w.y ?? st.pipY : w.y
+            var left = false, top = false
+            switch w.place {
+            case .topLeft: (left, top) = (true, true)
+            case .topRight: top = true
+            case .bottomLeft: left = true
+            case .bottomRight: break
+            default:
+                if x == nil || y == nil { if w.place != nil || i >= old { return nil }; left = st.pipLeft }
+            }
+            if let x { left = x < 0.5 }
+            if let y { top = y < 0.5 }
+            return top ? (left ? .topLeft : .topRight) : (left ? .bottomLeft : .bottomRight)
+        }
+        var used = l.enumerated().compactMap { corner($0, $1) }
+        let size = l.first?.scale ?? st.pipScale
+        for i in l.indices.dropFirst(old) {
+            l[i].scale = l[i].scale ?? size
+            if l[i].place == nil, l[i].x == nil || l[i].y == nil {
+                let p = [Place.bottomRight, .bottomLeft, .topRight, .topLeft].first { !used.contains($0) } ?? .bottomRight
+                used.append(p); l[i].place = p
+            }
+        }
+        return l
+    }
     /// 결과 영상에서의 길이
     var outLength: Double { (end - start) / speed }
 }
@@ -188,6 +244,8 @@ struct Clip: Codable, Identifiable, Equatable {
     func camPath(_ n: Int) -> String? { n == 0 ? face : cams.flatMap { n > 0 && n <= $0.count ? $0[n - 1].path : nil } }
     /// 얼굴로 쓰는 카메라. 얼굴 영상이 없으면 첫 카메라다.
     var firstCam: Int? { face != nil ? 0 : cams?.isEmpty == false ? 1 : nil }
+    /// n번 소스가 화면을 찍은 영상인가
+    func screenLike(_ n: Int) -> Bool { cams.flatMap { n > 0 && n <= $0.count ? $0[n - 1].screen : nil } ?? false }
     var name: String { Blank.hex(path) != nil ? "빈 화면" : (path as NSString).lastPathComponent }
 }
 
@@ -196,6 +254,49 @@ struct Cam: Codable, Equatable {
     var path: String
     var offset = 0.0
     var name: String?
+    var screen: Bool?            // 카메라가 아니라 화면을 찍은 영상(둘째 모니터). 배경 지우기와 좌우 반전을 걸지 않는다
+}
+
+/// 화면 구성이 바뀌는 모습의 이름들: 겹치기, 검게 닫았다 열기, 옆에서 밀기, 끊기. Rust의 TURNS와 같다.
+enum Turn { static let all = ["cross", "dip", "slide", "cut"] }
+
+/// 작은 화면 하나. src는 소스 번호고(없으면 그 영상 자신), 없는 값은 windowsAt이 채운다. Rust의 Window와 같다.
+struct Window: Codable, Equatable {
+    var src: Int?
+    var place: Place?
+    var scale: Double?
+    var x: Double?
+    var y: Double?
+    /// 한 구간에 띄울 수 있는 작은 화면의 수(cam의 것까지)
+    static let most = 4
+    /// 숫자를 쓸 수 있는 범위로 맞추고, 같은 소스가 둘이면 앞의 것만 남긴다.
+    static func tidy(_ l: [Window]) -> [Window] {
+        func fit(_ v: Double?, _ lo: Double, _ hi: Double) -> Double? { v.map { min(hi, max(lo, $0)) } }
+        var out: [Window] = []
+        for var w in l {
+            w.src = w.src.map { min($0, 8) }
+            if out.contains(where: { $0.src == w.src }) { continue }
+            (w.scale, w.x, w.y) = (fit(w.scale, 0.1, 0.9), fit(w.x, 0, 1), fit(w.y, 0, 1))
+            out.append(w)
+        }
+        return Array(out.prefix(most))
+    }
+}
+
+/// 이름을 붙여 둔 화면 구성. 엔진은 쓰지 않고 그대로 간직한다(Rust의 Scene과 같다).
+struct Scene: Codable, Equatable {
+    var id: String
+    var name: String
+    var layout: Layout
+    var main: Int?
+    var cam: Int?
+    var place: Place?
+    var scale: Double?
+    var x: Double?
+    var y: Double?
+    var fade: Double?
+    var transition: String?
+    var windows: [Window]?
 }
 
 /// 다듬거나 바꾼 목소리: 만들어 둔 파일(시간은 원래 파일과 같다)과 만든 방법. track은 원래 파일에서 몇 번째 소리 트랙이었는지다.
@@ -363,6 +464,7 @@ struct Project: Codable, Equatable {
     var background: String?      // 빈 화면의 색
     var words: [String: [Spoken]]?   // 대본: 파일마다 알아들은 낱말
     var duck: [[Double]]?        // 음악을 줄이는 곡선 [[결과 시간, 배율]]. 저장하지 않고 Rust가 그때그때 셈해서 준다
+    var scenes: [Scene]?         // 이름을 붙여 둔 화면 구성들
 
     /// 예전 버전이 저장한 파일도 읽는다.
     static func load(_ data: Data) -> Project? {
@@ -382,13 +484,17 @@ struct Project: Codable, Equatable {
             guard let d = try? JSONSerialization.data(withJSONObject: v) else { return nil }
             return try? JSONDecoder().decode([Spoken].self, from: d)
         }
-        o["proposals"] = nil; o["clips"] = nil; o["words"] = nil
+        let scenes = (o["scenes"] as? [Any] ?? []).compactMap { item -> Scene? in
+            guard let d = try? JSONSerialization.data(withJSONObject: item) else { return nil }
+            return try? JSONDecoder().decode(Scene.self, from: d)
+        }
+        o["proposals"] = nil; o["clips"] = nil; o["words"] = nil; o["scenes"] = nil
         struct Shell: Codable { var screenPath: String; var facePath: String?; var duration: Double; var faceDuration: Double; var title: String?; var canvas: [Int]?; var quality: Int?; var background: String? }
         guard let d = try? JSONSerialization.data(withJSONObject: o), let sh = try? JSONDecoder().decode(Shell.self, from: d) else { return nil }
         return Project(screenPath: sh.screenPath, facePath: sh.facePath, duration: clips.isEmpty ? sh.duration : clips.reduce(0) { $0 + $1.length },
                        faceDuration: sh.faceDuration, settings: settings, proposals: items, clips: clips.isEmpty ? nil : clips, title: sh.title,
                        canvas: sh.canvas.flatMap { $0.count == 2 && $0.allSatisfy { (64...8192).contains($0) } ? $0 : nil }, quality: sh.quality.flatMap { [1080, 2160].contains($0) ? $0 : nil }, background: sh.background, words: words,
-                       duck: (o["duck"] as? [[Double]])?.filter { $0.count == 2 })
+                       duck: (o["duck"] as? [[Double]])?.filter { $0.count == 2 }, scenes: scenes.isEmpty ? nil : scenes)
     }
 
     /// 타임라인 레이어(자막·제목·효과·이미지) 가운데 쓰이는 것.
@@ -408,18 +514,28 @@ struct Project: Codable, Equatable {
         return out
     }
 
-    /// 그 시간의 구성과 카메라. 둘은 같은 제안이 정한다. 그 영상에 없는 카메라면 얼굴 영상을, 얼굴 영상도 없으면 첫 카메라를 쓴다.
-    func layout(at t: Double) -> (layout: Layout, cam: Int) {
+    /// 그 시간의 구성과 카메라, 화면을 채울 소스, 작은 화면의 자리. 모두 같은 제안이 정한다. 그 영상에 없는 카메라면 얼굴 영상을, 얼굴 영상도 없으면 첫 카메라를 쓴다.
+    /// 화면을 채울 소스도 그 영상에 없으면 영상 자신을 쓴다. 채운 소스를 작게 또 얹으라고 하면 그 소스만 보여 준다. 숫자는 쓸 수 있는 범위로 맞춘다(Rust의 Inset::of와 같다).
+    func layout(at t: Double) -> (layout: Layout, cam: Int, by: Proposal?) {
         let track = track, i = clipIndex(at: t)
-        guard i < track.count, let first = track[i].firstCam else { return (.screenOnly, 0) }
-        var result = settings.defaultLayout, cam = 0
+        guard i < track.count, let first = track[i].firstCam else { return (.screenOnly, 0, nil) }
+        var result = settings.defaultLayout, by: Proposal?
         // 자동 제안 위에 직접 지시가 덮어쓴다.
         for origin in ["auto", "manual"] {
             for p in proposals where p.kind == .layout && p.active && (p.origin == "manual") == (origin == "manual") {
-                if t >= p.start && t < p.end, let l = p.layout { (result, cam) = (l, p.cam ?? 0) }
+                if t >= p.start && t < p.end, let l = p.layout { (result, by) = (l, p) }
             }
         }
-        return (result, track[i].camPath(cam) != nil ? cam : first)
+        let cam = by?.cam ?? 0, shown = track[i].camPath(cam) != nil ? cam : first
+        func fit(_ v: Double?, _ lo: Double, _ hi: Double) -> Double? { v.map { min(hi, max(lo, $0)) } }
+        guard var q = by else { return (result, shown, nil) }
+        q.main = q.main.flatMap { track[i].camPath($0) != nil ? $0 : nil }
+        (q.scale, q.x, q.y, q.fade) = (fit(q.scale, 0.1, 0.9), fit(q.x, 0, 1), fit(q.y, 0, 1), fit(q.fade, 0, 2))
+        q.transition = q.transition.flatMap { Turn.all.contains($0) ? $0 : nil }
+        // 없는 소스와 이미 보이는 소스의 작은 화면은 뺀다(Rust의 Looks::at과 같다).
+        let kind: Layout = result == .pip && q.main == shown ? .screenOnly : result, full = kind == .faceFull ? shown : q.main
+        q.windows = Array(Window.tidy(q.windows ?? []).filter { w in w.src != full && !(kind == .pip && w.src == shown) && (w.src.map { track[i].camPath($0) != nil } ?? true) }.prefix(Window.most - (kind == .pip ? 1 : 0)))
+        return (kind, shown, q)
     }
 
     /// 자르기와 화면 구성을 반영한 최종 조각들.
@@ -451,10 +567,10 @@ struct Project: Codable, Equatable {
                 let a = pts[i], b = pts[i + 1]
                 guard b - a >= 0.05 else { continue }
                 let l = layout(at: (a + b) / 2), c = clipIndex(at: (a + b) / 2), v = pace((a + b) / 2)
-                if let last = out.last, last.layout == l.layout, last.cam == l.cam, last.clip == c, last.speed == v.speed, last.mute == v.mute, abs(last.end - a) < 0.0005 {
+                var seg = Segment(start: a, end: b, layout: l.layout, outStart: outCursor, clip: c, run: run, speed: v.speed, mute: v.mute, cam: l.cam, main: l.by?.main, place: l.by?.place, scale: l.by?.scale, x: l.by?.x, y: l.by?.y, fade: l.by?.fade, transition: l.by?.transition, windows: l.by?.windows ?? [])
+                if let last = out.last, last.sameLook(seg), last.clip == c, last.speed == v.speed, last.mute == v.mute, abs(last.end - a) < 0.0005 {
                     out[out.count - 1].end = b
                 } else {
-                    var seg = Segment(start: a, end: b, layout: l.layout, outStart: outCursor, clip: c, run: run, speed: v.speed, mute: v.mute, cam: l.cam)
                     if out.count > first, let last = out.last, last.clip != c {
                         // 다른 영상으로 넘어가는 곳은 컷이다. 같은 파일을 나누기만 한 곳은 이어진 것으로 본다.
                         let x = track[last.clip], y = track[c]

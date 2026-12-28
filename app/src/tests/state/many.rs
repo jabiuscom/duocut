@@ -34,7 +34,8 @@ fn 아무_도구나_불러도_편집이_상하지_않는다() {
             let (x, y, z, pick) = (num(-2.0, d + 3.0), num(-2.0, d + 3.0), num(-1.0, d + 2.0), num(0.0, 1.0));
             let clip = was.track().get((pick * was.track().len() as f64) as usize).map_or("없음".into(), |k| k.id.clone());
             let item = was.proposals.get((pick * was.proposals.len() as f64) as usize).map_or("없음".into(), |q| q.id.clone());
-            let (name, args) = match num(0.0, 38.0) as usize {
+            let scene = was.scenes.get((pick * was.scenes.len() as f64) as usize).map_or("없음".into(), |q| q.id.clone());
+            let (name, args) = match num(0.0, 47.0) as usize {
                 0 => ("add_blank", json!({ "seconds": num(-1.0, 4.0), "at": x })),
                 1 => ("add_clip", json!({ "path": b, "at": x })),
                 2 => ("add_clip", json!({ "path": a, "face": face })),
@@ -70,6 +71,15 @@ fn 아무_도구나_불러도_편집이_상하지_않는다() {
                 35 => ("add_camera", json!({ "clip": clip, "path": if x > y { &b } else { &face }, "offset": num(-20.0, 20.0) })),
                 36 => ("remove_camera", json!({ "clip": clip, "cam": num(0.0, 4.0) as i64 })),
                 37 => ("set_layout", json!({ "start": x, "end": y, "layout": "pip", "cam": num(-1.0, 4.0) as i64 })),
+                38 => ("set_layout", json!({ "start": x, "layout": if pick > 0.5 { "pip" } else { "screenOnly" }, "main": num(0.0, 3.0) as i64, "cam": num(0.0, 3.0) as i64, "scale": num(-1.0, 2.0), "x": num(-1.0, 2.0), "fade": num(-1.0, 4.0), "transition": if x > y { "dip" } else { "cross" } })),
+                39 => ("save_scene", json!({ "name": format!("장면 {}", z as i64), "layout": "pip", "main": num(0.0, 12.0) as i64, "cam": num(0.0, 12.0) as i64, "scale": num(-1.0, 2.0), "number": num(0.0, 40.0) as i64, "transition": "slide" })),
+                40 => ("apply_scene", json!({ "id": scene, "start": x })),
+                41 => ("remove_scene", json!({ "id": scene })),
+                42 => ("update_layer", json!({ "id": item, "main": num(0.0, 3.0) as i64, "place": "topLeft", "scale": num(-1.0, 2.0), "fade": num(-1.0, 4.0), "clear": ["position"], "transition": "cut" })),
+                43 => ("default_scenes", json!({})),
+                44 => ("set_source", json!({ "start": x, "end": y, "src": num(0.0, 4.0) as i64, "show": (["full", "window", "hidden"][(pick * 3.0) as usize % 3]), "x": num(-1.0, 2.0) })),
+                45 => ("set_source", json!({ "start": x, "show": (["full", "window", "hidden"][(pick * 3.0) as usize % 3]) })),
+                46 => ("set_layout", json!({ "start": x, "end": y, "layout": "pip", "windows": [{ "src": num(0.0, 4.0) as i64 }, { "scale": num(-1.0, 2.0), "place": "top" }] })),
                 _ => ("auto_improve", json!({ "features": ["silence"] })),
             };
             let got = run(&c, Who::User, name, &args);

@@ -3,14 +3,14 @@
 let rightKey = '';
 function drawRight() {
   if (!st.open) return;
-  const box = $('right'), who = JSON.stringify(sel), key = JSON.stringify([sel, item(), clip(), conf(), st.canvas, st.background, st.name, st.syncOffset, st.clips?.map(c => c.cameras.map(m => m.offset)), st.outputDuration, sel.lane && proj().proposals.length, clip() && proj().proposals.filter(q => q.kind === 'speed')]);
+  const box = $('right'), who = JSON.stringify(sel), key = JSON.stringify([sel, item(), clip(), conf(), st.canvas, st.background, st.name, st.syncOffset, st.clips?.map(c => c.cameras), proj().scenes?.length, st.outputDuration, sel.lane && proj().proposals.length, clip() && proj().proposals.filter(q => q.kind === 'speed'), !clip() && (!item() || item().kind === 'layout') && segAt(now) && [lookOf(segAt(now)), srcSpan(), clipAt(now)?.id]]);
   if (key === rightKey) return;
   // 글을 쓰거나 막대를 끄는 동안에는 다시 그리지 않는다. 다른 것을 골랐으면 그린다.
   if (who === box.dataset.who && box.contains(document.activeElement) && document.activeElement.matches('textarea,input:not([type=checkbox])')) return;
   const same = who === box.dataset.who, top = same ? box.scrollTop : 0;
   rightKey = key; box.dataset.who = who;
   const body = item() ? itemProps(item()) : clip() ? clipProps(clip()) : sel.lane ? laneProps(sel.lane) : projectProps();
-  const name = item() ? KIND[item().kind] : clip() ? tx('영상') : sel.lane ? LANES[sel.lane].name : tx('프로젝트');
+  const name = item() ? KIND[item().kind] : clip() ? tx('영상') : sel.lane ? laneOf(sel.lane)?.name : tx('프로젝트');
   swap(box, el('div', { className: 'who' }, el('b', { textContent: name }), el('span', { className: 'gap' }), Object.keys(sel).length ? tool('close', tx('선택 풀기 (Esc)'), () => select({})) : null), ...body.filter(Boolean));
   box.scrollTop = top;
 }
@@ -23,8 +23,7 @@ const PACE_HINT = '목소리의 높낮이는 그대로 두고 빠르기만 바�
 function itemProps(q) {
   const up = a => run('update_layer', { id: q.id, ...a }, true), rev = ['sync', 'cut', 'layout'].includes(q.kind), out = [];
   if (rev) out.push(section(tx('제안'), hint(told(q.note) || tx('직접 넣은 것입니다.')), chips({ accepted: tx('승인'), pending: tx('대기'), rejected: tx('거절') }, q.status, v => run('review_proposals', { action: { accepted: 'accept', pending: 'pending', rejected: 'reject' }[v], ids: [q.id] }, true))));
-  const cams = q.kind === 'layout' && st.clips.find(c => q.start < c.end && q.end > c.start && c.cameras.length > 1)?.cameras;
-  if (cams) out.push(section(tx('카메라'), camChips(cams, q.cam, n => up({ cam: n }))));
+  if (q.kind === 'layout') out.push(...layoutProps(q, up));
   if (q.kind === 'sync') out.push(syncProps());
   else out.push(section(tx('시간'), nudge(tx('시작'), q.start, v => up({ start: v })), nudge(tx('끝'), q.end, v => up({ end: v })), line(tx('길이'), el('span', { className: 'num', textContent: (q.end - q.start).toFixed(1) + tx('초') })),
     rev || q.kind === 'sound' || q.kind === 'speed' ? null : slider(tx('나타남·사라짐'), q.fade ?? (q.kind === 'image' ? .2 : q.effect === 'zoom' ? .4 : .25), 0, 2, .05, v => up({ fade: v }), v => v ? v.toFixed(2) + tx('초') : tx('바로'))));
@@ -48,8 +47,10 @@ function clipProps(c) {
     c.blank ? null : section(tx('속도'), paceChips(paceAt((c.start + c.end) / 2)?.scale ?? 1), hint(tx(PACE_HINT))),
     c.blank ? null : section(tx('소리'), slider(tx('소리 크기'), c.volume, 0, 2, .05, v => up({ volume: v })), voiceMore()),
     c.face ? section(tx('얼굴 영상'), el('div', { className: 'file' }, thumb(c.face), el('div', {}, base(c.face))), offset(tx('싱크'), c.faceOffset, v => up({ faceOffset: v })), btn(tx('얼굴 빼기'), () => run('drop_face', { path: c.face }))) : null,
-    c.blank ? null : section(tx('카메라'), c.cameras.filter(m => m.number).map(m => el('div', { className: 'file' }, thumb(m.path), el('div', { title: base(m.path) }, camName(m), el('small', { textContent: base(m.path) })), el('input', { type: 'number', className: 'camsync', step: .01, min: -10, max: 10, value: +m.offset.toFixed(3), title: tx('싱크(초). 이 카메라가 늦게 나오면 값을 올립니다'), onkeydown: e => e.stopPropagation(), onchange: e => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) run('set_camera_offset', { clip: c.id, cam: m.number, seconds: v }); } }), btn(tx('빼기'), () => run('remove_camera', { clip: c.id, cam: m.number })))),
-      btn(tx('카메라 추가…'), async () => { const f = await pickFiles(tx('함께 찍은 카메라 영상을 고르세요'), ['video']); if (f[0]) run('add_camera', { clip: c.id, path: f[0] }); }, '', c.cameras.filter(m => m.number).length >= 8), c.cameras.length > 1 ? hint(tx('어느 카메라를 보여 줄지는 미리보기 아래에서 구간마다 고릅니다.')) : null),
+    c.blank ? null : section(tx('함께 찍은 소스'), c.cameras.filter(m => m.number).map(m => el('div', { className: 'srcrow' },
+        el('div', { className: 'file' }, thumb(m.path), el('div', { title: base(m.path) }, srcName(c, m.number), el('small', { textContent: base(m.path) })), el('input', { type: 'number', className: 'camsync', step: .01, min: -10, max: 10, value: +m.offset.toFixed(3), title: tx('싱크(초). 이 카메라가 늦게 나오면 값을 올립니다'), onkeydown: e => e.stopPropagation(), onchange: e => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) run('set_camera_offset', { clip: c.id, cam: m.number, seconds: v }); } })),
+        el('div', { className: 'srcopt' }, btn(tx('이름…'), () => askText(tx('소스의 이름'), m.name || '', v => run('edit_camera', { clip: c.id, cam: m.number, name: v }, true))), Object.assign(toggleBox(tx('화면 영상'), !!m.screen, v => run('edit_camera', { clip: c.id, cam: m.number, screen: v }, true)), { title: tx('다른 모니터를 찍은 영상이면 켭니다. 배경을 지우거나 좌우로 뒤집지 않습니다') }), btn(tx('빼기'), () => run('remove_camera', { clip: c.id, cam: m.number }))))),
+      btn(tx('카메라 추가…'), async () => { const f = await pickFiles(tx('함께 찍은 카메라 영상을 고르세요'), ['video']); if (f[0]) run('add_camera', { clip: c.id, path: f[0] }); }, '', c.cameras.filter(m => m.number).length >= 8), c.cameras.length > 1 ? hint(tx('어느 소스를 보여 줄지는 미리보기 아래의 장면과 소스에서 구간마다 고릅니다.')) : null),
     section(null, el('div', { className: 'two' }, btn(tx('다른 파일로 바꾸기…'), async () => { const f = await pickFiles(tx('바꿀 영상을 고르세요'), ['video']); if (f[0]) run('replace_clip', { id: c.id, path: f[0] }, true); }), btn(tx('복제'), dupSel), btn(tx('지우기'), removeSel, 'bad')))];
 }
 /** 목소리 다듬기는 왼쪽의 한곳에 둔다. 고른 것에만 걸린다 */
@@ -69,11 +70,11 @@ function projectProps() {
   col.setAttribute('aria-label', tx('배경색'));
   // 가로·정사각·세로는 1080이 본디 크기라서 '원본'을 따로 두지 않는다.
   const FINE = { '1080p': '1080p', '4k': '4K' }, base = proj().canvas, own = !base || Math.min(...base) !== 1080, up = proj().quality === 2160, fine = up ? '4k' : proj().quality || !own ? '1080p' : 'original';
-  return [section(tx('프로젝트'), line(tx('화면 비율'), chips(st.standalone ? SHAPES : { original: tx('원본'), ...SHAPES }, shape, v => run('set_project', { shape: v }, true))), proj().canvas ? line(tx('다른 모양 영상'), chips(FILLS, fillName(conf().fill || 0), v => setConf('fill', FILL[v]))) : null, line(tx('해상도'), chips(own ? { original: tx('원본'), ...FINE } : FINE, fine, v => run('set_project', { quality: v }, true))), up ? hint(tx('4K로 내보내면 글자는 또렷해지지만, 작게 찍은 영상이 더 선명해지지는 않습니다. 내보내는 시간도 길어집니다.')) : null, line(tx('크기'), el('span', { className: 'num', textContent: tx`${c[0]} × ${c[1]} · 초당 30장` })), row(tx('배경색'), col), line(tx('결과 길이'), el('span', { className: 'num', textContent: mmss(st.outputDuration) }))), faceProps(), section(tx('자막 모양'), ...captionLook(conf())), st.clips.length ? silenceProps() : null, syncProps()];
+  return [section(tx('프로젝트'), line(tx('화면 비율'), chips(st.standalone ? SHAPES : { original: tx('원본'), ...SHAPES }, shape, v => run('set_project', { shape: v }, true))), proj().canvas ? line(tx('다른 모양 영상'), chips(FILLS, fillName(conf().fill || 0), v => setConf('fill', FILL[v]))) : null, line(tx('해상도'), chips(own ? { original: tx('원본'), ...FINE } : FINE, fine, v => run('set_project', { quality: v }, true))), up ? hint(tx('4K로 내보내면 글자는 또렷해지지만, 작게 찍은 영상이 더 선명해지지는 않습니다. 내보내는 시간도 길어집니다.')) : null, line(tx('크기'), el('span', { className: 'num', textContent: tx`${c[0]} × ${c[1]} · 초당 30장` })), row(tx('배경색'), col), line(tx('결과 길이'), el('span', { className: 'num', textContent: mmss(st.outputDuration) }))), srcLanes() ? srcSection() : null, faceProps(), section(tx('자막 모양'), ...captionLook(conf())), st.clips.length ? silenceProps() : null, syncProps()];
 }
 function laneProps(l) {
-  const L = LANES[l];
-  if (l === 'face') return [faceProps()];
+  const L = laneOf(l);
+  if (l === 'face' || L.src !== undefined) return [srcSection(), faceProps()];
   if (l === 'clip') return [section(tx('이어 붙이기'), btn(tx('뒤에 영상 붙이기…'), () => addVideos(), 'main'), hint(tx`영상 줄의 막대를 눌러 고르고, 끌어서 순서를 바꿉니다. ${keyName('split')}로 재생 위치에서 나누고, ${keyName('copy')}·${keyName('paste')}로 복사해 붙입니다.`))];
   if (l === 'video') return [silenceProps(), syncProps(), ...PANELS.trans()];
   if (!L.kind) return PANELS.audio();

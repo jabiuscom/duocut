@@ -15,7 +15,7 @@ fn room(name: &str) -> (std::sync::MutexGuard<'static, ()>, String) {
 }
 fn clear(dir: &str, files: &[String]) { for f in files { let _ = std::fs::remove_file(f); } let _ = std::fs::remove_dir(dir); }
 fn setup(screen: bool, system: bool) -> Setup {
-    Setup { screen: screen.then(|| ScreenPick { id: "screen:fake".into(), fps: 30, cursor: true }), cameras: vec![Device { id: "fake-cam-1".into(), name: "앞".into() }, Device { id: "fake-cam-2".into(), name: "옆".into() }], mic: Some("fake-mic".into()), system_audio: system, height: None }
+    Setup { screens: screen.then(|| ScreenPick { id: "screen:fake".into(), fps: 30, cursor: true }).into_iter().collect(), cameras: vec![Device { id: "fake-cam-1".into(), name: "앞".into() }, Device { id: "fake-cam-2".into(), name: "옆".into() }], mic: Some("fake-mic".into()), system_audio: system, ..Setup::default() }
 }
 /// 장치마다 새 장면이 올 때까지 기다린다.
 fn frames(ids: &[String]) {
@@ -33,7 +33,7 @@ fn frames(ids: &[String]) {
 fn 가짜_장치로_찍으면_파일마다_따로_쓰고_늦은_만큼을_안다() {
     let (_turn, dir) = room("all");
     let s = Native.capture_sources().unwrap();
-    assert_eq!((s.screens.len(), s.cameras.len(), s.mics.len()), (1, 2, 1));
+    assert_eq!((s.screens.len(), s.cameras.len(), s.mics.len()), (2, 2, 1));
     let mut made = vec![];
     for system in [true, false] {
         let files: Vec<String> = ["화면", "얼굴", "카메라2"].iter().map(|n| format!("{dir}/{system} {n}.mov")).collect();
@@ -108,4 +108,39 @@ fn 없는_장치는_빼고_열고_열지_않았으면_우리말로_알린다() {
     assert!(Native.capture_start(&[]).unwrap_err().contains("촬영할 화면이나 카메라가 없습니다"));
     Native.capture_close();
     clear(&dir, &[]);
+}
+
+#[test]
+fn 화면_둘과_카메라_둘을_찍으면_파일_넷을_쓰고_컴퓨터_소리는_첫_화면에만_든다() {
+    let (_turn, dir) = room("screens");
+    let files: Vec<String> = ["화면", "화면2", "얼굴", "카메라2"].iter().map(|n| format!("{dir}/{n}.mov")).collect();
+    let mut s = setup(true, true);
+    // 같은 화면을 두 번 고르거나 없는 화면을 골라도 나머지는 열린다.
+    s.screens.extend([ScreenPick { id: "screen:fake-2".into(), fps: 60, cursor: false }, ScreenPick { id: "screen:fake".into(), fps: 30, cursor: true }, ScreenPick { id: "screen:뽑은 모니터".into(), fps: 30, cursor: true }]);
+    let o = Native.capture_open(&s).unwrap();
+    assert_eq!(o.live, ["screen:fake", "screen:fake-2", "fake-cam-1", "fake-cam-2"]);
+    assert_eq!(o.problems.iter().map(|p| (p.id.as_str(), p.kind.as_str(), p.why.as_str())).collect::<Vec<_>>(), [("screen:뽑은 모니터", "screen", "missing")]);
+    frames(&o.live[1..2]);
+    assert!(Native.capture_start(&files[..3]).unwrap_err().contains("파일의 수"));
+    Native.capture_start(&files).unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    let st = Native.capture_state();
+    assert!(st.recording && st.error.is_empty() && st.drops.values().sum::<u64>() == st.dropped, "{st:?}");
+    let t = Native.capture_stop().unwrap();
+    assert!(t.notes.is_empty() && (t.seconds - 1.5).abs() < 0.2, "{t:?}");
+    // 차례는 화면들, 카메라들이다. 둘째 화면과 첫 카메라는 한 장 안으로 함께 시작하고, 둘째 카메라만 0.5초 늦다.
+    let (main, rest) = (t.screen.unwrap(), t.cameras);
+    assert_eq!((main.id.as_str(), main.path.as_str(), main.start), ("screen:fake", files[0].as_str(), 0.0));
+    assert_eq!(rest.iter().map(|k| (k.id.as_str(), k.path.as_str())).collect::<Vec<_>>(), [("screen:fake-2", files[1].as_str()), ("fake-cam-1", files[2].as_str()), ("fake-cam-2", files[3].as_str())]);
+    assert!(rest[0].start.abs() <= 0.04 && rest[1].start.abs() <= 0.04 && (rest[2].start - 0.5).abs() <= 0.05, "{rest:?}");
+    let p: Vec<_> = files.iter().map(|f| Native.probe(f).unwrap()).collect();
+    assert_eq!(p.iter().map(|x| ((x.width, x.height), x.audio)).collect::<Vec<_>>(), [((1280.0, 720.0), 2), ((960.0, 540.0), 1), ((640.0, 360.0), 1), ((640.0, 360.0), 1)], "컴퓨터 소리는 첫 화면 파일에만");
+    assert!((p[0].duration - 1.5).abs() < 0.3 && (p[1].duration - p[0].duration).abs() < 0.1 && (p[0].duration - p[3].duration - rest[2].start).abs() < 0.1, "{p:?}");
+    Native.capture_close();
+    // 0.11.0이 저장한 구성(화면 하나를 screen으로 적었다)도 읽는다. 새 구성은 screens로 적는다.
+    let old: Setup = serde_json::from_str(r#"{"screen":{"id":"screen:fake","fps":60,"cursor":false},"cameras":[{"id":"fake-cam-1","name":"앞"}],"mic":"fake-mic","system_audio":true,"height":1080}"#).unwrap();
+    assert_eq!((old.screens.as_slice(), old.cameras.len(), old.height, old.scenes.len(), old.outputs.len()), ([ScreenPick { id: "screen:fake".into(), fps: 60, cursor: false }].as_slice(), 1, Some(1080), 0, 0));
+    let v = serde_json::to_value(&old).unwrap();
+    assert!(v.get("screen").is_none() && v.get("scenes").is_none() && v.get("outputs").is_none() && serde_json::from_value::<Setup>(v).unwrap() == old);
+    clear(&dir, &files);
 }

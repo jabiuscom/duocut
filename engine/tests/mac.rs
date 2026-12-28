@@ -1,7 +1,7 @@
 //! 맥 엔진이 까다로운 파일을 제대로 다루는지 본다: 끊긴 녹화, 돌려 찍은 영상, 소리보다 짧은 영상, 4K보다 큰 화면, 읽지 못하는 소리.
 //! 영상은 ffmpeg로 그때그때 만든다(ffmpeg가 없으면 그 시험은 건너뛴다). 미리보기는 stage.rs에서 본다.
 #![cfg(target_os = "macos")]
-use duocut_core::{Cam, Clip, Kind, Layout, Place, Project, Proposal};
+use duocut_core::{Cam, Clip, Kind, Layout, Place, Project, Proposal, Scene, Window};
 use duocut_engine::{call, soft::{ff::Ff, image::Img}, Engine, Native, Res};
 use serde_json::json;
 use std::{path::Path, process::Command, sync::{mpsc, Mutex, MutexGuard}, time::Duration};
@@ -583,7 +583,7 @@ fn 구간마다_고른_카메라가_나온다() {
     // 화면은 어둡고, 얼굴은 빨강, 2번 카메라는 초록, 3번 카메라는 파랑(3초에서 끝난다).
     for (color, len, to) in [("0x202020", 8.0, &back), ("red", 8.0, &face), ("0x00FF00", 8.0, &two), ("blue", 3.0, &three)] { plain(color, "640x360", len, to); }
     let mut p = Project::new(&back, Some(&face), 8.0, 8.0);
-    p.clips = Some(vec![Clip { face: Some(face.clone()), cams: vec![Cam { path: two.clone(), offset: 0.0, name: None }, Cam { path: three.clone(), offset: 0.0, name: Some("옆".into()) }], ..clip(&back, 0.0, 8.0) }]);
+    p.clips = Some(vec![Clip { face: Some(face.clone()), cams: vec![Cam::new(two.clone(), 0.0, None), Cam::new(three.clone(), 0.0, Some("옆".into()))], ..clip(&back, 0.0, 8.0) }]);
     (p.settings.remove_background, p.settings.layout_transition) = (false, 0.0);
     p.set_layout(1.0, 2.0, Layout::Pip, Some(2));
     p.set_layout(2.0, 4.0, Layout::Pip, Some(1));
@@ -609,6 +609,160 @@ fn 구간마다_고른_카메라가_나온다() {
         let got: String = [(540, 300), (40, 40)].iter().map(|&(x, y)| name(&img.at(x, y)[..3])).collect();
         assert_eq!(got, want(t), "공통 {t}초");
     }
+}
+
+/// 소스가 여럿인 녹화: 구간마다 화면을 채울 소스와 작은 화면의 소스, 그 자리를 따로 고른다. 내보낸 영상과 윈도우 엔진이 같다.
+#[test]
+fn 구간마다_고른_소스가_화면을_채우고_작은_화면이_제자리에_놓인다() {
+    let Some(room) = Room::new("소스") else { return };
+    let (back, face, mon, cam, short, out) = (room.path("화면.mp4"), room.path("얼굴.mp4"), room.path("모니터2.mp4"), room.path("카메라2.mp4"), room.path("카메라3.mp4"), room.path("결과.mp4"));
+    // 화면은 어둡고, 얼굴은 빨강, 둘째 모니터(1번)는 노랑, 2번 카메라는 초록, 3번 카메라는 파랑(3초에서 끝난다).
+    for (color, len, to) in [("0x202020", 8.0, &back), ("red", 8.0, &face), ("yellow", 8.0, &mon), ("0x00FF00", 8.0, &cam), ("blue", 3.0, &short)] { plain(color, "640x360", len, to); }
+    let mut p = Project::new(&back, Some(&face), 8.0, 8.0);
+    p.clips = Some(vec![Clip { face: Some(face.clone()), cams: vec![Cam { screen: true, ..Cam::new(mon.clone(), 0.0, None) }, Cam::new(cam.clone(), 0.0, None), Cam::new(short.clone(), 0.0, None)], ..clip(&back, 0.0, 8.0) }]);
+    (p.settings.remove_background, p.settings.layout_transition) = (false, 0.0);
+    let scene = |l, main, cam| Scene::new("", l, main, cam);
+    p.apply_scene(&scene(Layout::Pip, Some(1), None), 1.0, 2.0);
+    p.apply_scene(&Scene { place: Some(Place::TopLeft), scale: Some(0.3), ..scene(Layout::Pip, Some(1), Some(2)) }, 2.0, 3.0);
+    p.apply_scene(&scene(Layout::ScreenOnly, Some(2), None), 3.0, 4.0);
+    p.apply_scene(&Scene { x: Some(0.5), y: Some(0.5), ..scene(Layout::Pip, Some(3), None) }, 4.0, 5.0);   // 3번은 이미 끝났다: 영상 자신이 깔린다
+    p.apply_scene(&scene(Layout::FaceFull, None, Some(1)), 5.0, 6.0);
+    p.apply_scene(&Scene { place: Some(Place::BottomLeft), ..scene(Layout::Pip, Some(0), Some(2)) }, 6.0, 7.0);
+    p.apply_scene(&scene(Layout::Pip, Some(2), Some(2)), 7.0, 8.0);   // 채운 소스를 작게 또 얹으면 그 소스만 나온다
+    export("소스", &p, &out);
+    // (오른쪽 아래, 왼쪽 위, 가운데, 왼쪽 아래)에 보일 것: r 빨강, g 초록, b 파랑, y 노랑, k 화면
+    let want = |t: f64| ["rkkk", "ryyy", "ygyy", "gggg", "kkrk", "yyyy", "rrrg", "gggg"][(t as usize).min(7)];
+    let name = |c: &[u8]| match (c[0] > 150, c[1] > 150, c[2] > 150) { (true, false, false) => 'r', (false, true, false) => 'g', (false, false, true) => 'b', (true, true, false) => 'y', _ if c.iter().all(|x| *x < 90) => 'k', _ => '?' };
+    let shots = frames(&out, 32, 18);
+    assert!((shots.len() as f64 / 30.0 - 8.0).abs() < 0.07, "{}장", shots.len());
+    for (i, f) in shots.iter().enumerate() {
+        let t = (i as f64 + 0.5) / 30.0;
+        if (t - t.round()).abs() < 0.07 { continue; }   // 바뀌는 곳의 한두 장은 압축 때문에 색이 섞인다
+        let got: String = [(27, 15), (2, 2), (16, 9), (4, 15)].iter().map(|&(x, y)| name(&f[(y * 32 + x) * 3..][..3])).collect();
+        assert_eq!(got, want(t), "맥 {i}번째 장면({t:.2}초)");
+    }
+    let media: std::sync::Arc<dyn duocut_engine::soft::media::Media> = std::sync::Arc::new(Ff::find().unwrap());
+    let plan = duocut_engine::soft::plan::Plan::new(&p, &*media, None).unwrap();
+    let mut painter = duocut_engine::soft::paint::Painter::new(media);
+    for t in [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5] {
+        let img = painter.frame(&plan, t).unwrap().0;
+        let got: String = [(540, 300), (40, 40), (320, 180), (80, 300)].iter().map(|&(x, y)| name(&img.at(x, y)[..3])).collect();
+        assert_eq!(got, want(t), "공통 {t}초");
+    }
+}
+
+/// 작은 화면이 여럿인 구간: 저마다 제자리에 놓이고, 뒤의 것이 위에 오고, 그림이 끝난 소스는 빠진다. 내보낸 영상과 윈도우 엔진이 같다.
+#[test]
+fn 작은_화면_여럿이_제자리에_놓인다() {
+    let Some(room) = Room::new("작은 화면들") else { return };
+    let (back, face, mon, cam, short, out) = (room.path("화면.mp4"), room.path("얼굴.mp4"), room.path("모니터2.mp4"), room.path("카메라2.mp4"), room.path("카메라3.mp4"), room.path("결과.mp4"));
+    for (color, len, to) in [("0x202020", 8.0, &back), ("red", 8.0, &face), ("yellow", 8.0, &mon), ("0x00FF00", 8.0, &cam), ("blue", 3.0, &short)] { plain(color, "640x360", len, to); }
+    let mut p = Project::new(&back, Some(&face), 8.0, 8.0);
+    p.clips = Some(vec![Clip { face: Some(face.clone()), cams: vec![Cam { screen: true, ..Cam::new(mon.clone(), 0.0, None) }, Cam::new(cam.clone(), 0.0, None), Cam::new(short.clone(), 0.0, None)], ..clip(&back, 0.0, 8.0) }]);
+    (p.settings.remove_background, p.settings.layout_transition) = (false, 0.0);
+    let win = |src, place| Window { src, place, ..Window::default() };
+    p.apply_scene(&Scene { windows: vec![win(Some(1), Some(Place::BottomLeft)), win(Some(2), Some(Place::TopLeft))], ..Scene::new("", Layout::Pip, None, None) }, 0.0, 2.0);
+    p.apply_scene(&Scene { windows: vec![win(None, Some(Place::TopLeft)), win(Some(2), None)], ..Scene::new("", Layout::ScreenOnly, Some(1), None) }, 2.0, 4.0);
+    p.apply_scene(&Scene { windows: vec![win(Some(3), None), win(Some(2), None)], ..Scene::new("", Layout::FaceFull, None, None) }, 4.0, 6.0);
+    p.apply_scene(&Scene { windows: vec![win(Some(2), Some(Place::TopLeft)), win(Some(1), Some(Place::TopLeft))], ..Scene::new("", Layout::Pip, None, None) }, 6.0, 8.0);
+    export("작은 화면들", &p, &out);
+    // (오른쪽 아래, 왼쪽 위, 가운데, 왼쪽 아래)에 보일 것: r 빨강, g 초록, y 노랑, k 화면
+    let want = |t: f64| ["rgky", "gkyy", "rrrg", "rykk"][((t / 2.0) as usize).min(3)];
+    let name = |c: &[u8]| match (c[0] > 150, c[1] > 150, c[2] > 150) { (true, false, false) => 'r', (false, true, false) => 'g', (false, false, true) => 'b', (true, true, false) => 'y', _ if c.iter().all(|x| *x < 90) => 'k', _ => '?' };
+    let shots = frames(&out, 32, 18);
+    assert!((shots.len() as f64 / 30.0 - 8.0).abs() < 0.07, "{}장", shots.len());
+    for (i, f) in shots.iter().enumerate() {
+        let t = (i as f64 + 0.5) / 30.0;
+        if (t - t.round()).abs() < 0.07 { continue; }
+        let got: String = [(27, 15), (4, 3), (16, 9), (4, 15)].iter().map(|&(x, y)| name(&f[(y * 32 + x) * 3..][..3])).collect();
+        assert_eq!(got, want(t), "맥 {i}번째 장면({t:.2}초)");
+    }
+    let media: std::sync::Arc<dyn duocut_engine::soft::media::Media> = std::sync::Arc::new(Ff::find().unwrap());
+    let soft = |p: &Project, t: f64| { let plan = duocut_engine::soft::plan::Plan::new(p, &*media, Some(360.0)).unwrap(); duocut_engine::soft::paint::Painter::new(media.clone()).frame(&plan, t).unwrap().0 };
+    for t in [1.0, 3.0, 5.0, 7.0] {
+        let img = soft(&p, t);
+        let got: String = [(540, 300), (90, 70), (320, 180), (90, 300)].iter().map(|&(x, y)| name(&img.at(x, y)[..3])).collect();
+        assert_eq!(got, want(t), "공통 {t}초");
+    }
+    // 창이 움직이는 가운데(소스는 같고 자리만 다르다)와, 창의 소스가 달라 그림째로 넘어가는 가운데도 두 엔진이 같다.
+    p.proposals.clear();
+    p.settings.layout_transition = 1.0;
+    p.apply_scene(&Scene { windows: vec![win(Some(1), Some(Place::BottomLeft)), win(Some(2), Some(Place::TopLeft))], ..Scene::new("", Layout::Pip, None, None) }, 0.0, 2.0);
+    p.apply_scene(&Scene { windows: vec![win(Some(1), Some(Place::TopLeft)), Window { scale: Some(0.5), ..win(Some(2), Some(Place::TopRight)) }], ..Scene::new("", Layout::Pip, None, None) }, 2.0, 5.0);
+    p.apply_scene(&Scene { windows: vec![win(None, Some(Place::TopLeft)), win(Some(1), Some(Place::Center))], ..Scene::new("", Layout::FaceFull, None, None) }, 5.0, 8.0);
+    for t in [1.5, 2.3, 2.5, 4.5, 5.3, 5.5, 7.0] {
+        let (a, b) = (shot(&room, &p, t, Some(360.0)), soft(&p, t));
+        let d = apart(&a.px, &b.px);
+        assert!(d < 1.5, "{t}초: 두 엔진의 차이 {d:.2}");
+    }
+}
+
+/// 보여 주는 소스가 바뀌는 곳: 겹치기·검게·밀기·끊기. 그동안 앞 그림은 멈추지 않고 계속 흐른다. 내보낸 영상과 윈도우 엔진이 같다.
+#[test]
+fn 소스가_바뀌는_곳은_그림째로_넘어간다() {
+    let Some(room) = Room::new("전환") else { return };
+    let (back, face, mon, out) = (room.path("화면.mp4"), room.path("얼굴.mp4"), room.path("모니터2.mp4"), room.path("결과.mp4"));
+    // 화면은 2초까지 하양, 그 뒤로 빨강이다. 앞 그림이 멈춘 채 섞이면 하양이 남고, 계속 흐르면 빨강이 섞인다. 둘째 모니터(1번)는 파랑, 얼굴은 초록.
+    film(&["-f", "lavfi", "-i", "color=white:s=640x360:r=30:d=2[a];color=red:s=640x360:r=30:d=8[b];[a][b]concat=n=2:v=1:a=0"], "", &[], &back);
+    for (color, to) in [("blue", &mon), ("0x00FF00", &face)] { plain(color, "640x360", 10.0, to); }
+    let media: std::sync::Arc<dyn duocut_engine::soft::media::Media> = std::sync::Arc::new(Ff::find().unwrap());
+    // 내보낸 영상의 장면마다 왼쪽·오른쪽 아래의 색을 윈도우 엔진이 그린 것과 견준다. 바뀌는 순간의 한두 장은 압축 때문에 섞여서 뺀다.
+    let check = |what: &str, p: &Project, length: f64, skip: &[f64]| -> Vec<Vec<u8>> {
+        export(what, p, &out);
+        let shots = frames(&out, 32, 18);
+        assert!((shots.len() as f64 / 30.0 - length).abs() < 0.07, "{what}: {}장", shots.len());
+        let plan = duocut_engine::soft::plan::Plan::new(p, &*media, None).unwrap();
+        let mut painter = duocut_engine::soft::paint::Painter::new(media.clone());
+        for (i, f) in shots.iter().enumerate() {
+            let t = i as f64 / 30.0;
+            if skip.iter().any(|b| (b - t).abs() < 0.07) { continue; }
+            let img = painter.frame(&plan, t + 1e-4).unwrap().0;
+            for (x, y) in [(6, 4), (27, 15)] {
+                let (got, want) = (&f[(y * 32 + x) * 3..][..3], img.at(x * 20 + 10, y * 20 + 10));
+                if img.at(x * 20 - 40, y * 20 + 10) != img.at(x * 20 + 60, y * 20 + 10) { continue; }   // 밀려 가는 경계가 이 점 가까이를 지나는 장면은 줄인 그림에서 두 색이 섞인다(내보낸 영상의 경계는 또렷하다)
+                assert!(got.iter().zip(&want[..3]).all(|(a, b)| a.abs_diff(*b) <= 24), "{what} {i}번째 장면({t:.2}초) ({x},{y}): 맥 {got:?} 공통 {:?}", &want[..3]);
+            }
+        }
+        shots
+    };
+    let at = |shots: &[Vec<u8>], t: f64, x: usize| { let f = &shots[(t * 30.0).round() as usize]; [f[(9 * 32 + x) * 3], f[(9 * 32 + x) * 3 + 1], f[(9 * 32 + x) * 3 + 2]] };
+    let near = |c: [u8; 3], want: [u8; 3]| c.iter().zip(&want).all(|(a, b)| a.abs_diff(*b) <= 30);
+    let mut p = Project::new(&back, None, 10.0, 0.0);
+    p.clips = Some(vec![Clip { cams: vec![Cam { screen: true, ..Cam::new(mon.clone(), 0.0, None) }], ..clip(&back, 0.0, 10.0) }]);
+    (p.settings.remove_background, p.settings.layout_transition, p.settings.default_layout) = (false, 0.0, Layout::ScreenOnly);
+    let scene = |main, how: Option<&str>| Scene { fade: Some(1.0), transition: how.map(Into::into), ..Scene::new("", Layout::ScreenOnly, main, None) };
+    p.apply_scene(&scene(Some(1), None), 2.0, 4.0);            // 고르지 않으면 겹치기
+    p.apply_scene(&scene(None, Some("dip")), 4.0, 6.0);
+    p.apply_scene(&scene(Some(1), Some("cut")), 6.0, 8.0);
+    p.apply_scene(&scene(None, Some("slide")), 8.0, 10.0);
+    let shots = check("전환", &p, 10.0, &[2.0, 6.0]);
+    // 빛의 양으로 반씩 섞으면 255는 188이 된다.
+    assert!(near(at(&shots, 1.5, 8), [255, 255, 255]) && near(at(&shots, 3.5, 8), [0, 0, 255]), "넘어가기 전과 뒤: {:?} {:?}", at(&shots, 1.5, 8), at(&shots, 3.5, 8));
+    assert!(near(at(&shots, 2.5, 8), [188, 0, 188]), "겹치기의 한가운데는 흐르고 있는 앞 그림(빨강)과 새 그림(파랑)의 사이다. 앞 그림이 멈췄으면 하양이 섞인다: {:?}", at(&shots, 2.5, 8));
+    assert!(near(at(&shots, 4.5, 8), [0, 0, 0]) && near(at(&shots, 4.25, 8), [0, 0, 188]) && near(at(&shots, 4.75, 8), [188, 0, 0]), "검게: {:?} {:?} {:?}", at(&shots, 4.25, 8), at(&shots, 4.5, 8), at(&shots, 4.75, 8));
+    assert!(near(at(&shots, 5.9, 8), [255, 0, 0]) && near(at(&shots, 6.1, 8), [0, 0, 255]) && near(at(&shots, 6.5, 8), [0, 0, 255]), "끊기는 섞이지 않는다: {:?} {:?}", at(&shots, 5.9, 8), at(&shots, 6.1, 8));
+    assert!(near(at(&shots, 8.5, 8), [0, 0, 255]) && near(at(&shots, 8.5, 24), [255, 0, 0]) && near(at(&shots, 9.5, 8), [255, 0, 0]), "밀기: 절반 지났을 때 왼쪽은 밀려 나가는 앞 그림, 오른쪽은 들어오는 새 그림이다: {:?} {:?}", at(&shots, 8.5, 8), at(&shots, 8.5, 24));
+    // 미리보기가 쓰는 길로 뽑은 한 장면도 같다.
+    let c = shot(&room, &p, 2.5, Some(360.0)).at(160, 180);
+    assert!(near([c[0], c[1], c[2]], [188, 0, 188]), "미리보기의 한가운데: {c:?}");
+    // 앞 조각의 빠르기가 다르고 작은 얼굴이 있던 때: 앞 그림의 화면과 얼굴을 따로 이어 놓는다. 0~2초를 2배로 돌리면 결과의 1초에서 바뀌고, 시간은 짧은 조각(1초)의 절반까지다.
+    let mut p = Project::new(&back, Some(&face), 10.0, 10.0);
+    p.clips = Some(vec![Clip { face: Some(face.clone()), cams: vec![Cam { screen: true, ..Cam::new(mon.clone(), 0.0, None) }], ..clip(&back, 0.0, 10.0) }]);
+    (p.settings.remove_background, p.settings.layout_transition) = (false, 0.0);
+    p.apply_scene(&scene(Some(1), None), 2.0, 10.0);
+    p.set_speed(0.0, 2.0, 2.0, false);
+    let shots = check("전환과 빠르기", &p, 9.0, &[1.0]);
+    let small = |t: f64| { let f = &shots[(t * 30.0).round() as usize]; [f[(15 * 32 + 27) * 3], f[(15 * 32 + 27) * 3 + 1], f[(15 * 32 + 27) * 3 + 2]] };
+    assert!(near(at(&shots, 0.5, 8), [255, 255, 255]) && near(small(0.5), [0, 255, 0]) && near(at(&shots, 2.0, 8), [0, 0, 255]) && near(small(2.0), [0, 0, 255]), "넘어가기 전과 뒤");
+    assert!(near(at(&shots, 1.25, 8), [188, 0, 188]) && near(small(1.25), [0, 188, 188]), "한가운데(1.25초): 앞 그림의 화면은 파일의 2.5초(빨강)까지 흘렀고 작은 얼굴(초록)도 함께 흐려진다: {:?} {:?}", at(&shots, 1.25, 8), small(1.25));
+    // 모습을 고른 구간의 한가운데(5~8초를 2배)에서 빠르기만 바뀌면 거기서 또 검게 닫히지 않는다.
+    let mut p = Project::new(&back, None, 10.0, 0.0);
+    p.clips = Some(vec![Clip { cams: vec![Cam { screen: true, ..Cam::new(mon.clone(), 0.0, None) }], ..clip(&back, 0.0, 10.0) }]);
+    (p.settings.remove_background, p.settings.layout_transition, p.settings.default_layout) = (false, 0.0, Layout::ScreenOnly);
+    p.apply_scene(&scene(Some(1), Some("dip")), 2.0, 10.0);
+    p.set_speed(5.0, 8.0, 2.0, false);
+    let shots = check("한 구간 안의 빠르기", &p, 8.5, &[]);
+    assert!(near(at(&shots, 2.5, 8), [0, 0, 0]) && [5.1, 5.4, 6.6, 6.9].iter().all(|&t| near(at(&shots, t, 8), [0, 0, 255])), "{:?} {:?}", at(&shots, 2.5, 8), at(&shots, 5.4, 8));
 }
 
 /// 속도를 바꾼 구간에서도 장면과 소리가 함께 가고, 목소리의 높낮이는 그대로이고, 그 뒤가 밀리지 않는다. 두 엔진이 같다.

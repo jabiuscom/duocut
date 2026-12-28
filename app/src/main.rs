@@ -71,6 +71,8 @@ async fn look(c: S<'_>, paths: Vec<String>) -> Res<Vec<Value>> { let c = c.inner
 #[tauri::command]
 async fn assets(c: S<'_>) -> Res<Vec<Value>> { let c = c.inner().clone(); work(move || Ok(clips::assets(&c))).await }
 #[tauri::command]
+async fn source_thumb(c: S<'_>, path: String, at: f64) -> Res<String> { let c = c.inner().clone(); work(move || c.thumb_at(&path, at)).await }
+#[tauri::command]
 async fn thumb(c: S<'_>, path: String) -> Res<String> { let c = c.inner().clone(); work(move || c.thumb(&path)).await }
 /// 편집 목록의 그림은 바뀔 수 있어서 기억하지 않는다.
 #[tauri::command]
@@ -110,6 +112,12 @@ async fn capture_state(c: S<'_>) -> Res<Value> { Ok(capture::state(&c)) }
 /// 찍기를 마치고 그 녹화를 편집으로 연다.
 #[tauri::command]
 async fn capture_stop(c: S<'_>) -> Res<Value> { let c = c.inner().clone(); work(move || capture::stop(&c)).await }
+/// 촬영 화면의 장면을 바꾼다. 찍는 중이면 그 시각을 적는다. 사람만 쓴다(도구에는 없다).
+#[tauri::command]
+async fn capture_scene(c: S<'_>, id: String) -> Res<Value> { capture::scene(&c, &id) }
+/// 이 구성의 소스들(편집에서 보일 번호와 이름)과 기본 장면
+#[tauri::command]
+async fn capture_default_scenes(setup: duocut_engine::Setup) -> Res<Value> { Ok(capture::plan(&setup)) }
 #[tauri::command]
 async fn capture_setups(c: S<'_>) -> Res<Value> { let p = lock(&c.prefs).clone(); Ok(json!({ "setups": p.setups, "last": p.setup })) }
 #[tauri::command]
@@ -297,10 +305,10 @@ async fn find_links(c: S<'_>) -> Res<Vec<String>> {
 
 // 미리보기는 화면 줄기에서만 다룬다. async가 아닌 명령은 화면 줄기에서 돈다.
 #[tauri::command]
-fn place(w: WebviewWindow, x: f64, y: f64, width: f64, height: f64) -> Res<()> {
+fn place(w: WebviewWindow, pic: [f64; 4], view: [f64; 4]) -> Res<()> {
     #[cfg(target_os = "macos")] let p = w.ns_view().map_err(|e| e.to_string())?;
     #[cfg(windows)] let p = w.hwnd().map_err(|e| e.to_string())?.0;
-    NativeStage::default().place(p, x, y, width, height);
+    NativeStage::default().place(p, pic, view);
     Ok(())
 }
 #[tauri::command]
@@ -485,7 +493,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![look, tool, view, media, pick, pick_folder, home, recordings, assets, thumb, picture, make_options, make_cost, paid_voices, insta_view, insta_cover, insta_connect, insta_disconnect, insta_upload, insta_do, youtube_view, youtube_client, youtube_file, youtube_connect, youtube_disconnect, youtube_upload, youtube_do, voice_options, read_text, voice_sample, recording, capture_sources, capture_open, capture_close, capture_frame, capture_start, capture_state, capture_stop, capture_setups, capture_save_setup, capture_delete_setup, note, answer, reveal, visit, general, set_folder, set_language, set_outside, habits, set_pref, set_start, start_here, newest,
+        .invoke_handler(tauri::generate_handler![look, tool, view, media, pick, pick_folder, home, recordings, assets, thumb, source_thumb, picture, make_options, make_cost, paid_voices, insta_view, insta_cover, insta_connect, insta_disconnect, insta_upload, insta_do, youtube_view, youtube_client, youtube_file, youtube_connect, youtube_disconnect, youtube_upload, youtube_do, voice_options, read_text, voice_sample, recording, capture_sources, capture_open, capture_close, capture_frame, capture_start, capture_state, capture_stop, capture_scene, capture_default_scenes, capture_setups, capture_save_setup, capture_delete_setup, note, answer, reveal, visit, general, set_folder, set_language, set_outside, habits, set_pref, set_start, start_here, newest,
             remote_view, remote_connect, remote_disconnect, remote_code, remote_set, remote_test, makers, makers_save, maker_ping, read_flow, links, links_save, link_key, find_links,
             place, play, play_out, mark, seek, now, stage_frame, stage_audio, picked, ai_view, ai_choose, ai_edit, ai_key, ai_models, ai_check, ai_signed, ai_send, ai_stop, ai_new])
         .build(tauri::generate_context!())

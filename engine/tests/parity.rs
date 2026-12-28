@@ -18,6 +18,11 @@ fn same(a: &Value, b: &Value, at: &str) {
         _ => assert_eq!(a, b, "{at}"),
     }
 }
+/// 더 띄우는 작은 화면들. 없는 소스, 같은 소스 둘, 범위를 벗어난 값도 섞는다.
+fn windows(r: &mut Rng) -> Vec<Window> {
+    if r.f() < 0.4 { return vec![]; }
+    (0..1 + r.n(5)).map(|_| Window { src: if r.f() < 0.25 { None } else { Some(r.n(5)) }, place: if r.f() < 0.4 { Some(PLACES[r.n(7)]) } else { None }, scale: if r.f() < 0.4 { Some(r.f() * 1.2) } else { None }, x: if r.f() < 0.3 { Some(r.f() * 1.4 - 0.2) } else { None }, y: if r.f() < 0.3 { Some(r.f() * 1.4 - 0.2) } else { None } }).collect()
+}
 fn random(r: &mut Rng) -> Project {
     let d = 30.0 + r.f() * 60.0;
     let mut p = Project::new("/tmp/a_화면.mov", if r.f() < 0.8 { Some("/tmp/a_얼굴.mov") } else { None }, d, d - 1.0);
@@ -27,14 +32,23 @@ fn random(r: &mut Rng) -> Project {
     p.words = Some([(p.screen_path.clone(), w.clone())].into());
     p.settings.swap_audio = r.f() < 0.3;
     // 카메라 여러 대. 얼굴 영상 없이 카메라만 있는 녹화도 있다.
-    if r.f() < 0.5 { let n = 1 + r.n(3); p.clips = Some(vec![Clip { cams: (0..n).map(|i| Cam { path: format!("/tmp/a_카메라{i}.mov"), offset: r.f() - 0.5, name: if r.f() < 0.5 { Some(format!("카메라 {i}")) } else { None } }).collect(), ..p.track().remove(0) }]); }
+    if r.f() < 0.5 { let n = 1 + r.n(3); p.clips = Some(vec![Clip { cams: (0..n).map(|i| Cam { screen: r.f() < 0.3, ..Cam::new(format!("/tmp/a_카메라{i}.mov"), r.f() - 0.5, if r.f() < 0.5 { Some(format!("카메라 {i}")) } else { None }) }).collect(), ..p.track().remove(0) }]); }
     if r.f() < 0.5 { let (a, b) = (r.f() * d, r.f() * d); p.pieces(&[a, b]).pipe(|mut x| { let k = r.n(x.len()); x.rotate_left(k); p.arrange(&x) }); }
     for _ in 0..r.n(6) { let a = r.f() * d; let mut q = Proposal::new(Kind::Cut, a, a + r.f() * 5.0); if r.f() < 0.3 { q.status = Status::Rejected } if r.f() < 0.5 { q.origin = "manual".into() } p.proposals.push(q); }
-    for _ in 0..r.n(4) { let a = r.f() * d; let mut q = Proposal::new(Kind::Layout, a, a + r.f() * 8.0); q.layout = Some([Layout::Pip, Layout::ScreenOnly, Layout::FaceFull][r.n(3)]); if r.f() < 0.5 { q.origin = "manual".into() } if r.f() < 0.5 { q.cam = Some(r.n(5)) } p.proposals.push(q); }
+    for _ in 0..r.n(4) { let a = r.f() * d; let mut q = Proposal::new(Kind::Layout, a, a + r.f() * 8.0); q.layout = Some([Layout::Pip, Layout::ScreenOnly, Layout::FaceFull][r.n(3)]); if r.f() < 0.5 { q.origin = "manual".into() } else if r.f() < 0.4 { q.origin = LIVE.into(); if r.f() < 0.5 { q.status = Status::Accepted } } if r.f() < 0.5 { q.cam = Some(r.n(5)) }
+        // 화면을 채울 소스, 작은 화면의 자리와 크기, 바뀌는 시간. 범위를 벗어난 값도 섞는다.
+        if r.f() < 0.5 { q.main = Some(r.n(5)) } if r.f() < 0.4 { q.place = Some(PLACES[r.n(7)]) } if r.f() < 0.4 { q.scale = Some(r.f() * 1.2) } if r.f() < 0.3 { q.x = Some(r.f() * 1.4 - 0.2) } if r.f() < 0.3 { q.y = Some(r.f() * 1.4 - 0.2) } if r.f() < 0.4 { q.fade = Some(if r.f() < 0.3 { 0.0 } else { r.f() * 3.0 }) }
+        // 바뀌는 모습. 모르는 이름도 섞는다(두 엔진 모두 없는 것으로 친다).
+        if r.f() < 0.4 { q.transition = Some(["cross", "dip", "slide", "cut", "wipe"][r.n(5)].into()) }
+        q.windows = windows(r);
+        p.proposals.push(q); }
+    if r.f() < 0.3 { (p.settings.pip_x, p.settings.pip_y) = (Some(r.f()), Some(r.f())); }
+    for i in 0..r.n(3) { p.scenes.push(Scene { place: Some(PLACES[r.n(7)]), scale: Some(0.1 + r.f() * 0.8), x: if r.f() < 0.5 { Some(r.f()) } else { None }, fade: if r.f() < 0.5 { Some(r.f() * 2.0) } else { None }, transition: if r.f() < 0.5 { Some(TURNS[r.n(4)].into()) } else { None }, windows: windows(r), ..Scene::new(format!("장면 {i}"), [Layout::Pip, Layout::ScreenOnly, Layout::FaceFull][r.n(3)], if r.f() < 0.5 { Some(r.n(4)) } else { None }, if r.f() < 0.5 { Some(1 + r.n(3)) } else { None }) }); }
     for _ in 0..r.n(4) { let a = r.f() * d; let mut q = Proposal::manual(Kind::Speed, a, a + r.f() * 9.0); q.scale = Some([0.1, 0.5, 1.0, 1.5, 2.0, 4.0, 20.0][r.n(7)]); if r.f() < 0.3 { q.volume = Some(0.0) } if r.f() < 0.2 { q.status = Status::Rejected } p.proposals.push(q); }
     for c in w.chunks(5) { let mut q = Proposal::new(Kind::Caption, c[0].s, c.last().unwrap().e + 0.05); q.text = Some(c.iter().skip(r.n(2)).map(|x| x.t.as_str()).collect::<Vec<_>>().join(" ")); if q.end < d { p.proposals.push(q) } }
     p
 }
+const PLACES: [Place; 7] = [Place::Top, Place::Center, Place::Bottom, Place::TopLeft, Place::TopRight, Place::BottomLeft, Place::BottomRight];
 trait Pipe: Sized { fn pipe<T>(self, f: impl FnOnce(Self) -> T) -> T { f(self) } }
 impl<T> Pipe for T {}
 
@@ -46,6 +60,7 @@ fn 무작위_편집이_맥_엔진과_같다() {
         let ts = p.tokens();
         let s = call("compare", json!({ "project": p }), None).unwrap();
         same(&json!(p.segments()), &s["segments"], &format!("{n} 조각"));
+        same(&json!(p.segments().iter().map(|s| p.windows_at(s)).collect::<Vec<_>>()), &s["windows"], &format!("{n} 작은 화면"));
         same(&json!(ts), &s["tokens"], &format!("{n} 대본"));
         same(&json!(p.spoken_layers()), &s["layers"], &format!("{n} 레이어"));
         let mut picked = transcript::Picked::new();

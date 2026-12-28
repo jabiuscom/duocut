@@ -3,7 +3,7 @@ import AVFoundation
 import CoreImage
 import ScreenCaptureKit
 
-/// 앱 안에서 바로 촬영하기: 화면 하나, 카메라 여러 대, 마이크, 컴퓨터 소리를 받아 파일마다 따로 쓴다.
+/// 앱 안에서 바로 촬영하기: 화면 여러 개, 카메라 여러 대, 마이크, 컴퓨터 소리를 받아 파일마다 따로 쓴다.
 /// 모든 장면과 소리의 시각은 맥의 시계 하나(host clock)로 적는다. 그래서 파일들이 서로 얼마나 늦게 시작했는지를 소리로 견주지 않고도 정확히 안다.
 /// DUOCUT_CAPTURE=fake면 진짜 장치 대신 만든 장면과 소리(CaptureFake.swift)를 쓴다. 쓰기와 미리보기는 같은 길을 지난다. 시험은 이것만 쓴다(허락을 묻지 않는다).
 enum Capture {
@@ -52,33 +52,42 @@ enum Capture {
     }
 
     /// 구성대로 장치를 열어 미리보기를 시작한다(쓰지는 않는다). 처음 쓰는 장치는 여기서 맥이 허락을 묻는다.
-    /// 열지 못한 장치는 까닭과 함께 problems에 적고 나머지는 연다. live는 지금 영상이 오는 것들(화면이 먼저, 카메라는 고른 차례).
+    /// 열지 못한 장치는 까닭과 함께 problems에 적고 나머지는 연다. live는 지금 영상이 오는 것들(화면들이 먼저, 카메라는 고른 차례).
     static func open(_ o: [String: Any]) async throws -> [String: Any] {
         if let old = now { guard !old.recording else { throw DuoError("촬영하는 동안에는 구성을 바꿀 수 없습니다") }; close() }
         let s = CaptureSession()
         var problems: [[String: Any]] = []
         func bad(_ id: String, _ kind: String, _ why: String, _ text: String) { problems.append(["id": id, "kind": kind, "why": why, "text": text]) }
-        let screen = o["screen"] as? [String: Any], cams = (o["cameras"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
+        // 화면은 넷까지다. 예전 구성은 화면을 하나(screen)로 적었다.
+        let screens = Array((o["screens"] as? [[String: Any]] ?? (o["screen"] as? [String: Any]).map { [$0] } ?? []).prefix(4)), cams = (o["cameras"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
         let mic = o["mic"] as? String, system = o["system_audio"] as? Bool ?? false
         s.height = o["height"] as? Int
-        if fake { Fake.open(s, screen: screen, cameras: cams, mic: mic, system: system, bad) }
+        if fake { Fake.open(s, screens: screens, cameras: cams, mic: mic, system: system, bad) }
         else {
-            // 화면. 컴퓨터 소리만 받을 때도 화면 녹화 기능으로 받는다(그때 장면은 버린다).
-            if screen != nil || system {
-                let id = screen?["id"] as? String ?? "", display = CGDirectDisplayID(id.replacingOccurrences(of: "screen:", with: "")) ?? CGMainDisplayID()
+            // 화면마다 따로 받는다. 컴퓨터 소리는 처음 열린 화면에서 함께 받고, 화면이 없으면 소리만 받는다(그때 장면은 버린다).
+            var heard = false
+            if !screens.isEmpty || system {
                 var all = [CGDirectDisplayID](repeating: 0, count: 16), n: UInt32 = 0
                 CGGetActiveDisplayList(16, &all, &n)
-                if screen != nil && !all.prefix(Int(n)).contains(display) { bad(id, "screen", "missing", "연결되어 있지 않은 화면입니다") }
-                else {
-                    if !CGPreflightScreenCaptureAccess() { CGRequestScreenCaptureAccess() }   // 처음 한 번만 맥이 묻는다
+                if !CGPreflightScreenCaptureAccess() { CGRequestScreenCaptureAccess() }   // 처음 한 번만 맥이 묻는다
+                for screen in screens {
+                    let id = screen["id"] as? String ?? "", fps = screen["fps"] as? Int ?? 30
+                    if s.order.contains(id) { continue }
+                    guard let display = CGDirectDisplayID(id.replacingOccurrences(of: "screen:", with: "")), all.prefix(Int(n)).contains(display) else { bad(id, "screen", "missing", "연결되어 있지 않은 화면입니다"); continue }
                     do {
-                        let f = try await ScreenFeed.make(s, id: id, display: display, fps: screen?["fps"] as? Int ?? 30, cursor: screen?["cursor"] as? Bool ?? true, video: screen != nil, audio: system)
-                        s.feeds.append(f)
-                        if screen != nil { s.add(id, fps: Double(screen?["fps"] as? Int ?? 30), sparse: true) }
-                        s.system = system
+                        s.feeds.append(try await ScreenFeed.make(s, id: id, display: display, fps: fps, cursor: screen["cursor"] as? Bool ?? true, video: true, audio: system && !heard))
+                        s.add(id, fps: Double(fps), sparse: true)
+                        if system { heard = true; s.system = true }
                     } catch {
                         let denied = !CGPreflightScreenCaptureAccess()
-                        bad(screen != nil ? id : "system", "screen", denied ? "denied" : "failed", denied ? noScreen : "화면 녹화를 시작하지 못했습니다 (까닭: \(error.localizedDescription))")
+                        bad(id, "screen", denied ? "denied" : "failed", denied ? noScreen : "화면 녹화를 시작하지 못했습니다 (까닭: \(error.localizedDescription))")
+                    }
+                }
+                if system && !heard {
+                    do { s.feeds.append(try await ScreenFeed.make(s, id: "", display: CGMainDisplayID(), fps: 30, cursor: false, video: false, audio: true)); s.system = true }
+                    catch {
+                        let denied = !CGPreflightScreenCaptureAccess()
+                        bad("system", "screen", denied ? "denied" : "failed", denied ? noScreen : "컴퓨터 소리를 받지 못했습니다 (까닭: \(error.localizedDescription))")
                     }
                 }
             }
@@ -161,12 +170,12 @@ final class CaptureSession: @unchecked Sendable {
     private var held: [String: CVPixelBuffer] = [:], sizes: [String: (Int, Int)] = [:]
     var mic = false, system = false, height: Int?
     private var take: Take?
-    private var level = 0.0, lost = 0, failed: String?
+    private var level = 0.0, lost: [String: Int] = [:], failed: String?
     var recording: Bool { work.sync { take != nil } }
 
     func add(_ id: String, fps: Double, sparse s: Bool) { order.append(id); shown[id] = Shown(); rate[id] = fps; if s { sparse.insert(id) } }
     func fail(_ text: String) { lock.withLock { if failed == nil { failed = text } } }
-    func drop() { lock.withLock { lost += 1 } }
+    func drop(_ id: String) { lock.withLock { lost[id, default: 0] += 1 } }
 
     /// 장면 하나가 왔다(work에서 부른다).
     func picture(_ id: String, _ sb: CMSampleBuffer) {
@@ -205,7 +214,7 @@ final class CaptureSession: @unchecked Sendable {
         lock.withLock { guard let v = shown[id], v.n > after else { return nil }; return (v.n, v.jpeg) }
     }
 
-    /// 쓰기 시작한다. files는 영상이 오는 차례대로다: 첫 파일이 중심 영상(화면, 없으면 첫 카메라)이고 마이크와 컴퓨터 소리가 거기에 들어간다. 카메라 파일에는 마이크만 들어간다.
+    /// 쓰기 시작한다. files는 영상이 오는 차례대로다: 첫 파일이 중심 영상(첫 화면, 없으면 첫 카메라)이고 마이크와 컴퓨터 소리가 거기에 들어간다. 다른 화면과 카메라의 파일에는 마이크만 들어간다.
     func start(_ files: [String]) throws {
         guard !recording else { throw DuoError("이미 촬영하고 있습니다") }
         guard !order.isEmpty else { throw DuoError("촬영할 화면이나 카메라가 없습니다") }
@@ -217,7 +226,7 @@ final class CaptureSession: @unchecked Sendable {
         do { for (id, r) in zip(order, all) { if let k = known[id] { try r.prepare(k.0, k.1) } } }
         catch { let why = Capture.why(error, URL(fileURLWithPath: files[0])); all.forEach { $0.cancel() }; throw DuoError(why) }
         let t = Take(all: all, by: Dictionary(uniqueKeysWithValues: zip(order, all)), began: Capture.clock())
-        lock.withLock { failed = nil; lost = 0 }
+        lock.withLock { failed = nil; lost = [:] }
         for f in feeds { f.began(t.began) }
         work.sync {
             take = t
@@ -228,7 +237,10 @@ final class CaptureSession: @unchecked Sendable {
         let (level, lost, failed) = lock.withLock { (level, lost, failed) }
         return work.sync {
             guard let t = take else { return ["recording": false, "seconds": 0, "level": level, "dropped": 0, "error": failed ?? ""] }
-            return ["recording": true, "seconds": (Capture.clock() - t.began).seconds, "level": level, "dropped": lost + t.all.reduce(0) { $0 + $1.dropped }, "error": failed ?? t.all.compactMap(\.error).first ?? ""]
+            // 장면을 버린 것은 어느 것인지도 알린다(화면이 그 칸에 표시한다).
+            var drops = lost
+            for (id, r) in t.by where r.dropped > 0 { drops[id, default: 0] += r.dropped }
+            return ["recording": true, "seconds": (Capture.clock() - t.began).seconds, "level": level, "dropped": drops.values.reduce(0, +), "drops": drops, "error": failed ?? t.all.compactMap(\.error).first ?? ""]
         }
     }
     /// 쓰기를 마친다. 파일마다 첫 장면이 중심 영상의 첫 장면보다 얼마나 늦었는지(start, 초)를 준다. 장면을 하나도 받지 못한 카메라는 notes에 적고 뺀다.
@@ -241,7 +253,7 @@ final class CaptureSession: @unchecked Sendable {
             return t
         }
         guard let t else { throw DuoError("촬영하고 있지 않습니다") }
-        let seconds = (Capture.clock() - t.began).seconds, lost = lock.withLock { self.lost }
+        let seconds = (Capture.clock() - t.began).seconds, lost = lock.withLock { self.lost.values.reduce(0, +) }
         var errors: [String?] = []
         for r in t.all { errors.append(await r.finish()) }
         guard let zero = t.all[0].first, errors[0] == nil else { throw DuoError(errors[0] ?? "촬영한 영상을 쓰지 못했습니다") }
@@ -346,7 +358,7 @@ private final class CameraFeed: NSObject, Feed, AVCaptureVideoDataOutputSampleBu
         session.startRunning()
     }
     func captureOutput(_ o: AVCaptureOutput, didOutput sb: CMSampleBuffer, from c: AVCaptureConnection) { owner?.picture(id, Capture.hosted(sb, session.synchronizationClock)) }
-    func captureOutput(_ o: AVCaptureOutput, didDrop sb: CMSampleBuffer, from c: AVCaptureConnection) { owner?.drop() }
+    func captureOutput(_ o: AVCaptureOutput, didDrop sb: CMSampleBuffer, from c: AVCaptureConnection) { owner?.drop(id) }
     func stop() { session.stopRunning() }
 }
 
